@@ -39,17 +39,9 @@ export const useAssistantStore = defineStore('assistant', () => {
     return pending
   }
 
-  async function ensure(): Promise<void> {
-    if (!initialized.value) await refresh()
-  }
-
   async function remove(sessionId: string): Promise<void> {
     await deleteSession(sessionId)
     sessions.value = sessions.value.filter((item) => item.session_id !== sessionId)
-  }
-
-  function byId(sessionId: string): SessionInfo | undefined {
-    return sessions.value.find((item) => item.session_id === sessionId)
   }
 
   function reset(): void {
@@ -65,9 +57,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     error,
     initialized,
     refresh,
-    ensure,
     remove,
-    byId,
     reset,
   }
 })

@@ -1,7 +1,8 @@
 """知识库表格路由：受 session/KB 属主保护，返回 MinIO 中的完整表格 JSON。
 
-Milvus 只存 table_id/object_key；前端或后续 read_table 工具通过这里取完整表，
-避免表格正文同时散落在 chunk text 和 metadata 里。
+Milvus 只存 table_id/object_key；摄入阶段仍会把完整表写入 MinIO。
+**当前前端与助手主链路尚未调用本路由，保留为 read_table 工具/表格查看的预留入口**
+（只有测试覆盖），删除前需一并决定是否停止写入表格资产。
 """
 
 from __future__ import annotations

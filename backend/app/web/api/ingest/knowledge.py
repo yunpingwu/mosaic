@@ -126,7 +126,8 @@ async def delete_document(
 @router.patch(
     "/{kb_id}",
     summary="更新知识库",
-    description="PATCH 语义：只改传入的 name/description；名称冲突返回 409",
+    description="PATCH 语义：只改传入的 name/description；名称冲突返回 409。"
+    "前端暂未提供重命名入口，本接口按 CRUD 完整性预留",
     response_model=KnowledgeBaseResponse,
 )
 @limiter.limit(MUTATION_LIMIT)

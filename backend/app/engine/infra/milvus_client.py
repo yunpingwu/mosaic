@@ -35,11 +35,6 @@ def get_client() -> MilvusClient:
 # ── 连接管理 ──────────────────────────────────────────────
 
 
-def connect_milvus() -> None:
-    """连接 Milvus（幂等，重复调用复用单例）。"""
-    get_client()
-
-
 def disconnect_milvus() -> None:
     """断开 Milvus（幂等）。"""
     global _client
@@ -131,19 +126,9 @@ def _field_counts(collection_name: str, field: str) -> dict[str, int]:
     return counts
 
 
-def distinct_values(collection_name: str, field: str) -> set[str]:
-    """按指定标量字段去重并返回全部值；KB 的 doc_id 集合用本函数。"""
-    return set(_field_counts(collection_name, field))
-
-
 def count_by_field(collection_name: str, field: str) -> dict[str, int]:
     """按标量字段分组计数；KB 用 ``field="doc_id"`` 同时得到文档集合与分块数。"""
     return _field_counts(collection_name, field)
-
-
-def count_distinct(collection_name: str, field: str) -> int:
-    """按指定标量字段去重计数；保留给只需要计数的调用方。"""
-    return len(distinct_values(collection_name, field))
 
 
 def drop_collection(collection_name: str) -> None:

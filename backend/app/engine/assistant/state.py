@@ -5,16 +5,6 @@ from typing import Annotated, NotRequired, TypedDict
 from langchain.agents.middleware.types import PrivateStateAttr
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
-from pydantic import BaseModel
-
-
-class Material(BaseModel):
-    """一份已落盘的复习资料：标题、文件名、相对路径与字节数。"""
-
-    title: str
-    filename: str
-    rel_path: str
-    size: int
 
 
 class AssistantState(TypedDict):
@@ -39,10 +29,6 @@ class AssistantState(TypedDict):
     deep: NotRequired[bool]
     # 多轮对话（create_agent 依赖；add_messages 每轮追加而非覆盖）
     messages: Annotated[list[AnyMessage], add_messages]
-    # 落盘清单（收尾后写回）
-    materials: NotRequired[list[Material]]
-    # 是否完成（收尾后置 True）
-    finished: NotRequired[bool]
 
     # —— 会话成本预算（per-session；由 SessionBudgetMiddleware 读写，口径见 app/engine/trace/llm_usage.weighted_cost）——
     # 已折叠的会话累计加权成本（PrivateStateAttr：不许 API 输入侧写入，只随 checkpoint 持久化）

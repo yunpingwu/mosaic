@@ -89,6 +89,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     bases.value = bases.value.filter((item) => item.id !== id)
   }
 
+  /** 预留：列表/详情暂未提供重命名入口，保留封装以对齐后端 PATCH */
   async function rename(id: string, name: string, description: string): Promise<void> {
     const updated = toKnowledgeBase(await knowledgeApi.updateKnowledgeBase(id, { name, description }))
     bases.value = bases.value.map((item) => (item.id === id ? updated : item))

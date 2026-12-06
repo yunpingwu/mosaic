@@ -53,10 +53,3 @@ export function setActiveModelId(id: string | null): void {
   if (id) localStorage.setItem(ACTIVE_KEY, id)
   else localStorage.removeItem(ACTIVE_KEY)
 }
-
-/** 当前选中的模型实体；未选中（服务端默认）返回 null */
-export function getActiveModel(): ModelConfig | null {
-  const id = getActiveModelId()
-  if (!id) return null
-  return listModels().find((m) => m.id === id) ?? null
-}

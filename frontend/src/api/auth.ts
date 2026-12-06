@@ -65,9 +65,3 @@ export async function session(): Promise<AuthResponse> {
 export async function logout(): Promise<void> {
   await http.post('/auth/logout')
 }
-
-/** 取当前用户；只依赖 session cookie */
-export async function me(): Promise<AuthUser> {
-  const { data } = await http.get<AuthUser>('/auth/me')
-  return data
-}

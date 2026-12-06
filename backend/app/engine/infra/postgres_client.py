@@ -1,8 +1,7 @@
-"""PostgreSQL 连接池与 checkpoint schema 管理（替代原 MongoDB 客户端）。
+"""PostgreSQL checkpoint 连接池与 schema 管理。
 
-对话图和摄入图各用一个独立 schema（默认 ``assistant`` / ``textbook``），
-通过连接的 ``search_path`` 把 ``AsyncPostgresSaver`` 建的表隔离开——
-两套图的 thread_id 命名空间互不干扰，删除/列举会话也不会串到另一条流水线。
+当前只有对话图挂 ``AsyncPostgresSaver``，使用独立的 ``assistant`` schema；
+摄入图不挂 checkpointer（产物在 work_dir），因此启动时不再为它维护连接池。
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from app.engine.core import logger
 _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 _assistant_pool: AsyncConnectionPool | None = None
-_textbook_pool: AsyncConnectionPool | None = None
 
 
 def _schema_name(value: str) -> str:
@@ -35,7 +33,7 @@ def _pool_kwargs(schema: str) -> dict:
         "autocommit": True,
         "prepare_threshold": 0,
         "row_factory": dict_row,
-        # pg_stat_activity 里能区分两条流水线，排障时不用猜连接属于谁
+        # pg_stat_activity 里能直接看出连接属于哪条流水线
         "application_name": f"grad_assist_checkpoint_{schema}",
         # 每条连接进入目标 schema；public 兜底，避免扩展/函数找不到
         "options": f"-c search_path={schema},public",
@@ -72,37 +70,28 @@ async def _ensure_schema(pool: AsyncConnectionPool, schema: str) -> None:
 
 
 async def open_pools() -> None:
-    """初始化两条流水线的连接池与 schema（幂等；应用 lifespan 启动时调用）。"""
-    global _assistant_pool, _textbook_pool
+    """初始化 checkpoint 连接池与 assistant schema（幂等；应用 lifespan 启动时调用）。"""
+    global _assistant_pool
     if _assistant_pool is not None:
         return
 
     assistant_schema = _schema_name(postgres_config.assistant_schema)
-    textbook_schema = _schema_name(postgres_config.textbook_schema)
-    if assistant_schema == textbook_schema:
-        raise ValueError("POSTGRES_ASSISTANT_SCHEMA 与 POSTGRES_TEXTBOOK_SCHEMA 不能相同")
-
     try:
         _assistant_pool = await _open_pool(assistant_schema)
-        _textbook_pool = await _open_pool(textbook_schema)
         await _ensure_schema(_assistant_pool, assistant_schema)
-        await _ensure_schema(_textbook_pool, textbook_schema)
     except Exception:
         await close_pools()
         raise
 
-    logger.info(f"PostgreSQL 连接池已就绪（schemas: {assistant_schema}, {textbook_schema}）")
+    logger.info(f"PostgreSQL 连接池已就绪（schema: {assistant_schema}）")
 
 
 async def close_pools() -> None:
     """关闭连接池（幂等）。"""
-    global _assistant_pool, _textbook_pool
+    global _assistant_pool
     if _assistant_pool is not None:
         await _assistant_pool.close()
         _assistant_pool = None
-    if _textbook_pool is not None:
-        await _textbook_pool.close()
-        _textbook_pool = None
     logger.info("PostgreSQL 连接池已关闭")
 
 
@@ -111,13 +100,6 @@ def get_assistant_pool() -> AsyncConnectionPool:
     if _assistant_pool is None:
         raise RuntimeError("PostgreSQL 连接池尚未初始化（应在 FastAPI lifespan 中调用 open_pools）")
     return _assistant_pool
-
-
-def get_textbook_pool() -> AsyncConnectionPool:
-    """取摄入图的连接池。"""
-    if _textbook_pool is None:
-        raise RuntimeError("PostgreSQL 连接池尚未初始化（应在 FastAPI lifespan 中调用 open_pools）")
-    return _textbook_pool
 
 
 def assistant_schema() -> str:

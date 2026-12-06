@@ -54,7 +54,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      # tests/study_agent 直接调用 build_graph 需要 dummy key（CI 不发起真实 LLM 调用）
+      # tests/engine 直接调用 build_graph 需要 dummy key（CI 不发起真实 LLM 调用）
       ALIBABA_API_KEY: dummy
       # 显式走 127.0.0.1，避免 localhost 解析到 ::1 的不确定性
       POSTGRES_URI: postgresql://postgres:postgres@127.0.0.1:5432/grad_assist

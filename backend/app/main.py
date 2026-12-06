@@ -29,11 +29,12 @@ from app.web.exceptions.handlers import register_exception_handlers
 __all__ = ["app"]
 
 
-async def _warmup_local_models() -> None:
-    """预热本地 embedding / reranker 单例，把冷启动延迟消化在启动阶段。
+async def _warmup_embedding_model() -> None:
+    """预热本地 embedding 单例，把冷启动延迟消化在启动阶段。
 
-    两个模型均为懒加载单例，若不预热，首个检索/精排请求会背数秒~十几秒的权重
-    加载与首次前向开销。预热失败仅告警降级，不阻断启动（回退到首个请求懒加载）。
+    模型是懒加载单例，若不预热，首个检索请求会背数秒~十几秒的权重加载与首次前向
+    开销。预热失败仅告警降级，不阻断启动（回退到首个请求懒加载）。Reranker 只在
+    深度检索时用到，保持懒加载，不占启动时间。
     """
     # 延迟导入：仅预热阶段加载模型模块，保持启动装配轻量
     from app.engine.ml.embedding import agenerate_embeddings
@@ -43,12 +44,6 @@ async def _warmup_local_models() -> None:
         logger.info("BGE-M3 embedding 模型预热完成")
     except Exception as exc:
         logger.warning(f"embedding 模型预热失败，首个检索请求将懒加载: {exc}")
-
-    #try:
-    #    await arerank_scores("__warmup__", ["__warmup__"])
-    #    logger.info("BGE-Reranker 模型预热完成")
-    #except Exception as exc:
-    #    logger.warning(f"reranker 模型预热失败，首个 deep 请求将懒加载: {exc}")
 
 
 @asynccontextmanager
@@ -72,12 +67,12 @@ async def lifespan(app: FastAPI):
         await ingest_service.recover_interrupted_tasks()
 
         # AsyncPostgresSaver 构造时要求运行中的事件循环，图只能在 lifespan 内装配；
-        # setup() 建表（幂等），必须在接收请求前完成。教材摄入图已删除，新流水线
-        # 在 Stage 4 接入 web 后再恢复 textbook/ingestion schema 的 checkpointer。
+        # setup() 建表（幂等），必须在接收请求前完成。摄入图目前不挂 checkpointer，
+        # 需要恢复断点续跑时再单独接入。
         assistant_service.init_graph(postgres_client.get_assistant_pool())
         await assistant_service.setup_checkpointer()
 
-        await _warmup_local_models()
+        await _warmup_embedding_model()
         yield
     finally:
         from app.engine.infra import milvus_client, minio_client
@@ -120,7 +115,7 @@ app.include_router(api_router)
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
 
 
 if __name__ == "__main__":

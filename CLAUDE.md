@@ -95,17 +95,17 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 ### 4. 配置与 LLM 供应商
 
 - `app/engine/config/settings.py` 是唯一配置源：pydantic-settings，环境变量名写在 `validation_alias`；各域对象经 `app.engine.config` 扁平导出（`llm_config` / `budget_config` / `trace_config`…），新增变量要同步补 `.env.example`。settings 在 import 时实例化一次，**运行时改值只能 monkeypatch 域对象属性**（测试即此法）。
-- `app/engine/infra/llm/llm.py` 是供应商门面：`get_llm_client(provider=...)`、`bind_structured_output(...)`。供应商差异（思考开关写法、结构化输出方式）各自关在 `llm_<供应商>.py`，契约是 `NAME / API_KEY_ENV / STRUCTURED_OUTPUT_METHOD / client_kwargs`。
-- `enrich_md` 固定 `provider="alibaba"`（视觉模型只有百炼有）；助手主体 `enable_thinking=False`。
+- `app/engine/infra/llm/llm.py` 是供应商门面：`get_llm_client(provider=...)`、`bind_structured_output(...)`（后者当前仅测试使用，为后续结构化输出预留）。供应商差异（思考开关写法、结构化输出方式）各自关在 `llm_<供应商>.py`，契约是 `NAME / API_KEY_ENV / STRUCTURED_OUTPUT_METHOD / client_kwargs`。
+- 助手主体 `enable_thinking=False`；摄入的 `enrich` 当前是确定性校验/统计透传，未接入视觉模型。
 
 ### 5. 线程、checkpoint 与 HITL
 
 - 身份以 `auth.users` 为准：只认 session cookie，没有凭证一律 401；对话 `thread_id = user.id:session_id`。不存在匿名或可伪造请求头回退。
-- 对话图用独立 `assistant` schema（表由 `AsyncPostgresSaver.setup()` 在 lifespan 里创建，连接通过 `search_path` 隔离）；摄入图目前不挂 checkpointer，产物在 work_dir，KB 的 `document_count` 由 Web 上传流程维护，Stage 4 接 Web 时再决定是否恢复 `textbook` schema。
+- 对话图用独立 `assistant` schema（表由 `AsyncPostgresSaver.setup()` 在 lifespan 里创建，连接通过 `search_path` 隔离）；摄入图不挂 checkpointer（产物在 work_dir），启动时不再为它创建连接池/schema，KB 的 `document_count` 由 Web 上传流程维护。
 - 业务表（`auth` / `knowledge`）走 `app/web/db/postgres.py` 的 SQLAlchemy AsyncEngine；表结构由仓库根目录 `sql/init.sql` 管理，应用启动只调用 `init_engine()`，不再在 lifespan 里建表。与 checkpoint 的 `psycopg_pool` 分开（`AsyncPostgresSaver` 只接受 psycopg 池）。
 - `AsyncPostgresSaver` 构造时要求当前线程有运行中的事件循环，所以图和 checkpointer 都在 `app/main.py` 的 lifespan 里 `init_graph`，不能在 import 阶段建。
 - HITL 写盘确认：一轮内所有待确认调用打包进**同一个** interrupt，resume 的 decisions 数必须等于挂起调用数（`app/web/services/assistant/chat.py` 的 `_hanging_write_count` 数 `action_requests`）；数错会抛 "Number of human decisions … does not match" 并卡死线程。
-- SSE 事件协议（前端契约）：`tool`/`thought`/`token`/`ask_confirm`/`ask_clarify`/`done`/`error`；摄入侧另有 `message`/`toc`/`ask_offset`/`info`。
+- SSE 事件协议（前端契约）：`tool`/`thought`/`token`/`ask_confirm`/`ask_clarify`/`done`/`error`；摄入走任务轮询，没有 SSE。
 
 ### 6. 提示词（`app/engine/assistant/prompts/` 与 `app/engine/assistant/search/prompts/`）
 
@@ -118,13 +118,14 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 - 教材/网页/文件正文给模型前一律 `wrap_untrusted` 包边界；**artifact、落盘、前端回显、/assistant/history 一律用干净原文**（实时 SSE 与回显都走「优先 artifact、无 artifact 剥标记」）。
 - 输出侧 `detect_prompt_leak` 只留痕告警（`output_leak_suspected`），不拦截。
 
-### 8. 教材摄入的幂等与重灌
+### 8. 知识库摄入的幂等与重灌
 
-- 幂等判据是「目标产物**整组**存在 → 跳过」（目录/文件存在即完成，含 MinerU 下载的原子落盘），半成品会只补缺的那些。
-- **已登记教材不会重新向量化**（`textbook_registry` 集合命中即跳过）；同教材换了内容要重灌时需先删注册表行（集合名 `tb_<sha1(教材名)[:16]>`）。
-- chunk 主键含内容 hash（`app/engine/ingestion/chunk_id.py`，`v1_tb_{...}_ch_{...}_sec_{...}_{block_type}_{idx}_{文本hash}`），改正文即新 ID——评测 gold 集因此能跨重灌保持稳定。
-- 图片：二进制进 MinIO（`textbook/{教材}/{章}/images/`），正文内以 `【图: 简介】` 占位、`metadata_json.images` 带 URL，两者必须落在**同一个** chunk（检索侧 `search.py` 的 `_FIGURE_MARK_PATTERN` 负责回绑）。
-- 产物目录布局（`textbooks/pdf-<时间戳>-<随机>/` 下）：`mineru_toc/{pdf_stem}/`、`pdf_split/`、`mineru_split/{教材名}/{章 stem}/`（`full.md` / `full_captioned.md`）。
+- 同一 KB 同时只允许一个 queued/running 摄入任务；任务结束按 Milvus 的 `doc_id` 集合同步 `knowledge.documents` 与 `document_count`。
+- 重灌同一文档按 `doc_id` **先删后插**（`nodes/index.py`），不维护教材注册表；失败/部分成功任务保留上传目录供重试，成功后清理临时目录。
+- chunk 主键是内容 hash（`nodes/chunk.py` 的 `ch_<sha1(doc_id+index+strategy+max_tokens+heading_path+block_type+text)[:16]>`），改正文即新 ID，评测 gold 集因此能跨重灌保持稳定。
+- 图片：二进制进 MinIO（`kb/{kb_id}/{doc_id}/images/`），正文内以 `【图: 简介】` 占位；`metadata_json.images` 带 `url=/kb-images/...`（旧数据可从 `object_key` 反推），检索侧 `search.py` 的 `_FIGURE_MARK_PATTERN` 负责回绑为 Markdown 图片。
+- 表格完整内容进 MinIO（`kb/{kb_id}/{doc_id}/tables/`），Milvus 只存 `table_id/object_key` 引用；`/kb-tables` 读取入口当前为预留（仅测试覆盖）。
+- 上传目录布局：`uploads/{owner_id}/{kb_id}/{task_id}/{files,work}`；MinerU 切分产物在任务的 work 目录下。
 
 ### 9. 文件工具沙箱
 

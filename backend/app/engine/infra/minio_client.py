@@ -1,4 +1,4 @@
-"""MinIO 连接与通用对象操作：连接、上传/下载/列举/删除。
+"""MinIO 连接与通用对象操作：连接、上传/列举/删除。
 
 图片的对象命名、内容 hash 与知识库前缀等业务规则在
 ``engine.ingestion.utils.images``；这里不感知教材/KB 语义。
@@ -73,21 +73,6 @@ def ensure_bucket() -> bool:
         return created
 
 
-def upload_file(local_path: Path | str, object_name: str | None = None) -> str:
-    """上传本地文件到 MinIO，返回 object_name"""
-    client = get_client()
-    local_path = Path(local_path)
-    object_name = object_name or local_path.name
-
-    client.fput_object(
-        bucket_name=minio_config.bucket,
-        object_name=object_name,
-        file_path=str(local_path),
-    )
-    logger.debug(f"上传成功: {local_path.name} → {object_name}")
-    return object_name
-
-
 def put_file(
     local_path: Path | str,
     object_name: str,
@@ -117,21 +102,6 @@ def put_bytes(
         content_type=content_type,
     )
     return object_name
-
-
-def download_file(object_name: str, local_path: Path | str) -> Path:
-    """从 MinIO 下载文件到本地，返回本地路径"""
-    client = get_client()
-    local_path = Path(local_path)
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-
-    client.fget_object(
-        bucket_name=minio_config.bucket,
-        object_name=object_name,
-        file_path=str(local_path),
-    )
-    logger.debug(f"下载成功: {object_name} → {local_path}")
-    return local_path
 
 
 def list_objects(prefix: str = "", *, recursive: bool = False) -> list[str]:

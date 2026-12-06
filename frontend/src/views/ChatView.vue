@@ -55,8 +55,6 @@ const isPending = ref(false)
 const draft = ref('')
 /** 深度检索档：本轮请求传给后端，整轮检索共用（后端 deep 默认 false） */
 const deepSearch = ref(false)
-/** 当前阶段提示（保留以兼容后续工具进度事件） */
-const currentStage = ref('')
 /** 写盘确认（助手要写文件生成资料时弹出） */
 interface ConfirmInfo {
   sessionId: string
@@ -215,7 +213,6 @@ function abortActiveTurn(): void {
   activeTurn.value?.controller.abort()
   activeTurn.value = null
   isPending.value = false
-  currentStage.value = ''
   confirmRequest.value = null
   isConfirming.value = false
   clarifyPanel.value = null
@@ -385,7 +382,6 @@ async function finishTurn(): Promise<void> {
   const turn = activeTurn.value
   if (turn) flushRender(turn.pending) // 取消节流定时器并做最后一次完整渲染
   isPending.value = false
-  currentStage.value = ''
   confirmRequest.value = null
   isConfirming.value = false
   clarifyPanel.value = null
@@ -399,9 +395,6 @@ async function finishTurn(): Promise<void> {
 /** 处理一轮 chat（含后续续跑）共用的推理逻辑 */
 function buildHandlers(pending: ChatMsg) {
   return {
-    onStage: (_stage: string, message: string) => {
-      currentStage.value = message
-    },
     onToken: (content: string) => {
       pending.content += content
       scheduleRender(pending)
@@ -410,7 +403,6 @@ function buildHandlers(pending: ChatMsg) {
     onDone: (sessionId: string) => {
       currentSessionId.value = sessionId
       sessionStarted.value = true
-      currentStage.value = ''
       // 新会话首轮后入列 / 已有会话标题与时间更新
       void assistantStore.refresh()
       // URL 写回 session（去掉 new），刷新后能恢复同一会话
@@ -422,7 +414,6 @@ function buildHandlers(pending: ChatMsg) {
     onError: (message: string) => {
       pending.content = message
       pending.error = true
-      currentStage.value = ''
     },
     onNeedConfirm: (info: { sessionId: string; message: string }) => {
       // 停在写盘确认：保持 isPending，弹出确认条，等待用户允许/拒绝后续跑
@@ -486,7 +477,6 @@ async function send(): Promise<void> {
   const turn: ActiveTurn = { pending, handlers, controller: new AbortController() }
   activeTurn.value = turn
   isPending.value = true
-  currentStage.value = ''
   confirmRequest.value = null
   isConfirming.value = false
   await scrollToBottom()
@@ -719,8 +709,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 阶段提示（SSE stage 事件） -->
-        <p v-if="currentStage" class="stage-indicator" aria-live="polite">{{ currentStage }}</p>
         <!-- 澄清反问面板（助手认为任务信息不足、需人工补充时） -->
         <div v-if="clarifyPanel" class="clarify-panel" role="dialog" aria-live="polite">
           <p class="clarify-title"><span class="clarify-title-dot" />助手需要先确认一下</p>
@@ -1412,16 +1400,6 @@ onBeforeUnmount(() => {
 
 .tdot:nth-child(3) {
   animation-delay: 0.36s;
-}
-
-/* ---------- 阶段提示 ---------- */
-.stage-indicator {
-  padding: 6px 4px 0;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  animation: rise 0.3s var(--ease-out) both;
 }
 
 /* ---------- 写盘确认条 ---------- */

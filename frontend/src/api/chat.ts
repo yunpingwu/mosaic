@@ -31,7 +31,6 @@ export interface ClarifyAnswer {
 
 /** 流式对话事件回调 */
 export interface StreamHandlers {
-  onStage?: (stage: string, message: string) => void
   onToken?: (content: string) => void
   onDone?: (sessionId: string) => void
   onError?: (message: string) => void
@@ -52,9 +51,6 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
   try {
     const ev = JSON.parse(line.slice(5).trim()) as { type: string; [k: string]: unknown }
     switch (ev.type) {
-      case 'stage':
-        handlers.onStage?.(ev.stage as string, ev.message as string)
-        break
       case 'token':
         handlers.onToken?.((ev.content as string) ?? '')
         break

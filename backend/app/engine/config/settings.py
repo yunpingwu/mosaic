@@ -23,7 +23,6 @@ class LLMSettings(BaseSettings):
     # 供应商选择：alibaba=阿里云百炼（默认）；deepseek=DeepSeek 官方平台（见 DeepSeekSettings）
     provider: Literal["alibaba", "deepseek"] = Field(default="alibaba", validation_alias="LLM_PROVIDER")
     model: str = Field(default="deepseek-v4-flash", validation_alias="MODEL")
-    visual_model: str = Field(default="", validation_alias="VISUAL_MODEL")
     # 模型输入窗口（token）：会话压缩的触发线（窗口 × 50%）按它算
     # （见 assistant/compaction.py，取值入口 current_context_window）。
     # 按所用模型的真实窗口填——填小了过早压缩、填大了窗口溢出前不压缩，都不报错，只是行为悄悄变。
@@ -98,8 +97,8 @@ class MinioSettings(BaseSettings):
 class PostgresSettings(BaseSettings):
     """PostgreSQL 配置（LangGraph checkpoint 持久化）。
 
-    对话与摄入各用一个 schema（默认 assistant / textbook），由连接 search_path 隔离；
-    两套图的 thread_id 因此不会互相覆盖。
+    对话图使用独立 ``assistant`` schema，由连接 search_path 隔离；
+    摄入图不挂 checkpointer，不需要额外 schema。
     """
 
     model_config = SettingsConfigDict(extra="ignore")
@@ -109,7 +108,6 @@ class PostgresSettings(BaseSettings):
         validation_alias="POSTGRES_URI",
     )
     assistant_schema: str = Field(default="assistant", validation_alias="POSTGRES_ASSISTANT_SCHEMA")
-    textbook_schema: str = Field(default="textbook", validation_alias="POSTGRES_TEXTBOOK_SCHEMA")
     pool_min_size: int = Field(default=1, validation_alias="POSTGRES_POOL_MIN_SIZE")
     pool_max_size: int = Field(default=5, validation_alias="POSTGRES_POOL_MAX_SIZE")
     # checkpoint 连接池（psycopg_pool）：取连接超时、空闲回收、连接寿命

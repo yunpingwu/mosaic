@@ -11,7 +11,7 @@ import { useAuthStore } from '../stores/auth'
  * /                  重定向到知识库
  * /knowledge         知识库首页（默认落地页）
  * /knowledge/:id     知识库详情（资料列表）
- * /chat              多轮对话（旧教材链路，检索切换到 KB 后再改）
+ * /chat              单库多轮对话（无知识库即简单对话）
  *
  * 除 /login 外统一走登录守卫；浏览器只有 HttpOnly session cookie，刷新页面时
  * 由 auth store 调 /auth/session 恢复用户与 CSRF 令牌。

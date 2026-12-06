@@ -2,11 +2,11 @@
 /**
  * 知识库首页（登录后默认页）
  * - 左侧全局导航在 App.vue，这里只负责内容区
- * - 知识库只来自 PG /knowledge-bases；新建/删除/重命名走真实接口
+ * - 知识库只来自 PG /knowledge-bases；新建/删除走真实接口
  * - 进入知识库：详情页负责上传与资料管理；对话在 /chat 里选库
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { listKnowledgeBases } from '../api/knowledge'
 import { toKnowledgeBase, useKnowledgeStore } from '../stores/knowledge'
@@ -14,7 +14,6 @@ import type { KnowledgeBase } from '../stores/knowledge'
 import { kbIconColor } from '../utils/colors'
 
 const router = useRouter()
-const route = useRoute()
 const knowledge = useKnowledgeStore()
 const dialog = useDialog()
 const message = useMessage()
@@ -130,14 +129,6 @@ watch(query, () => {
     void loadPage(1)
   }, 250)
 })
-
-watch(
-  () => [route.query.create, route.query.t],
-  ([create]) => {
-    if (create === '1') openCreate()
-  },
-  { immediate: true },
-)
 
 onMounted(() => {
   void loadPage(1)
@@ -600,10 +591,6 @@ onBeforeUnmount(() => {
   padding-top: 18px;
   color: var(--ink-3);
   font-size: 12.5px;
-}
-
-.dot {
-  opacity: 0.6;
 }
 
 .kb-date {

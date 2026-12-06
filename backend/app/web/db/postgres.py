@@ -71,13 +71,6 @@ def init_engine() -> AsyncEngine:
     return _engine
 
 
-def get_engine() -> AsyncEngine:
-    """取应用引擎；未初始化时给出明确错误。"""
-    if _engine is None:
-        raise RuntimeError("SQLAlchemy 引擎尚未初始化（应在 FastAPI lifespan 中调用 init_engine）")
-    return _engine
-
-
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
     """取会话工厂；未初始化时给出明确错误。"""
     if _session_factory is None:

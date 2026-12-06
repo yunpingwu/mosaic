@@ -50,7 +50,7 @@ flowchart LR
 
 - 单一通用提示词：静态壳描述依据、检索策略、工具用法与安全边界，本轮知识库名与任务目标作为尾部指令追加；不做前置意图分类，模型在 ReAct 循环里自行决定检索、章节定位、出题/计划/资料生成等路径；
 - 工具：`search_textbook`（限定当前知识库检索）、`list_chapters`、`write_file`/`edit_file`/`append_file`（资料生成，Human-in-the-loop 写盘确认）、`clarify`（澄清反问）、联网搜索（MCP）；
-- 会话状态经 PostgreSQL checkpointer（`AsyncPostgresSaver`）持久化，`thread_id = user_id:session_id`，支持断流续跑与写盘确认 resume；对话与摄入各用一个独立 schema（`assistant` / `textbook`）。
+- 会话状态经 PostgreSQL checkpointer（`AsyncPostgresSaver`）持久化，`thread_id = user_id:session_id`，支持断流续跑与写盘确认 resume；对话使用独立 `assistant` schema（摄入图不挂 checkpointer）。
 
 ## 技术栈
 

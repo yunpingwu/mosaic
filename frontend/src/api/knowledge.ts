@@ -31,7 +31,7 @@ export async function createKnowledgeBase(name: string, description: string): Pr
   return data
 }
 
-/** 更新名称/描述；PATCH 语义，只传需要改的字段 */
+/** 更新名称/描述；PATCH 语义，只传需要改的字段（预留：前端暂无重命名入口） */
 export async function updateKnowledgeBase(
   id: string,
   patch: { name?: string; description?: string },

@@ -155,7 +155,7 @@ class KnowledgeService:
         return obj
 
     async def open_table(self, owner_id: int, kb_id: str, doc_id: str, table_id: str) -> dict[str, Any]:
-        """按属主校验后读取 MinIO 中的完整表格 JSON。"""
+        """按属主校验后读取 MinIO 中的完整表格 JSON（预留：当前仅测试调用）。"""
         await self._owned(owner_id, kb_id)
         object_key = table_assets.build_table_key(kb_id, doc_id, table_id)
         try:
@@ -201,6 +201,7 @@ class KnowledgeService:
         name: str | None,
         description: str | None,
     ) -> dict[str, Any]:
+        """更新 KB 名称/描述；前端暂无入口，保留为 CRUD 完整性（预留）。"""
         base = await self._owned(owner_id, kb_id)
         fields: dict[str, Any] = {}
         if name is not None:
