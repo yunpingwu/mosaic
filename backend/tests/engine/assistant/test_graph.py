@@ -178,4 +178,4 @@ def test_read_chunk_is_retired(monkeypatch) -> None:
     graph.build_graph()
     names = [getattr(t, "name", None) for t in captured["tools"]]
     assert "read_chunk" not in names, names
-    assert "search_textbook" in names
+    assert "knowledge_search" in names and "knowledge_list" in names and "knowledge_outline" in names

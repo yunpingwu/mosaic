@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from langchain.agents.middleware import ModelRequest, before_agent, dynamic_prompt
 from langchain_core.messages import SystemMessage
 from langchain_core.prompts import PromptTemplate
@@ -27,19 +29,34 @@ def assistant_system_prompt(request: ModelRequest) -> str:
 
 
 def _render_turn_instruction(state: dict) -> str:
-    """渲染「本轮指令」正文：当前知识库（或简单对话）+ 用户本轮目标。
+    """渲染「本轮指令」正文：时间、默认知识库/可访问目录、用户偏好与本轮目标。
 
     只有每轮会变的内容才放这里；稳定规则一律留在静态壳，否则每次换轮都会切断历史前缀。
+    知识库目录每轮由 Web 刷新，放在尾部既保缓存，又让 agent 能发现新库/切换范围。
     """
     kb_name = state.get("kb_name")
-    scope = (
-        f"当前知识库：《{kb_name}》。"
-        if kb_name
-        else "当前未选择知识库（简单对话，不检索本地资料）。"
+    catalog_names = "、".join(
+        f"《{entry['name']}》"
+        for entry in state.get("kb_catalog") or ()
+        if entry.get("name")
     )
+    if kb_name:
+        scope = f"当前知识库：《{kb_name}》。"
+    else:
+        scope = "当前未选择知识库（简单对话，不检索本地资料）。"
+    if catalog_names:
+        scope += f"可访问的知识库：{catalog_names}；需要时可先调用 knowledge_list 选择或跨库检索。"
+
+    context_lines = [
+        f"当前时间：{datetime.now().astimezone().isoformat(timespec='minutes')}",
+        scope,
+    ]
+    profile = (state.get("user_profile") or "").strip()
+    if profile:
+        context_lines.append(f"用户偏好：{profile}")
     requirement = state.get("requirement") or "回答用户当前问题。"
     return PromptTemplate.from_template(load_assistant_prompt("turn")).format(
-        scope=scope,
+        context="\n".join(context_lines),
         requirement=requirement,
     )
 

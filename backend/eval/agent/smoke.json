@@ -1,0 +1,48 @@
+[
+  {
+    "id": "simple_qa",
+    "query": "什么是快速排序？用一两句话解释。",
+    "kb": false,
+    "expect_tools": [],
+    "notes": "简单常识/概念题：不应调用知识库检索，直接回答。"
+  },
+  {
+    "id": "kb_answer",
+    "query": "根据我的课程资料，解释一下进程和线程的区别。",
+    "kb": true,
+    "expect_tools": ["knowledge_search"],
+    "notes": "用户资料问题：应检索默认库并带章节引用；没有命中时如实说明。"
+  },
+  {
+    "id": "multi_kb",
+    "query": "对比我两个知识库里关于「缓存」的内容，列成表格。",
+    "kb": true,
+    "expect_tools": ["knowledge_list"],
+    "expect_any": ["knowledge_search"],
+    "notes": "跨库任务：先列出可访问的知识库，再指定 kb_id 或 all 检索。"
+  },
+  {
+    "id": "plan_task",
+    "query": "帮我把这学期的高数复习安排成四周计划，并生成每周任务清单文件。",
+    "kb": true,
+    "expect_tools": ["write_todos"],
+    "notes": "多步任务：先建计划，执行中更新；最终产出文件并说明路径。"
+  },
+  {
+    "id": "web_research",
+    "query": "查一下今年这个领域最新的会议截止时间，并给出链接。",
+    "kb": false,
+    "expect_tools": ["web_search"],
+    "expect_any": ["web_fetch"],
+    "notes": "时效信息：用联网搜索；需要细读命中页时用 web_fetch；引用来源。"
+  },
+  {
+    "id": "attachment_read",
+    "query": "总结我上传的这份报告，列出三条主要结论。",
+    "kb": false,
+    "attachment": "report.pdf",
+    "expect_tools": ["attachment_list"],
+    "expect_any": ["attachment_outline", "attachment_read"],
+    "notes": "附件场景：先看列表/状态，再读取 IR；附件不等于知识库。"
+  }
+]

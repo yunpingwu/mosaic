@@ -91,6 +91,23 @@ class KnowledgeService:
             "document_count": base.document_count,
         }
 
+    async def list_scopes(self, owner_id: int) -> list[dict[str, Any]]:
+        """助手对话用：列出当前用户全部 KB 的检索范围。
+
+        每用户 KB 数有软上限（``KNOWLEDGE_MAX_BASES_PER_USER``），一次全量返回；
+        engine 只认这份目录，不再硬编码单库，也不保存/暴露 collection 给模型。
+        """
+        bases = await self._repository.list_bases(owner_id)
+        return [
+            {
+                "kb_id": base.kb_id,
+                "name": base.name,
+                "collection_name": base.collection_name,
+                "document_count": base.document_count,
+            }
+            for base in bases
+        ]
+
     async def list_documents(
         self,
         owner_id: int,

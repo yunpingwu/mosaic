@@ -6,11 +6,15 @@
 
 from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
 from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
+from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
+from app.engine.assistant.middleware.planning import PlanRecitationMiddleware
 from app.engine.assistant.middleware.prompt import assistant_system_prompt, record_turn_instruction
 from app.engine.assistant.middleware.tool_history import demote_used_tool_results
 
 __all__ = [
     "HistoryCompactionMiddleware",
+    "LoopGuardMiddleware",
+    "PlanRecitationMiddleware",
     "SessionBudgetMiddleware",
     "assistant_system_prompt",
     "record_turn_instruction",

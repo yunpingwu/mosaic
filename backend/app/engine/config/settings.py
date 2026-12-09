@@ -190,6 +190,19 @@ class KnowledgeSettings(BaseSettings):
     max_request_mb: int = Field(default=550, gt=0, validation_alias="KNOWLEDGE_MAX_REQUEST_MB")
 
 
+class AttachmentSettings(BaseSettings):
+    """聊天会话附件：上传/解析限制与保留期。"""
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    max_file_mb: int = Field(default=50, gt=0, validation_alias="ATTACHMENT_MAX_FILE_MB")
+    max_files_per_session: int = Field(default=10, gt=0, validation_alias="ATTACHMENT_MAX_FILES")
+    ttl_hours: int = Field(default=48, gt=0, validation_alias="ATTACHMENT_TTL_HOURS")
+    parse_timeout_seconds: int = Field(
+        default=300, gt=0, validation_alias="ATTACHMENT_PARSE_TIMEOUT_SECONDS"
+    )
+
+
 class RateLimitSettings(BaseSettings):
     """请求限流（slowapi）。
 
@@ -282,6 +295,7 @@ class Settings(BaseModel):
     postgres: PostgresSettings = Field(default_factory=PostgresSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     knowledge: KnowledgeSettings = Field(default_factory=KnowledgeSettings)
+    attachments: AttachmentSettings = Field(default_factory=AttachmentSettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     web_search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     rerank: RerankSettings = Field(default_factory=RerankSettings)

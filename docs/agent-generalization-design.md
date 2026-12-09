@@ -1,6 +1,6 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
-> 状态: Phase 0 已完成（2026-12-09），Phase 1 待开工 · 日期: 2026-12-09
+> 状态: Phase 0 已完成、Phase 1 代码与单测完成（2026-12-09）；eval/rag 需外部环境复跑，Phase 2 待开工 · 日期: 2026-12-09
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)
 
@@ -421,9 +421,12 @@ class KBCatalogEntry(TypedDict):
 class AttachmentRef(TypedDict):
     attachment_id: str
     filename: str
-    kind: str                 # pdf/docx/pptx/xlsx/md/txt/html
+    kind: str                 # pdf/docx/pptx/md/txt/html
     status: str               # parsing/ready/failed
     pages: NotRequired[int | None]
+    ir_path: NotRequired[str | None]   # 解析产物路径；assistant 只读 IR JSON
+    error: NotRequired[str | None]
+    size: NotRequired[int]
 
 class AssistantState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
@@ -434,10 +437,10 @@ class AssistantState(TypedDict):
     kb_catalog: NotRequired[list[KBCatalogEntry]]
     default_kb_id: NotRequired[str | None]
     user_profile: NotRequired[str]
-    attachments: NotRequired[list[AttachmentRef]]   # Web 注入的会话附件快照
+    attachments: NotRequired[list[AttachmentRef]]   # Web 每轮注入的会话附件快照
 
     requirement: str
-    effort: NotRequired[Literal["fast", "deep"]]
+    deep: NotRequired[bool]   # 前端检索档；Phase 1 仍沿用 deep 字段
 
     todos: NotRequired[list[Todo]]
     plan_version: NotRequired[int]
@@ -517,7 +520,7 @@ artifact 中保存：
 - P1 控制在 12 个工具左右；技能承载流程，避免工具膨胀。
 - 工具结果语义化：知识库名、文档名、章节路径优先于裸 UUID。
 - 大结果外溢，不硬截断；artifact 只留引用与预览。
-- `search_textbook` / `list_chapters` 改名后更新提示词、测试与前端文案；如需兼容，可保留一版别名。
+- Phase 1 已落地改名：`search_textbook` → `knowledge_search`，`list_chapters` → `knowledge_outline`，`search_web` → `web_search`；提示词与测试已同步。
 
 ---
 
@@ -690,7 +693,7 @@ middleware=[
 ### 11.3 上传与生命周期
 
 - `POST /assistant/attachments`：multipart，绑定 `user_id + session_id`；CSRF、大小限制、后缀白名单、MIME sniff。
-- 存储：`uploads/{user_id}/chat/{session_id}/{attachment_id}/{original,ir.json,assets/}`；不暴露真实路径。
+- 存储：`uploads/chat/{user_id}/{session_id}/{attachment_id}/{原文件,work/...,meta.json}`；不暴露真实路径。
 - 状态：`uploaded → parsing → ready / failed`；解析失败保留原文件与错误，允许重试。
 - 会话附件默认 TTL 清理；用户可删除；「存入知识库」走现有 upload → ingestion task。
 - 解析在后台任务或 worker 中执行；大 PDF 不阻塞聊天，工具看到 `parsing` 时返回状态而不是空结果。
@@ -841,7 +844,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 - 补测试：静态壳不变量（KB 目录/画像/时间不得进壳）、文件工具缺 workspace 必须拒绝。
 - 增加上下文指标（state 消息数/字符数代理、view 构建耗时；真实 checkpoint 字节待 Phase 2 归档层）。
 
-### Phase 1：通用核心 + 附件读取（1-2 周）
+### Phase 1：通用核心 + 附件读取（1-2 周，已完成代码与单测）
 
 - 重写提示词身份与静态/动态分工。
 - state 加 `kb_catalog` + `default_kb_id` + `attachments`；`prepare_chat` 注入目录与附件快照；取消首轮锁定。
@@ -853,6 +856,8 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 - `eval/agent/` 最小场景；跑 `eval/rag` 确认无回退。
 
 **验收**：KB 问答质量不低于现在；一个会话能发现并查询第二个 KB；复杂任务有可见计划；重复调用被拦；上传 PDF/DOCX 后能结构化读取并引用，模型不需要写解析代码。
+
+**落地状态（2026-12-09）**：提示词、KB 目录/工具、`write_todos` + 计划重述、`web_fetch`、LoopGuard、附件上传/IR 读取与单测均已完成；`eval/agent/` 场景集已落，自动 runner 与 `eval/rag` 外部复跑待 Phase 2。
 
 ### Phase 2：上下文、模板与记忆（2-3 周）
 
@@ -969,7 +974,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/tools/memory.py` | 新增 `save_memory` / `recall_memory`（P1/P2） |
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |
 | `assistant/tools/templates.py` | 新增 `template_inspect/template_fill` |
-| `engine/document/service.py`（或 `ingestion/service.py`） | `DocumentService` + `DocumentParser` 注册表；解析器从 LangGraph 节点解耦 |
+| `engine/ingestion/service.py` | `parse_attachment_file`：单文件复用摄入解析器，产出 IR；聊天附件与 KB 摄入共用 |
 | `engine/document/templates/` | `TemplateFiller`：docx/pptx/xlsx/pdf_form |
 | `assistant/exporters/` | `ArtifactExporter`：md 先行，docx/pptx/pdf/xlsx 按需 |
 | `assistant/connectors/` | MCP 连接器 + allowlist（Office/Workspace 等后续接入） |

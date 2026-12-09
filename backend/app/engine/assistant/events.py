@@ -80,6 +80,13 @@ async def stream_assistant(
                 artifact = getattr(chunk, "artifact", None) or {}
                 display = artifact.get("content") or strip_boundary(getattr(chunk, "content", "") or "")
                 yield {"type": "tool", "status": "done", "name": tm_name, "content": display}
+                # 计划工具的回执带 todo 快照：单独发 todo 事件，前端据此渲染计划面板
+                if isinstance(artifact, dict) and artifact.get("type") == "todo":
+                    yield {
+                        "type": "todo",
+                        "todos": artifact.get("todos") or [],
+                        "plan_version": artifact.get("plan_version"),
+                    }
 
     # 回答生成结束（含工具调用与最终回答），记录生成阶段总耗时
     mark_stage("llm_total_ms", (time.perf_counter() - t0) * 1000)

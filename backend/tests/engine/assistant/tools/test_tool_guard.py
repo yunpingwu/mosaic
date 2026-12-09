@@ -14,9 +14,9 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 import app.engine.assistant.graph as graph_mod
-import app.engine.assistant.tools.search as search_mod
+import app.engine.assistant.tools.knowledge as knowledge_mod
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.tools import search_textbook
+from app.engine.assistant.tools import knowledge_search
 
 
 class _FakeLLM:
@@ -63,13 +63,16 @@ def _run_tools(rails: list, message: AIMessage) -> list:
     """跑一遍真实 create_agent（脚本化模型 + 生产护栏），返回所有 ToolMessage。"""
     assistant = create_agent(
         model=_ScriptedModel(messages=iter([message, AIMessage(content="收尾")])),
-        tools=[search_textbook],
+        tools=[knowledge_search],
         middleware=rails,
         state_schema=AssistantState,
     )
     out = asyncio.run(assistant.ainvoke({
         "messages": [HumanMessage(content="二叉树遍历")],
-        "collection_name": "tb_c",
+        "kb_catalog": [
+            {"kb_id": "kb_c", "name": "T", "collection_name": "tb_c", "document_count": 1}
+        ],
+        "default_kb_id": "kb_c",
         "kb_name": "T",
         "requirement": "二叉树遍历",
     }))
@@ -79,7 +82,13 @@ def _run_tools(rails: list, message: AIMessage) -> list:
 def test_tool_rails_are_wired(tool_rails) -> None:
     """装配：两个检索工具各有按轮上限；失败兜底走官方重试（先重试一次，耗尽回说明）。"""
     limits = {m.tool_name: m.run_limit for m in tool_rails if isinstance(m, ToolCallLimitMiddleware)}
-    assert limits == {"search_textbook": 4, "search_web": 2}
+    assert limits == {
+        "knowledge_search": 6,
+        "web_search": 2,
+        "web_fetch": 2,
+        "write_todos": 8,
+        "attachment_read": 8,
+    }
 
     retry = next(m for m in tool_rails if isinstance(m, ToolRetryMiddleware))
     assert retry.max_retries == 1 and retry.on_failure == "continue"
@@ -93,12 +102,12 @@ def test_bare_exception_does_not_kill_the_run(tool_rails, monkeypatch) -> None:
         calls["n"] += 1
         raise RuntimeError("milvus 连接超时")
 
-    monkeypatch.setattr(search_mod, "search_by_query_in_collection", _boom)
-    results = _run_tools(tool_rails, _calls("search_textbook"))
+    monkeypatch.setattr(knowledge_mod, "search_by_query_in_collection", _boom)
+    results = _run_tools(tool_rails, _calls("knowledge_search"))
 
     assert calls["n"] == 2, "应原地重试一次"
     assert len(results) == 1 and results[0].status == "error"
-    assert "Tool 'search_textbook' failed after 2 attempts" in results[0].content
+    assert "Tool 'knowledge_search' failed after 2 attempts" in results[0].content
     assert "milvus 连接超时" in results[0].content, "说明文本必须带上原因，否则模型无从修正"
 
 
@@ -110,15 +119,15 @@ def test_tool_call_limit_blocks_excess_calls(tool_rails, monkeypatch) -> None:
         calls["n"] += 1
         return [{"id": "c1", "entity": {"text": "内容", "chapter": "第1章", "section": "1.1"}}]
 
-    monkeypatch.setattr(search_mod, "search_by_query_in_collection", _hits)
-    monkeypatch.setattr(search_mod, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
+    monkeypatch.setattr(knowledge_mod, "search_by_query_in_collection", _hits)
+    monkeypatch.setattr(knowledge_mod, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
-    results = _run_tools(tool_rails, _calls(*["search_textbook"] * 5))
+    results = _run_tools(tool_rails, _calls(*["knowledge_search"] * 7))
 
-    assert len(results) == 5
-    assert calls["n"] == 4, f"上限之外的调用不该执行: {calls['n']}"
+    assert len(results) == 7
+    assert calls["n"] == 6, f"上限之外的调用不该执行: {calls['n']}"
     blocked = [m for m in results if "Tool call limit exceeded" in m.content]
-    assert len(blocked) == 1 and "search_textbook" in blocked[0].content
+    assert len(blocked) == 1 and "knowledge_search" in blocked[0].content
 
 
 def test_interrupt_is_not_swallowed_by_retry() -> None:

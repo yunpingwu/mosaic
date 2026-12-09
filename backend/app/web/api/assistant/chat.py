@@ -6,6 +6,7 @@ from starlette.responses import StreamingResponse
 from app.web.core.dependencies import get_current_user_id, get_knowledge_service
 from app.web.schemas.requests.assistant import ChatRequest
 from app.web.services import assistant as assistant_service
+from app.web.services.attachments import AttachmentError, list_attachments
 from app.web.services.ingest import KnowledgeService
 
 router = APIRouter(tags=["assistant"])
@@ -26,12 +27,23 @@ async def chat(
     knowledge: KnowledgeService = Depends(get_knowledge_service),
 ) -> StreamingResponse:
     """统一对话入口：新问题直接跑；上轮停在写盘确认时按 decision 放行/拒绝后续跑同一线程。"""
-    # 客户端只传 kb_id；collection 名由服务端从 PG 解析，不能信任前端传物理集合名
+    # 客户端只传 kb_id；collection 名由服务端从 PG 解析，不能信任前端传物理集合名。
+    # 每轮注入用户全部 KB 目录：agent 可发现/切换/跨库检索，默认库只是本轮起点。
     kb = await knowledge.get_scope(user_id, req.kb_id) if req.kb_id else None
+    kb_catalog = await knowledge.list_scopes(user_id)
+    # 会话附件是独立生命周期：每轮取最新快照注入 state，工具按 attachment_id 读取 IR。
+    attachments: list[dict] = []
+    if req.session_id:
+        try:
+            attachments = list_attachments(user_id, req.session_id)
+        except AttachmentError:
+            attachments = []
     assistant_input, config, session_id = await assistant_service.prepare_chat(
         user_id=user_id,
         session_id=req.session_id,
         kb=kb,
+        kb_catalog=kb_catalog,
+        attachments=attachments,
         query=req.query,
         deep=req.deep,
         decision=req.decision,

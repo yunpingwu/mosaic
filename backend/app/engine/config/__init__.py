@@ -14,6 +14,7 @@ minio_config = settings.minio
 postgres_config = settings.postgres
 auth_config = settings.auth
 knowledge_config = settings.knowledge
+attachment_config = settings.attachments
 rate_limit_config = settings.rate_limit
 web_search_config = settings.web_search
 rerank_config = settings.rerank
@@ -42,6 +43,7 @@ __all__ = [
     "postgres_config",
     "auth_config",
     "knowledge_config",
+    "attachment_config",
     "rate_limit_config",
     "web_search_config",
     "rerank_config",

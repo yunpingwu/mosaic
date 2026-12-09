@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.engine.assistant.tools import search
+from app.engine.assistant.tools import knowledge as search
 from app.web.services import assistant as svc
 from app.web.services.assistant import read_models
 

@@ -1,4 +1,9 @@
-"""search_textbook 工具：快速路径做混合召回，深度路径叠加 HyDE → RRF → 精排。"""
+"""知识库工具：目录、章节大纲与检索。
+
+检索工具只认逻辑 ``kb_id`` / ``default_kb_id``，物理 collection 由 Web 注入的
+``kb_catalog`` 解析；支持单库快检索、单库深度检索（HyDE + 精排）与显式跨库
+（``kb_id=\"all\"``，快速召回后 RRF 合并）。模型永远看不到 collection 名。
+"""
 
 from __future__ import annotations
 
@@ -17,7 +22,13 @@ from app.engine.assistant.search.dense import (
 from app.engine.assistant.search.fusion import rrf_merge
 from app.engine.assistant.search.hyde import hyde_doc_generate
 from app.engine.assistant.search.rerank import arerank_chunks_weighted
-from app.engine.assistant.search.store import KB_SEARCH_OUTPUT_FIELDS, query_heading_codes
+from app.engine.assistant.search.store import (
+    KB_SEARCH_OUTPUT_FIELDS,
+    query_heading_codes,
+)
+from app.engine.assistant.search.store import (
+    list_chapters as _list_chapters,
+)
 from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
@@ -89,34 +100,46 @@ def _location_of(entity: dict) -> str:
     return " > ".join(x for x in (chapter, section) if x)
 
 
+def _kb_label(hit: dict) -> str:
+    """取命中片段所属知识库名（多库合并时由 knowledge_search 标注）。"""
+    entity = hit.get("entity") or hit
+    return str(hit.get("_kb_name") or entity.get("_kb_name") or "").strip()
+
+
 def _format_hits(chunks: list[dict]) -> str:
-    """把 hit 列表格式化为编号片段；代码块拼回同一位置的正文片段末尾。"""
+    """把 hit 列表格式化为编号片段；代码块拼回同一位置的正文片段末尾。
+
+    多库检索时片段头带知识库名，模型与前端才能区分同名章节；单库检索也保留该字段，
+    便于引用。物理 chunk id 仍在头里，供观测与 artifact 对齐。
+    """
     parts: list[str] = []
     location_to_part: dict[str, int] = {}
-    code_entities: list[tuple[str, dict]] = []
+    code_entities: list[tuple[str, dict, str]] = []
 
     for hit in chunks:
         entity = hit.get("entity") or hit
         chunk_id = str(hit.get("id") or entity.get("id") or "")
+        kb_label = _kb_label(hit)
+        prefix = f"{kb_label}｜" if kb_label else ""
         # 代码块独立成段：先收集，待正文渲染完成后按其位置拼回
         if entity.get("block_type") == "code":
-            code_entities.append((chunk_id, entity))
+            code_entities.append((chunk_id, entity, prefix))
             continue
         location = _location_of(entity)
-        head = f"片段{len(parts) + 1}｜{chunk_id}｜" if chunk_id else f"片段{len(parts) + 1}｜"
+        head = f"片段{len(parts) + 1}｜{prefix}{chunk_id}｜" if chunk_id else f"片段{len(parts) + 1}｜{prefix}"
         text = _render_text_entity(entity, _collect_hit_images(hit))
         parts.append(f"[{head}{location or '未标注位置'}] {text}")
         # 记录该位置首个正文片段的索引，供后续代码块拼回定位
         if location not in location_to_part:
             location_to_part[location] = len(parts) - 1
 
-    for cid, entity in code_entities:
+    for cid, entity, prefix in code_entities:
         location = _location_of(entity)
         code_text = (entity.get("text") or "").strip()
         if location in location_to_part:
             parts[location_to_part[location]] += "\n\n" + code_text
         else:
-            head = f"代码｜{cid}｜" if cid else "代码｜"
+            head = f"代码｜{prefix}{cid}｜" if cid else f"代码｜{prefix}"
             parts.append(f"[{head}{location or '未标注位置'}] {code_text}")
 
     return "\n\n".join(parts)
@@ -129,11 +152,15 @@ def _build_artifact(
     deep: bool,
     chunks: list[dict],
     content: str,
+    *,
+    kb_ids: list[str] | None = None,
+    kb_names: list[str] | None = None,
 ) -> dict:
     """组装 ToolMessage.artifact：原文与片段定位随消息落库，但不发给模型。
 
     发给模型的只有 ``content``（实测 ChatOpenAI 序列化请求时不带 artifact），历史降级把
     content 换成一行记录后，回显与审计仍能从这里的 ``content`` 取回原文。
+    跨库检索时顶层带 ``kb_ids/kb_names``，每个 chunk 记录自己的来源。
     """
     records = []
     for hit in chunks:
@@ -144,9 +171,11 @@ def _build_artifact(
                 "id": str(hit.get("id") or entity.get("id") or ""),
                 "location": location,
                 "block_type": entity.get("block_type") or "text",
+                "kb_id": hit.get("_kb_id") or kb_id,
+                "kb_name": _kb_label(hit) or kb_name,
             }
         )
-    return {
+    artifact = {
         "kb_id": kb_id,
         "kb_name": kb_name,
         "query": query,
@@ -154,6 +183,11 @@ def _build_artifact(
         "chunks": records,
         "content": content,
     }
+    if kb_ids:
+        artifact["kb_ids"] = kb_ids
+    if kb_names:
+        artifact["kb_names"] = kb_names
+    return artifact
 
 
 def _hit_chunk_ids(chunks: list[dict]) -> list[str]:
@@ -236,48 +270,114 @@ def _enrich_hits_with_section_codes(collection_name: str, hits: list[dict]) -> l
     return hits + extra
 
 
+# 跨库检索最多 fan-out 的库数：超过时让模型先缩小范围，避免一次打爆 Milvus 与上下文
+_MAX_CROSS_KB = 5
+
+
+def _resolve_scope(
+    kb_id: str | None,
+    catalog: list[dict],
+    default_kb_id: str | None,
+) -> tuple[dict | None, str | None]:
+    """把逻辑 kb_id 解析成目录项；缺省用默认库，单库目录时自动选中。
+
+    返回 ``(entry, error_text)``；error_text 是给模型的可自愈提示，不抛异常。
+    """
+    if not catalog:
+        return None, "（当前账号还没有知识库；请先在知识库页创建并上传资料）"
+    target = kb_id or default_kb_id
+    if target is None and len(catalog) == 1:
+        target = catalog[0]["kb_id"]
+    entry = next((item for item in catalog if item["kb_id"] == target), None)
+    if entry is None:
+        names = "、".join(f"《{item['name']}》" for item in catalog)
+        return None, f"（未指定有效的知识库；可用：{names}。请传 kb_id，或用 \"all\" 跨库检索）"
+    if (entry.get("document_count") or 0) == 0:
+        return entry, f"（知识库《{entry['name']}》还没有已入库文档；请提示用户先在知识库详情里上传资料）"
+    return entry, None
+
+
+def _rrf_merge_multi(scope_hits: list[tuple[dict, list[dict]]], k: int = 10) -> list[dict]:
+    """跨库 RRF：按「kb_id + chunk id」去重，保留每条的来源知识库。"""
+    scores: dict[str, dict] = {}
+    for entry, hits in scope_hits:
+        for rank, hit in enumerate(hits, start=1):
+            tagged = {**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]}
+            key = f"{entry['kb_id']}:{hit.get('id')}"
+            item = scores.setdefault(key, {"rrf_score": 0.0, "hit": tagged})
+            item["rrf_score"] += 1.0 / (k + rank)
+    return sorted(scores.values(), key=lambda item: item["rrf_score"], reverse=True)
+
+
+@tool
+async def knowledge_list(
+    kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
+    default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
+) -> str:
+    """列出当前用户可访问的知识库；需要选库或确认范围时先调用它。
+
+    返回每个库的名称、kb_id、已入库文档数与默认标记。检索时把 kb_id 传给
+    ``knowledge_search``；不传则用默认库，传 "all" 跨库检索。
+    """
+    catalog = [entry for entry in (kb_catalog or []) if entry.get("kb_id")]
+    if not catalog:
+        return "（当前账号还没有知识库；请先在知识库页创建并上传资料）"
+    lines: list[str] = []
+    for index, entry in enumerate(catalog, start=1):
+        mark = "【默认】" if entry["kb_id"] == default_kb_id else ""
+        lines.append(
+            f"{index}. 《{entry['name']}》{mark}："
+            f"{entry.get('document_count') or 0} 份文档，kb_id={entry['kb_id']}"
+        )
+    return wrap_untrusted("\n".join(lines), "知识库目录")
+
+
 @tool(response_format="content_and_artifact")
-async def search_textbook(
+async def knowledge_search(
     query: str | None = None,
-    deep: Annotated[bool, InjectedState("deep")] = False,
+    kb_id: str | None = None,
     chapter: str | None = None,
-    collection_name: Annotated[str | None, InjectedState("collection_name")] = None,
-    kb_id: Annotated[str | None, InjectedState("kb_id")] = None,
-    kb_name: Annotated[str | None, InjectedState("kb_name")] = None,
-    kb_document_count: Annotated[int | None, InjectedState("kb_document_count")] = None,
+    deep: Annotated[bool, InjectedState("deep")] = False,
+    kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
+    default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
     requirement: Annotated[str | None, InjectedState("requirement")] = None,
 ) -> tuple[str, dict]:
-    """取知识库依据：回答知识库问题或整理资料前，先按语义检索相关片段。
+    """检索当前用户的知识库，取回答/整理资料所需的片段。
 
-    query 必须自包含（把「它」「这一章」等指代结合上文补全），缺省回退本轮原问题；
-    chapter 传 list_chapters 返回的章名，按 heading_path 前缀过滤；快检索还是深度召回
-    由请求决定，不由你选择。本轮未选择知识库时不要检索，直接说明。
+    query 必须自包含（把「它」「这一章」结合上文补全），缺省回退本轮原问题。
+    kb_id 缺省用默认库；传 "all" 跨库检索（最多 5 个库，先快速召回再 RRF 合并）。
+    chapter 传 knowledge_outline 返回的章名，按 heading_path 前缀过滤。
+    返回带知识库名、章节位置与 chunk id 的片段；没有结果时换更具体的问法，不要原样重投。
     """
-    if not collection_name:
-        return "（本轮未选择知识库，无法检索本地资料；请直接回答用户，或让用户先选择知识库）", {}
-    if kb_document_count == 0:
-        return "（知识库还没有已入库文档，无法检索；请提示用户先在知识库详情里上传资料）", {}
-    try:
-        # 检索问句：优先用 LLM 显式传入的自包含 query，缺省回退本轮用户原问题
-        search_query = (query or requirement or "").strip()
-        if not search_query:
-            return "（未提供检索问句，请重试）", {}
-        # 观测挂到本次工具步的 meta 上（并发或连续多次检索各写各的步，互不覆盖）；
-        # 失败不再自己写 error：on_tool_error 会把 status/error 落在同一条工具步上
-        mark_tool(kb_id=kb_id, query=search_query, deep=bool(deep))
-        logger.info(f"search_textbook({kb_name or collection_name}) 检索问句: {search_query!r}")
+    catalog = [dict(entry) for entry in (kb_catalog or []) if entry.get("collection_name")]
+    search_query = (query or requirement or "").strip()
+    if not search_query:
+        return "（未提供检索问句，请重试）", {}
 
-        if not deep:
-            # 快速路径：单路混合召回（稠密 + 稀疏）后截取 TOP-K
-            chunks = await search_by_query_in_collection(
-                collection_name,
-                search_query,
-                expr=heading_path_expr(chapter),
-                output_fields=KB_SEARCH_OUTPUT_FIELDS,
-            )
-            mark_tool(recall=len(chunks))
-            hits = chunks[:rerank_config.top_k]
-        else:
+    if kb_id == "all":
+        scopes = [
+            entry for entry in catalog if (entry.get("document_count") or 0) > 0
+        ][:_MAX_CROSS_KB]
+        if not scopes:
+            return "（所有知识库都还没有已入库文档；请提示用户先上传资料）", {}
+    else:
+        entry, error = _resolve_scope(kb_id, catalog, default_kb_id)
+        if error:
+            return error, {}
+        scopes = [entry]  # type: ignore[list-item]
+
+    kb_ids = [entry["kb_id"] for entry in scopes]
+    kb_names = [entry["name"] for entry in scopes]
+    cross_kb = len(scopes) > 1
+    mark_tool(kb_ids=kb_ids, query=search_query, deep=bool(deep), cross_kb=cross_kb)
+    logger.info(
+        f"knowledge_search({','.join(kb_names)}, {search_query!r}, deep={deep}, cross={cross_kb})"
+    )
+
+    try:
+        if deep and not cross_kb:
+            entry = scopes[0]
+            collection_name = entry["collection_name"]
             # 深度路径：两路召回（混合 + HyDE，各扩候选池）→ RRF 融合 → 精排 TOP-K
             async with astage("hyde_ms"):
                 hyde_doc = await hyde_doc_generate(search_query)
@@ -299,8 +399,7 @@ async def search_textbook(
                 limit=rerank_config.candidate_pool,
             )
             merged = await rrf_merge(embedding_chunks, hyde_chunks)
-            merged_hits = [entry["hit"] for entry in merged]
-            mark_tool(recall=len(merged_hits))
+            mark_tool(recall=len(merged))
             try:
                 async with astage("rerank_ms"):
                     # 交叉编码打分后与 RRF 分数加权融合（精排微调而非覆盖），只对返回结果截断
@@ -309,29 +408,94 @@ async def search_textbook(
                     )
             except Exception as exc:  # 精排降级：回退 RRF 融合结果，不阻断
                 logger.warning(f"deep 检索精排失败，回退 RRF：{exc}")
-                hits = merged_hits[:rerank_config.top_k]
+                hits = [item["hit"] for item in merged][: rerank_config.top_k]
+            # 正文命中后按节补拉代码块；补拉结果也要带来源库，供多库引用
+            hits = _enrich_hits_with_section_codes(collection_name, hits)
+            hits = [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in hits]
+        else:
+            scope_hits: list[tuple[dict, list[dict]]] = []
+            for entry in scopes:
+                collection_name = entry["collection_name"]
+                chunks = await search_by_query_in_collection(
+                    collection_name,
+                    search_query,
+                    limit=10 if cross_kb else 5,
+                    expr=heading_path_expr(chapter),
+                    output_fields=KB_SEARCH_OUTPUT_FIELDS,
+                )
+                chunks = _enrich_hits_with_section_codes(collection_name, chunks)
+                scope_hits.append(
+                    (entry, [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in chunks])
+                )
+            merged = _rrf_merge_multi(scope_hits)
+            mark_tool(recall=len(merged))
+            picked = merged[: rerank_config.top_k]
+            if deep and cross_kb:
+                try:
+                    async with astage("rerank_ms"):
+                        hits = await arerank_chunks_weighted(
+                            search_query, picked, rerank_config.top_k, rerank_config.fusion_alpha
+                        )
+                except Exception as exc:
+                    logger.warning(f"跨库精排失败，回退 RRF：{exc}")
+                    hits = [item["hit"] for item in picked]
+            else:
+                hits = [item["hit"] for item in picked]
     except Exception as exc:
-        logger.warning(f"search_textbook({query!r}, deep={deep}) 失败: {exc}")
+        logger.warning(f"knowledge_search({query!r}, deep={deep}) 失败: {exc}")
         # 交给图上的官方 ToolRetryMiddleware：先原地重试一次，耗尽后由它把说明文本回给模型
         raise RuntimeError(f"知识库检索失败: {type(exc).__name__}: {exc}") from exc
 
     # 送入模型前截断后的条数（补拉的代码块不计入，另由 meta.chunk_ids 体现）
     mark_tool(kept=len(hits))
-
     if not hits:
         return "（未检索到相关片段，请把 query 补全为自包含问句或去掉章节限定）", {}
 
-    logger.info(f"search_textbook({kb_name or collection_name}, {query!r}, deep={deep}) → {len(hits)} 条")
-    # 正文命中后按节补拉代码块（粗粒度协同召回），使自然语言问代码能取回代码原文
-    hits = _enrich_hits_with_section_codes(collection_name, hits)
-    # 证据随本次工具步落盘，请求级 retrieved_chunk_ids 由它派生（见 RequestMetrics 属性）
     mark_tool(chunk_ids=_hit_chunk_ids(hits))
-    # 图片引用已内联到所属片段末尾（配图行），供助手决定是否在回答中插入
     content = _format_hits(hits)
-    # artifact 存干净原文（/history 回显与往轮降级记录都读它）；只有给模型的 content 包边界，
-    # 边界与随机串的设计理由见 app/engine/core/safety.py
+    single = not cross_kb
     return wrap_untrusted(content, "知识库"), _build_artifact(
-        kb_id, kb_name, search_query, deep, hits, content
+        scopes[0]["kb_id"] if single else None,
+        scopes[0]["name"] if single else None,
+        search_query,
+        deep,
+        hits,
+        content,
+        kb_ids=kb_ids,
+        kb_names=kb_names,
     )
+
+
+@tool
+async def knowledge_outline(
+    kb_id: str | None = None,
+    kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
+    default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
+) -> str:
+    """列出知识库「章 → 节」结构，供目录查询或按章规划检索范围。
+
+    单个知识点问答应直接调用 knowledge_search；chapter 过滤参数必须使用本工具返回的原文。
+    """
+    catalog = [dict(entry) for entry in (kb_catalog or []) if entry.get("collection_name")]
+    entry, error = _resolve_scope(kb_id, catalog, default_kb_id)
+    if error:
+        return error
+    try:
+        chapters = _list_chapters(entry["collection_name"])
+    except Exception as exc:
+        # 章节聚合依赖 Milvus：不可用时交给图上的官方 ToolRetryMiddleware 出说明文本
+        logger.warning(f"knowledge_outline({entry['name']}) 失败: {exc}")
+        raise RuntimeError(f"章节结构查询失败: {type(exc).__name__}: {exc}") from exc
+    if not chapters:
+        return f"（《{entry['name']}》未查到章节结构，可能知识库尚未解析入库）"
+
+    lines: list[str] = [f"《{entry['name']}》"]
+    for item in chapters:
+        chapter = item["chapter"]
+        sections = item.get("sections") or []
+        lines.append(f"- {chapter}" + (f"（{'、'.join(sections)}）" if sections else ""))
+    logger.info(f"knowledge_outline({entry['name']}): 共 {len(chapters)} 章")
+    # 章节名来自 PDF 解析产物（不可信文本），与检索片段同规格包边界
+    return wrap_untrusted("\n".join(lines), "章节")
 
 

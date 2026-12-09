@@ -17,6 +17,8 @@ from langchain.agents.middleware import (
 
 from app.engine.assistant.middleware import (
     HistoryCompactionMiddleware,
+    LoopGuardMiddleware,
+    PlanRecitationMiddleware,
     SessionBudgetMiddleware,
     assistant_system_prompt,
     demote_used_tool_results,
@@ -42,11 +44,16 @@ def build_graph(checkpointer=None):
             HistoryCompactionMiddleware(),
             record_turn_instruction,  # before_agent：本轮指令落 state 一次
             demote_used_tool_results,  # before_agent：往轮检索原文回收成一句占位，写回 state
+            PlanRecitationMiddleware(),  # before_model：计划变化/每 N 步追加尾部重述
             assistant_system_prompt,  # dynamic_prompt：只渲染全局静态壳（本轮变量不进壳）
-            ModelCallLimitMiddleware(run_limit=20),  # 护栏：步数上限（到顶 end 收尾）
+            LoopGuardMiddleware(),  # 工具护栏：相同调用第 4 次短路，避免空转
+            ModelCallLimitMiddleware(run_limit=40),  # 护栏：步数上限（到顶 end 收尾）
             # 护栏：检索是最贵也最不稳的两个工具，按轮封顶——超额的调用在模型侧就被拦下
-            ToolCallLimitMiddleware(tool_name="search_textbook", run_limit=4),
-            ToolCallLimitMiddleware(tool_name="search_web", run_limit=2),
+            ToolCallLimitMiddleware(tool_name="knowledge_search", run_limit=6),
+            ToolCallLimitMiddleware(tool_name="web_search", run_limit=2),
+            ToolCallLimitMiddleware(tool_name="web_fetch", run_limit=2),
+            ToolCallLimitMiddleware(tool_name="write_todos", run_limit=8),
+            ToolCallLimitMiddleware(tool_name="attachment_read", run_limit=8),
             # 护栏：工具抛异常 → 先原地重试一次，耗尽后回官方说明文本（模型据此改参数或收尾）
             ToolRetryMiddleware(max_retries=1, on_failure="continue"),
             HumanInTheLoopMiddleware(

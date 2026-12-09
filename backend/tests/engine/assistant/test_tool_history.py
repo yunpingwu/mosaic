@@ -8,7 +8,7 @@ import asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.engine.assistant.middleware import tool_history as th
-from app.engine.assistant.tools import search
+from app.engine.assistant.tools import knowledge as search
 
 # fixture 由生产方自己的构造器产出（不手写键名）：_build_artifact 改了键，这边的降级会静默失效
 # ——`demote_messages` 对取不到干净原文的 artifact 是直接跳过的，只有共用真源才抓得到这种断链。
@@ -109,8 +109,8 @@ def test_demote_does_not_key_on_tool_name() -> None:
     big_artifact = {"content": "网页正文" * 600, "results": [{"title": "t", "url": "u"}]}
     messages = [
         HumanMessage(id="t1h", content="问题"),
-        AIMessage(id="t1a", content="", tool_calls=[{"name": "search_web", "args": {"query": "x"}, "id": "tc0", "type": "tool_call"}]),
-        _tm("t0", "tc0", big_artifact, name="search_web"),
+        AIMessage(id="t1a", content="", tool_calls=[{"name": "web_search", "args": {"query": "x"}, "id": "tc0", "type": "tool_call"}]),
+        _tm("t0", "tc0", big_artifact, name="web_search"),
         HumanMessage(id="t2h", content="新问题"),
     ]
 

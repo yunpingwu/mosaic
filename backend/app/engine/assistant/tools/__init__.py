@@ -1,6 +1,10 @@
 """助手工具集：``ASSISTANT_TOOLS`` 是工具清单的唯一来源，护栏统一装在图侧。"""
 
-from app.engine.assistant.tools.chapters import list_chapters
+from app.engine.assistant.tools.attachments import (
+    attachment_list,
+    attachment_outline,
+    attachment_read,
+)
 from app.engine.assistant.tools.clarify import ask_clarification
 from app.engine.assistant.tools.files import (
     append_file,
@@ -9,14 +13,25 @@ from app.engine.assistant.tools.files import (
     read_file,
     write_file,
 )
-from app.engine.assistant.tools.search import search_textbook
-from app.engine.assistant.tools.web import search_web
+from app.engine.assistant.tools.knowledge import (
+    knowledge_list,
+    knowledge_outline,
+    knowledge_search,
+)
+from app.engine.assistant.tools.planning import write_todos
+from app.engine.assistant.tools.web import web_fetch, web_search
 
-# 绑定给 create_agent 的完整工具列表（检索类 + 文件类 + 澄清类）
+# 绑定给 create_agent 的完整工具列表（知识库 + 计划 + 联网 + 文件 + 澄清）
 ASSISTANT_TOOLS = [
-    search_textbook,
-    list_chapters,
-    search_web,
+    knowledge_list,
+    knowledge_search,
+    knowledge_outline,
+    write_todos,
+    web_search,
+    web_fetch,
+    attachment_list,
+    attachment_outline,
+    attachment_read,
     ask_clarification,
     write_file,
     append_file,
@@ -27,9 +42,15 @@ ASSISTANT_TOOLS = [
 
 __all__ = [
     "ASSISTANT_TOOLS",
-    "search_textbook",
-    "list_chapters",
-    "search_web",
+    "knowledge_list",
+    "knowledge_search",
+    "knowledge_outline",
+    "write_todos",
+    "web_search",
+    "web_fetch",
+    "attachment_list",
+    "attachment_outline",
+    "attachment_read",
     "ask_clarification",
     "write_file",
     "append_file",

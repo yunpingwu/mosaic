@@ -16,11 +16,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 import app.engine.assistant.graph as graph_mod
-import app.engine.assistant.tools.search as search_mod
+import app.engine.assistant.tools.knowledge as knowledge_mod
 from app.engine.assistant.middleware import SessionBudgetMiddleware
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.tools.clarify import ask_clarification
-from app.engine.assistant.tools.search import search_textbook
+from app.engine.assistant.tools.knowledge import knowledge_search
 from app.engine.config import budget_config
 from app.engine.trace import end_request, start_request
 from app.engine.trace.llm_usage import (
@@ -144,14 +144,14 @@ def test_under_limit_keeps_everything_intact() -> None:
         seen["messages"] = list(req.messages)
         return ModelResponse(result=[])
 
-    tools = [search_textbook, ask_clarification]
+    tools = [knowledge_search, ask_clarification]
     asyncio.run(mw.awrap_model_call(_request(state, tools), handler))
     assert seen["tools"] == tools
     assert seen["messages"] == [HumanMessage(content="问题")]
 
 
 def test_over_limit_sets_flag_and_disables_deep(monkeypatch) -> None:
-    """越线：写 budget_exhausted 与 deep=False（search_textbook 经 InjectedState 读取）。"""
+    """越线：写 budget_exhausted 与 deep=False（knowledge_search 经 InjectedState 读取）。"""
     monkeypatch.setattr(budget_config, "limit", 100.0)
     mw = SessionBudgetMiddleware(cost_fn=lambda: 0.0)
     state = {"session_cost": 150.0, "deep": True}
@@ -177,11 +177,11 @@ def test_over_limit_strips_clarify_and_appends_addendum(monkeypatch) -> None:
 
     asyncio.run(
         mw.awrap_model_call(
-            _request({"session_cost": 150.0}, [search_textbook, ask_clarification]), handler
+            _request({"session_cost": 150.0}, [knowledge_search, ask_clarification]), handler
         )
     )
 
-    assert "ask_clarification" not in seen["tools"] and "search_textbook" in seen["tools"]
+    assert "ask_clarification" not in seen["tools"] and "knowledge_search" in seen["tools"]
     last = seen["messages"][-1]
     assert isinstance(last, SystemMessage), "收尾说明应追加在消息末尾"
     assert last.additional_kwargs.get("lc_source") == "budget_exhausted"
@@ -278,8 +278,8 @@ def test_mid_turn_degradation_in_real_loop(monkeypatch) -> None:
     async def _empty_hits(*_a, **_kw):
         return []
 
-    monkeypatch.setattr(search_mod, "search_by_query_in_collection", _empty_hits)
-    monkeypatch.setattr(search_mod, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
+    monkeypatch.setattr(knowledge_mod, "search_by_query_in_collection", _empty_hits)
+    monkeypatch.setattr(knowledge_mod, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
     model = _RecordingScriptedModel(
         messages=iter(
@@ -287,7 +287,7 @@ def test_mid_turn_degradation_in_real_loop(monkeypatch) -> None:
                 AIMessage(
                     content="",
                     tool_calls=[
-                        {"name": "search_textbook", "args": {"query": "二叉树遍历"}, "id": "c1", "type": "tool_call"}
+                        {"name": "knowledge_search", "args": {"query": "二叉树遍历"}, "id": "c1", "type": "tool_call"}
                     ],
                 ),
                 AIMessage(content="收尾回答"),
@@ -296,7 +296,7 @@ def test_mid_turn_degradation_in_real_loop(monkeypatch) -> None:
     )
     assistant = create_agent(
         model=model,
-        tools=[search_textbook, ask_clarification],
+        tools=[knowledge_search, ask_clarification],
         middleware=[SessionBudgetMiddleware(cost_fn=_fake_cost)],
         state_schema=AssistantState,
         checkpointer=InMemorySaver(),
@@ -307,7 +307,10 @@ def test_mid_turn_degradation_in_real_loop(monkeypatch) -> None:
     try:
         out = asyncio.run(assistant.ainvoke({
             "messages": [HumanMessage(content="二叉树遍历")],
-            "collection_name": "tb_c",
+            "kb_catalog": [
+                {"kb_id": "kb_c", "name": "T", "collection_name": "tb_c", "document_count": 1}
+            ],
+            "default_kb_id": "kb_c",
             "kb_name": "T",
             "requirement": "二叉树遍历",
         }, config=config))
