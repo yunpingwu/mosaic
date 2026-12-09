@@ -88,6 +88,9 @@ def test_tool_rails_are_wired(tool_rails) -> None:
         "web_fetch": 2,
         "write_todos": 8,
         "attachment_read": 8,
+        "template_inspect": 5,
+        "template_fill": 3,
+        "artifact_export": 5,
     }
 
     retry = next(m for m in tool_rails if isinstance(m, ToolRetryMiddleware))

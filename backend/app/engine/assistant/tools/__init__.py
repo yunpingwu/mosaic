@@ -19,6 +19,7 @@ from app.engine.assistant.tools.knowledge import (
     knowledge_search,
 )
 from app.engine.assistant.tools.planning import write_todos
+from app.engine.assistant.tools.templates import artifact_export, template_fill, template_inspect
 from app.engine.assistant.tools.web import web_fetch, web_search
 
 # 绑定给 create_agent 的完整工具列表（知识库 + 计划 + 联网 + 文件 + 澄清）
@@ -32,6 +33,9 @@ ASSISTANT_TOOLS = [
     attachment_list,
     attachment_outline,
     attachment_read,
+    template_inspect,
+    template_fill,
+    artifact_export,
     ask_clarification,
     write_file,
     append_file,
@@ -51,6 +55,9 @@ __all__ = [
     "attachment_list",
     "attachment_outline",
     "attachment_read",
+    "template_inspect",
+    "template_fill",
+    "artifact_export",
     "ask_clarification",
     "write_file",
     "append_file",

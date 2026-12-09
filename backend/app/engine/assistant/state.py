@@ -25,6 +25,7 @@ class AttachmentRef(TypedDict):
     status: str
     pages: NotRequired[int | None]
     ir_path: NotRequired[str | None]
+    source_path: NotRequired[str | None]
     error: NotRequired[str | None]
     size: NotRequired[int]
 

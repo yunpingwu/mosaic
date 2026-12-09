@@ -139,6 +139,7 @@ async def create_attachment(
         "status": "parsing",
         "pages": None,
         "ir_path": None,
+        "source_path": str(source),
         "error": None,
         "size": size,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),

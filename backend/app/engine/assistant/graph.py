@@ -54,11 +54,20 @@ def build_graph(checkpointer=None):
             ToolCallLimitMiddleware(tool_name="web_fetch", run_limit=2),
             ToolCallLimitMiddleware(tool_name="write_todos", run_limit=8),
             ToolCallLimitMiddleware(tool_name="attachment_read", run_limit=8),
+            ToolCallLimitMiddleware(tool_name="template_inspect", run_limit=5),
+            ToolCallLimitMiddleware(tool_name="template_fill", run_limit=3),
+            ToolCallLimitMiddleware(tool_name="artifact_export", run_limit=5),
             # 护栏：工具抛异常 → 先原地重试一次，耗尽后回官方说明文本（模型据此改参数或收尾）
             ToolRetryMiddleware(max_retries=1, on_failure="continue"),
             HumanInTheLoopMiddleware(
-                interrupt_on={"write_file": True, "edit_file": True, "append_file": True}
-            ),  # 护栏：所有写盘动作写前人工确认
+                interrupt_on={
+                    "write_file": True,
+                    "edit_file": True,
+                    "append_file": True,
+                    "template_fill": True,
+                    "artifact_export": True,
+                }
+            ),  # 护栏：写盘与用户可见产物写前人工确认
             *budget_guard,  # 护栏：per-session 成本上限（装配位置理由见 middleware/budget.py）
         ],
         state_schema=AssistantState,  # 需含 messages(add_messages)

@@ -57,6 +57,13 @@ def _load(ref: dict) -> dict[str, Any]:
         raise RuntimeError(f"附件 IR 读取失败: {type(exc).__name__}: {exc}") from exc
 
 
+def resolve_attachment(
+    attachment_id: str, attachments: list[dict] | None
+) -> tuple[dict | None, str | None]:
+    """供模板工具复用的附件解析（未就绪/失败/缺失都返回可自愈提示）。"""
+    return _resolve(attachment_id, attachments)
+
+
 @tool
 async def attachment_list(
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
@@ -176,4 +183,5 @@ __all__ = [
     "attachment_list",
     "attachment_outline",
     "attachment_read",
+    "resolve_attachment",
 ]

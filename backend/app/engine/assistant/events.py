@@ -87,6 +87,14 @@ async def stream_assistant(
                         "todos": artifact.get("todos") or [],
                         "plan_version": artifact.get("plan_version"),
                     }
+                # 模板填充/导出产生的用户可见产物：单独发 artifact 事件，便于前端提示下载
+                if isinstance(artifact, dict) and artifact.get("type") == "artifact":
+                    yield {
+                        "type": "artifact",
+                        "path": artifact.get("rel_path") or artifact.get("filename") or "",
+                        "filename": artifact.get("filename") or "",
+                        "format": artifact.get("format") or "",
+                    }
 
     # 回答生成结束（含工具调用与最终回答），记录生成阶段总耗时
     mark_stage("llm_total_ms", (time.perf_counter() - t0) * 1000)
