@@ -81,6 +81,56 @@ def test_history_hides_summarization_recap() -> None:
     assert items[0]["content"] == "再讲讲组相联"
 
 
+def test_history_reads_offloaded_full_path(tmp_path) -> None:
+    """大工具结果外溢后，回显从 artifact.full_path 读回全文，而不是只显示预览。"""
+    full = tmp_path / "tool.md"
+    full.write_text("完整检索原文" * 100, encoding="utf-8")
+    messages = [
+        HumanMessage(content="查资料"),
+        AIMessage(content="", tool_calls=[{"name": "knowledge_search", "args": {}, "id": "c1"}]),
+        ToolMessage(
+            content="预览",
+            tool_call_id="c1",
+            name="knowledge_search",
+            artifact={"content": "预览", "full_path": str(full), "offloaded": True},
+        ),
+        AIMessage(content="回答"),
+    ]
+
+    items = svc.build_history(messages)
+
+    assert items[-1]["steps"][-1]["content"] == full.read_text(encoding="utf-8")
+
+
+def test_history_merges_archived_messages(monkeypatch) -> None:
+    """state 里被归档移走的历史，回显时从归档补在前面。"""
+    archived = [
+        HumanMessage(id="h1", content="归档里的旧问题"),
+        AIMessage(id="a1", content="归档里的旧回答"),
+    ]
+
+    class _Graph:
+        async def aget_state(self, _config: dict) -> SimpleNamespace:
+            return SimpleNamespace(
+                values={
+                    "kb_name": "T",
+                    "messages": [
+                        HumanMessage(id="h2", content="当前问题"),
+                        AIMessage(id="a2", content="当前回答"),
+                    ],
+                }
+            )
+
+    monkeypatch.setattr(read_models.thread_archive, "load_messages", lambda _u, _s: archived)
+    monkeypatch.setattr(read_models, "get_graph", lambda: _Graph())
+
+    result = asyncio.run(svc.history("s1", user_id=1))
+
+    assert [item["role"] for item in result["messages"]] == ["user", "assistant", "user", "assistant"]
+    assert result["messages"][0]["content"] == "归档里的旧问题"
+    assert result["messages"][-1]["content"] == "当前回答"
+
+
 def test_sessions_skip_summarization_recap(monkeypatch) -> None:
     """会话列表的计数与「最后问题」同样排除摘要回顾：否则计数虚高、列表摘要串味。"""
 

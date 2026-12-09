@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from app.engine.core import thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
 from app.web.repo.assistant import list_threads
@@ -22,16 +25,23 @@ def _title_of(messages: list) -> str:
     return text[:_TITLE_MAX] + ("…" if len(text) > _TITLE_MAX else "")
 
 
+def _merged_messages(user_id: int, session_id: str, values: dict) -> list:
+    """归档 + 当前 state 的消息；压缩移出 checkpoint 的历史仍能回显/计数。"""
+    archived = thread_archive.load_messages(user_id, session_id)
+    return [*archived, *(values.get("messages") or [])]
+
+
 async def sessions(user_id: int, limit: int = 50) -> list[dict]:
     """列出当前用户的全部对话会话摘要（按 checkpoint 最近更新时间倒序）。"""
     prefix = f"{user_id}:"
     items: list[dict] = []
     for thread in await list_threads(prefix, limit):
         tid = thread["thread_id"]
+        session_id = tid.split(":", 1)[1]
         snapshot = await get_graph().aget_state({"configurable": {"thread_id": tid}})
         values = snapshot.values or {}
         # 会话压缩注入的整篇回顾不是用户说的话：连同工具消息/中间轮次一起挡在计数与标题之外
-        messages = [m for m in values.get("messages", []) if not is_summary_message(m)]
+        messages = [m for m in _merged_messages(user_id, session_id, values) if not is_summary_message(m)]
         chat_count = sum(
             1
             for m in messages
@@ -40,7 +50,7 @@ async def sessions(user_id: int, limit: int = 50) -> list[dict]:
         last_user = next((m for m in reversed(messages) if m.type == "human"), None)
         items.append(
             {
-                "session_id": tid.split(":", 1)[1],  # 返回裸 session_id，前端按当前登录用户使用
+                "session_id": session_id,  # 返回裸 session_id，前端按当前登录用户使用
                 "title": _title_of(messages),
                 "updated_at": thread.get("updated_at") or snapshot.created_at or "",
                 "message_count": chat_count,
@@ -79,8 +89,14 @@ def build_history(messages: list) -> list[dict]:
             tm_name = getattr(m, "name", None)
             if tm_name:
                 artifact = getattr(m, "artifact", None) or {}
-                # artifact 是干净原文；无 artifact 的工具（网页/文件等）剥掉边界标记再回显
+                # artifact 是干净原文；被外溢的大结果从 full_path 读回全文再回显
                 content = artifact.get("content") or strip_boundary(str(m.content))
+                full_path = artifact.get("full_path")
+                if full_path:
+                    try:
+                        content = Path(full_path).read_text(encoding="utf-8")
+                    except OSError:
+                        pass
                 pending_steps.append({"type": "tool", "name": tm_name, "content": str(content)})
     return items
 
@@ -90,12 +106,13 @@ async def history(session_id: str, user_id: int) -> dict:
     snapshot = await get_graph().aget_state({"configurable": {"thread_id": f"{user_id}:{session_id}"}})
     values = snapshot.values or {}
     return {
-        "messages": build_history(values.get("messages", [])),
+        "messages": build_history(_merged_messages(user_id, session_id, values)),
         "kb_id": values.get("kb_id"),
         "kb_name": values.get("kb_name"),
     }
 
 
 async def delete_session(session_id: str, user_id: int) -> None:
-    """删除单个会话（幂等：会话不存在也视为成功）。"""
+    """删除单个会话（幂等：会话不存在也视为成功）；归档与 checkpoint 一起清理。"""
     await get_checkpointer().adelete_thread(f"{user_id}:{session_id}")
+    thread_archive.delete_archive(user_id, session_id)

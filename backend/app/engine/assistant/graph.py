@@ -16,10 +16,13 @@ from langchain.agents.middleware import (
 )
 
 from app.engine.assistant.middleware import (
+    ContextEditingMiddleware,
     HistoryCompactionMiddleware,
     LoopGuardMiddleware,
     PlanRecitationMiddleware,
     SessionBudgetMiddleware,
+    StateArchiveMiddleware,
+    ToolResultOffloadMiddleware,
     assistant_system_prompt,
     demote_used_tool_results,
     record_turn_instruction,
@@ -42,11 +45,14 @@ def build_graph(checkpointer=None):
             # before_agent：轮首压缩（超窗口半数才压；只裁模型视图，state 原文不删）。
             # 必须排在 record_turn_instruction 之前：压完再追加本轮指令，指令永远不会被折进回顾
             HistoryCompactionMiddleware(),
+            StateArchiveMiddleware(),  # before_agent：归档并移除已压消息，缩 checkpoint
             record_turn_instruction,  # before_agent：本轮指令落 state 一次
             demote_used_tool_results,  # before_agent：往轮检索原文回收成一句占位，写回 state
             PlanRecitationMiddleware(),  # before_model：计划变化/每 N 步追加尾部重述
             assistant_system_prompt,  # dynamic_prompt：只渲染全局静态壳（本轮变量不进壳）
+            ContextEditingMiddleware(),  # 轮内旧工具结果清理（只改请求视图）
             LoopGuardMiddleware(),  # 工具护栏：相同调用第 4 次短路，避免空转
+            ToolResultOffloadMiddleware(),  # 大工具结果落盘，state 只留预览+指针
             ModelCallLimitMiddleware(run_limit=40),  # 护栏：步数上限（到顶 end 收尾）
             # 护栏：检索是最贵也最不稳的两个工具，按轮封顶——超额的调用在模型侧就被拦下
             ToolCallLimitMiddleware(tool_name="knowledge_search", run_limit=6),

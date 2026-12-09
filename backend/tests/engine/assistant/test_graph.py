@@ -15,6 +15,7 @@ from app.engine.assistant import graph
 from app.engine.assistant.middleware import demote_used_tool_results
 from app.engine.assistant.middleware import prompt as prompt_middleware
 from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
+from app.engine.assistant.middleware.thread_archive import StateArchiveMiddleware
 
 
 def _middleware_chain(monkeypatch) -> list:
@@ -36,8 +37,9 @@ def test_compaction_replaces_summarization_middleware(monkeypatch) -> None:
 
     assert not any(isinstance(m, SummarizationMiddleware) for m in chain), "自研压缩上线后不该再装官方摘要中间件"
     compaction = next(m for m in chain if isinstance(m, HistoryCompactionMiddleware))
-    assert chain.index(compaction) < chain.index(prompt_middleware.record_turn_instruction), (
-        "压缩必须在「本轮指令」之前：反了的话本轮指令会落进被压区域，模型当轮就看不到知识库名与任务目标"
+    archive = next(m for m in chain if isinstance(m, StateArchiveMiddleware))
+    assert chain.index(compaction) < chain.index(archive) < chain.index(prompt_middleware.record_turn_instruction), (
+        "压缩先设水位线，归档随后移出旧消息，最后才追加本轮指令"
     )
 
 

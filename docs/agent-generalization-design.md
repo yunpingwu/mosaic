@@ -1,6 +1,6 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
-> 状态: Phase 0 已完成、Phase 1 代码与单测完成（2026-12-09）；eval/rag 需外部环境复跑，Phase 2 待开工 · 日期: 2026-12-09
+> 状态: Phase 0/1 完成；Phase 2 第一块（模板/导出）与第二块（归档/外溢/轮内清理）完成（2026-12-09）；技能/记忆待继续 · 日期: 2026-12-09
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)
 
@@ -317,7 +317,7 @@ updates = {
 }
 ```
 
-- state 里不再需要 `compacted_upto` 水位线；`view_messages` 可以简化为「跳过回顾 + 直接使用 state」。
+- 实现上仍保留 `compacted_upto` 作为「摘要中间件 → 归档中间件」的交接标记：压缩先生成回顾并设水位线，`StateArchiveMiddleware` 随后归档并真删；删除后水位线在 state 里找不到，`view_messages` 就原样使用「回顾 + 最近消息」。
 - 保留最近 `KEEP_TURNS` 轮与当前未完成的工具交换。
 - HITL 中断期间不压缩待确认的 tool call；恢复后再处理。
 - 压缩失败时 state 一条不动（沿用现有纪律）。
@@ -332,8 +332,9 @@ updates = {
 
 ### 4.6 需要新增的观测
 
-- Phase 0 已落：`state_message_count`、`state_estimated_chars`（checkpoint 体积代理）、`view_message_count`、`view_build_ms`、`view_build_total_ms`。
-- Phase 2 补：`checkpoint_bytes`（每个 thread 最新状态体积）、`checkpoint_write_ms` / `checkpoint_load_ms`、`archive_write_ms` / `archive_bytes`、`tool_output_offloaded`（次数、字节）。
+- 已落：`state_message_count`、`state_estimated_chars`（checkpoint 体积代理）、`view_message_count`、`view_build_ms`、`view_build_total_ms`。
+- 第二块已落：`tool_output_offloaded`（次数/字节）、`context_editing_cleared`；归档条数进日志。
+- 待补：真实 `checkpoint_bytes`、`checkpoint_write_ms` / `checkpoint_load_ms`、`archive_write_ms` / `archive_bytes`（需要 checkpointer/归档层 hook）。
 - `provider_input_tokens`（已有 trace 口径）。
 
 先测再优化：没有这些读数，无法判断瓶颈是视图、checkpoint 还是模型请求。
@@ -344,6 +345,8 @@ updates = {
 2. **Phase 2**：实现线程归档 + 轮边界 `RemoveMessage`；`/history` 改读归档；补压缩/归档失败测试。
 3. **Phase 2**：工具结果外溢；artifact 改存引用 + 预览；`recoverable_text` 改为从归档/外溢存储取。
 4. **Phase 3**：checkpoint 保留清理；评估 `durability`。
+
+**落地状态（2026-12-09）**：`StateArchiveMiddleware` + `core/thread_archive`（轮边界归档并 `RemoveMessage`）、`ToolResultOffloadMiddleware`（大结果落盘 + `full_path` 回显）、`ContextEditingMiddleware`（轮内只读视图清理）已上线；checkpoint 保留清理与真实字节指标待 Phase 3。
 
 ---
 
@@ -723,7 +726,7 @@ AttachmentService
 | PDF | MinerU（版面/OCR/表格/公式）；PyMuPDF 快速文本；pypdf 页数/拆分/表单 | 仅 AcroForm 表单字段；不做视觉版面填充 | 由 DOCX/HTML → PDF | 扫描件走 OCR；复杂版面 MinerU 质量最好但慢 |
 | DOCX | python-docx → IR | docxtpl（`{{ }}`）、段落级占位符替换、按标题大纲填充 | 原生 docx | 模板保真优先；Word 会把占位符拆成多个 run，替换要段落级重建 |
 | PPTX | python-pptx → IR | 按 `placeholder.idx/type` 填标题、正文、表格；图片占位符 | 原生 pptx | 复杂版式/图表/动画不保证 |
-| XLSX | openpyxl → IR（新增） | 命名区域/单元格/表格区域填值；保留公式与样式 | 原生 xlsx | openpyxl 保存会丢部分形状/图表，需提示 |
+| XLSX | openpyxl → IR（已支持） | 命名区域/单元格/表格区域填值；保留公式与样式 | 原生 xlsx | openpyxl 保存会丢部分形状/图表，需提示 |
 | MD/TXT/HTML | 直接解析 | 无 | md/html/docx/pdf | 最简单 |
 | 图片 | OCR/视觉模型（后） | 无 | 无 | 扫描件优先走 PDF OCR |
 
@@ -872,6 +875,8 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 
 **验收**：上传一份 DOCX 报告模板，能 `inspect → fill → 导出 → 预览`；归档后 `/history` 仍完整；记忆面板可查看/删除。
 
+**落地状态（2026-12-09）**：模板 `inspect/fill`（DOCX Jinja + 占位符/大纲、PPTX 占位符、XLSX 单元格/命名区域）与 `artifact_export`（md→docx/pptx/xlsx、同格式复制、Office→md、PDF 走 LibreOffice）已完成；线程归档 + `RemoveMessage`、大工具结果外溢、轮内 `ContextEditing` 已完成；技能包、记忆 M1 待继续。
+
 ### Phase 3：委派、执行与高级文档（3-4 周）
 
 - 只读子 agent：`task` 工具，隔离上下文，返回摘要；写操作仍由主循环完成。
@@ -965,7 +970,10 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | --- | --- |
 | `assistant/graph.py` | 只保留 `build_graph`；提示词渲染移入 `middleware/prompt.py` |
 | `assistant/state.py` | 加 `kb_catalog/default_kb_id/todos/user_profile`；移除顶层 collection 依赖 |
-| `assistant/middleware/` | 拆分 budget/compaction/tool_history；新增 planning/context/guard |
+| `assistant/middleware/` | budget/compaction/tool_history + planning/loop_guard/prompt/thread_archive/context_editing/tool_result_offload |
+| `assistant/middleware/thread_archive.py` + `core/thread_archive.py` | 轮边界归档 + `RemoveMessage`；JSONL 冷存储，`/history` 合并回显 |
+| `assistant/middleware/context_editing.py` | 轮内旧工具结果清理（只改请求视图） |
+| `assistant/middleware/tool_result_offload.py` | 大工具结果落盘，state 留预览 + `full_path` |
 | `assistant/capabilities.py` | 能力包注册表；启动时校验权限档、限额、state 依赖 |
 | `assistant/tools/knowledge.py` | 新增 list/search/outline；包装 `assistant/search/` |
 | `assistant/tools/web.py` | 加 `web_fetch`；复用 MCP client |
@@ -975,8 +983,10 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |
 | `assistant/tools/templates.py` | 新增 `template_inspect/template_fill` |
 | `engine/ingestion/service.py` | `parse_attachment_file`：单文件复用摄入解析器，产出 IR；聊天附件与 KB 摄入共用 |
-| `engine/document/templates/` | `TemplateFiller`：docx/pptx/xlsx/pdf_form |
-| `assistant/exporters/` | `ArtifactExporter`：md 先行，docx/pptx/pdf/xlsx 按需 |
+| `assistant/templates/` | 模板检查/填充：`docx.py`（docxtpl + 占位符/大纲）、`pptx.py`、`xlsx.py` |
+| `assistant/tools/templates.py` | `template_inspect` / `template_fill` / `artifact_export` 工具与沙箱落盘 |
+| `assistant/exporters/` | Markdown → docx/pptx/xlsx/pdf；Office 同格式复制/反向抽 Markdown |
+| `pyproject.toml` / `uv.lock` | 新增 `docxtpl`、`openpyxl` |
 | `assistant/connectors/` | MCP 连接器 + allowlist（Office/Workspace 等后续接入） |
 | `web/api/assistant/attachments.py` + `web/services/attachments/` | 上传、校验、解析状态、附件生命周期 |
 | `backend/Dockerfile` | 如需 docx→pdf，加 LibreOffice headless 与字体 |

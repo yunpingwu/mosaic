@@ -11,3 +11,7 @@ UPLOAD_ROOT = Path(__file__).resolve().parents[3] / "uploads"
 # 聊天会话附件根目录：{CHAT_UPLOAD_ROOT}/{user_id}/{session_id}/{attachment_id}/
 # 与知识库上传分开：附件只服务当前会话，不自动入库，TTL 清理也更安全。
 CHAT_UPLOAD_ROOT = UPLOAD_ROOT / "chat"
+
+# 会话归档根目录：{THREAD_ARCHIVE_ROOT}/{user_id}/{session_id}.jsonl
+# 轮边界压缩后把旧消息移出 checkpoint，回显从归档补齐；运行数据，不入库。
+THREAD_ARCHIVE_ROOT = Path(__file__).resolve().parents[3] / "data" / "thread_archives"
