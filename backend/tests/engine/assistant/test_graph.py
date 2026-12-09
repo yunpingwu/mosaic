@@ -105,6 +105,13 @@ def test_system_prompt_is_turn_invariant() -> None:
             assert kb["name"] not in rendered[0], "知识库目录漏进静态壳"
 
 
+def test_system_prompt_includes_static_skill_index() -> None:
+    """技能索引进静态壳：同部署内稳定，不随轮变化；正文由 load_skill 按需加载。"""
+    rendered = _render_system_prompt({"requirement": "随便问问"})
+    assert "可用技能" in rendered and "course-study" in rendered
+    assert rendered == _render_system_prompt({"requirement": "另一个问题"})
+
+
 def test_turn_instruction_renders_knowledge_base_and_goal() -> None:
     """本轮指令只装每轮变动的内容：当前知识库与用户原话。"""
     content = prompt_middleware._render_turn_instruction(

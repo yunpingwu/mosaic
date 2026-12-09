@@ -61,8 +61,11 @@ class AssistantState(TypedDict):
     requirement: str
     # 本轮深度检索档（前端「深度检索」开关传入，per-turn 覆盖）；knowledge_search 经 InjectedState 读取
     deep: NotRequired[bool]
-    # 用户画像/长期偏好快照（Phase 2 记忆启用后注入；当前可为空）
+    # 用户画像/长期记忆注入文本（Web 每轮按 DB 刷新，≤1k 字符）
     user_profile: NotRequired[str]
+    # 记忆快照（recall_memory 工具读）与本轮新增写（Web 在流结束后落库）
+    user_memories: NotRequired[list[dict]]
+    memory_writes: NotRequired[list[dict]]
     # 多轮对话（create_agent 依赖；add_messages 每轮追加而非覆盖）
     messages: Annotated[list[AnyMessage], add_messages]
 

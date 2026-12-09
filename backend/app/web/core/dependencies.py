@@ -20,8 +20,10 @@ from app.web.exceptions.auth import (
     InvalidSession,
 )
 from app.web.models.auth import User
+from app.web.repo.assistant import MemoryRepository
 from app.web.repo.auth import AuthRepository
 from app.web.repo.ingest import IngestionTaskRepository, KnowledgeRepository
+from app.web.services.assistant.memory import MemoryService
 from app.web.services.auth import AuthService, SessionContext
 from app.web.services.ingest import IngestService, KnowledgeService
 
@@ -72,6 +74,13 @@ def get_ingest_service(
 ) -> IngestService:
     """摄入任务依赖；KB 与任务仓储共用一个请求会话。"""
     return IngestService(KnowledgeRepository(session), IngestionTaskRepository(session))
+
+
+def get_memory_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> MemoryService:
+    """长期记忆依赖；MemoryRepository 复用请求会话。"""
+    return MemoryService(MemoryRepository(session))
 
 
 def verify_csrf(

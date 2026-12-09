@@ -56,6 +56,9 @@ def build_graph(checkpointer=None):
             ModelCallLimitMiddleware(run_limit=40),  # 护栏：步数上限（到顶 end 收尾）
             # 护栏：检索是最贵也最不稳的两个工具，按轮封顶——超额的调用在模型侧就被拦下
             ToolCallLimitMiddleware(tool_name="knowledge_search", run_limit=6),
+            ToolCallLimitMiddleware(tool_name="load_skill", run_limit=3),
+            ToolCallLimitMiddleware(tool_name="save_memory", run_limit=5),
+            ToolCallLimitMiddleware(tool_name="recall_memory", run_limit=5),
             ToolCallLimitMiddleware(tool_name="web_search", run_limit=2),
             ToolCallLimitMiddleware(tool_name="web_fetch", run_limit=2),
             ToolCallLimitMiddleware(tool_name="write_todos", run_limit=8),

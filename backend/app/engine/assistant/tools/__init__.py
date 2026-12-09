@@ -18,7 +18,9 @@ from app.engine.assistant.tools.knowledge import (
     knowledge_outline,
     knowledge_search,
 )
+from app.engine.assistant.tools.memory import recall_memory, save_memory
 from app.engine.assistant.tools.planning import write_todos
+from app.engine.assistant.tools.skills import load_skill
 from app.engine.assistant.tools.templates import artifact_export, template_fill, template_inspect
 from app.engine.assistant.tools.web import web_fetch, web_search
 
@@ -27,6 +29,9 @@ ASSISTANT_TOOLS = [
     knowledge_list,
     knowledge_search,
     knowledge_outline,
+    load_skill,
+    save_memory,
+    recall_memory,
     write_todos,
     web_search,
     web_fetch,
@@ -49,6 +54,9 @@ __all__ = [
     "knowledge_list",
     "knowledge_search",
     "knowledge_outline",
+    "load_skill",
+    "save_memory",
+    "recall_memory",
     "write_todos",
     "web_search",
     "web_fetch",

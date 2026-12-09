@@ -84,6 +84,9 @@ def test_tool_rails_are_wired(tool_rails) -> None:
     limits = {m.tool_name: m.run_limit for m in tool_rails if isinstance(m, ToolCallLimitMiddleware)}
     assert limits == {
         "knowledge_search": 6,
+        "load_skill": 3,
+        "save_memory": 5,
+        "recall_memory": 5,
         "web_search": 2,
         "web_fetch": 2,
         "write_todos": 8,

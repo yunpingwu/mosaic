@@ -1,6 +1,6 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
-> 状态: Phase 0/1 完成；Phase 2 第一块（模板/导出）与第二块（归档/外溢/轮内清理）完成（2026-12-09）；技能/记忆待继续 · 日期: 2026-12-09
+> 状态: Phase 0/1 完成；Phase 2 主体完成（模板/导出、归档/外溢/轮内清理、技能包、记忆 M1）（2026-12-09）；HITL 分级/引用卡片待后续 · 日期: 2026-12-09
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)
 
@@ -653,7 +653,7 @@ middleware=[
 
 记忆的 M1-M3 与整体 Phase 的对应关系：
 
-- **M1（对齐整体 Phase 2）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板；轮首注入 ≤1k 字符。
+- **M1（已完成，2026-12-09）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板 API；轮首注入 ≤1k 字符；`memory.user_memories` 落库。
 - **M2（整体 Phase 3 前段）**：情节记忆（会话摘要）、项目记忆、相关性检索、学习进度；后台抽取 v0。
 - **M3（整体 Phase 3 后段）**：sleep-time 整理、主动提醒、跨项目关联、记忆感知技能；评测与纠错闭环。
 
@@ -875,7 +875,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 
 **验收**：上传一份 DOCX 报告模板，能 `inspect → fill → 导出 → 预览`；归档后 `/history` 仍完整；记忆面板可查看/删除。
 
-**落地状态（2026-12-09）**：模板 `inspect/fill`（DOCX Jinja + 占位符/大纲、PPTX 占位符、XLSX 单元格/命名区域）与 `artifact_export`（md→docx/pptx/xlsx、同格式复制、Office→md、PDF 走 LibreOffice）已完成；线程归档 + `RemoveMessage`、大工具结果外溢、轮内 `ContextEditing` 已完成；技能包、记忆 M1 待继续。
+**落地状态（2026-12-09）**：模板 `inspect/fill`（DOCX Jinja + 占位符/大纲、PPTX 占位符、XLSX 单元格/命名区域）与 `artifact_export`（md→docx/pptx/xlsx、同格式复制、Office→md、PDF 走 LibreOffice）已完成；线程归档 + `RemoveMessage`、大工具结果外溢、轮内 `ContextEditing` 已完成；技能包（4 个 SKILL.md + `load_skill`）与记忆 M1（显式 save/recall + PG 落库 + 面板 API）已完成。
 
 ### Phase 3：委派、执行与高级文档（3-4 周）
 
@@ -978,8 +978,10 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/tools/knowledge.py` | 新增 list/search/outline；包装 `assistant/search/` |
 | `assistant/tools/web.py` | 加 `web_fetch`；复用 MCP client |
 | `assistant/tools/files.py` | 沙箱 fail-closed；scratch/artifact 路径约定 |
-| `assistant/tools/skills.py` | 新增 `load_skill` |
-| `assistant/tools/memory.py` | 新增 `save_memory` / `recall_memory`（P1/P2） |
+| `assistant/skills/` + `assistant/tools/skills.py` | 4 个 `SKILL.md`（课程/文献/报告/汇报）+ 静态索引 + `load_skill` |
+| `assistant/tools/memory.py` | 新增 `save_memory` / `recall_memory`；state 加 `user_memories` / `memory_writes` |
+| `web/models|repo|services/assistant/memory*` + `web/api/assistant/memories.py` | 记忆 M1：`memory.user_memories`、快照注入、面板 API |
+| `sql/init.sql` | 新增 `memory.user_memories` 表 |
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |
 | `assistant/tools/templates.py` | 新增 `template_inspect/template_fill` |
 | `engine/ingestion/service.py` | `parse_attachment_file`：单文件复用摄入解析器，产出 IR；聊天附件与 KB 摄入共用 |

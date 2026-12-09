@@ -95,6 +95,9 @@ async def stream_assistant(
                         "filename": artifact.get("filename") or "",
                         "format": artifact.get("format") or "",
                     }
+                # 显式记忆写入：前端可提示「已记住」，面板刷新由 /assistant/memories 负责
+                if isinstance(artifact, dict) and artifact.get("type") == "memory":
+                    yield {"type": "memory", "memory": artifact.get("memory") or {}}
 
     # 回答生成结束（含工具调用与最终回答），记录生成阶段总耗时
     mark_stage("llm_total_ms", (time.perf_counter() - t0) * 1000)

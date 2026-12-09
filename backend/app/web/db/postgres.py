@@ -1,4 +1,4 @@
-"""应用表（auth / knowledge）的 SQLAlchemy 异步引擎与会话。
+"""应用表（auth / knowledge / memory）的 SQLAlchemy 异步引擎与会话。
 
 与 ``postgres_client.py`` 的 checkpoint 连接池分开：
 - checkpoint 用 ``psycopg_pool.AsyncConnectionPool``，是 LangGraph ``AsyncPostgresSaver``

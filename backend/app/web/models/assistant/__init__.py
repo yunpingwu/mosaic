@@ -1,6 +1,9 @@
-"""问答助手域 ORM：暂无业务表。
+"""问答助手域 ORM：长期记忆（M1 显式记忆）。
 
-会话状态由 LangGraph checkpoint 管理（PostgreSQL ``assistant`` schema，表由
-``AsyncPostgresSaver.setup()`` 创建），不属于 Web 业务表；这里保留域包占位，
-后续若有助手侧配置/收藏等持久化实体再落位。
+会话状态仍由 LangGraph checkpoint 管理；``memory.user_memories`` 是 Web 业务表，
+engine 不直连，写入由 Web 在流结束后完成。
 """
+
+from app.web.models.assistant.memory import UserMemory
+
+__all__ = ["UserMemory"]

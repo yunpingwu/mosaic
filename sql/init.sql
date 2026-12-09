@@ -33,6 +33,21 @@ CREATE TABLE IF NOT EXISTS auth.sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON auth.sessions (user_id);
 
+-- 长期记忆（M1：显式保存的用户事实/偏好/目标/项目）
+CREATE SCHEMA IF NOT EXISTS memory;
+
+CREATE TABLE IF NOT EXISTS memory.user_memories (
+    memory_id  VARCHAR(64) PRIMARY KEY,
+    owner_id   BIGINT NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    kind       VARCHAR(16) NOT NULL DEFAULT 'fact',
+    content    TEXT NOT NULL,
+    source     VARCHAR(16) NOT NULL DEFAULT 'explicit',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_memories_owner_id ON memory.user_memories (owner_id);
+
 -- 知识库元数据：KnowledgeBase + 已入库文档明细（文件名/分块数）；
 -- Milvus 只存 chunk 向量与正文，不再有任何注册表。
 CREATE SCHEMA IF NOT EXISTS knowledge;

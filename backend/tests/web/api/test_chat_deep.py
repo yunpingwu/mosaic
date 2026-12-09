@@ -36,6 +36,13 @@ class _FakeKnowledge:
         return None
 
 
+class _FakeMemory:
+    """端点每轮取一次记忆快照；这里返回空。"""
+
+    async def snapshot_or_empty(self, owner_id: int) -> dict:
+        return {"profile": "", "items": []}
+
+
 def _run(monkeypatch, req: ChatRequest) -> list:
     """打桩跑一轮 chat 端点，回传 stream_assistant 收到的图输入序列。"""
     seen: list = []
@@ -47,7 +54,9 @@ def _run(monkeypatch, req: ChatRequest) -> list:
     monkeypatch.setattr(svc.lifecycle, "assistant_graph", _FakeGraph())
     monkeypatch.setattr(svc.chat, "stream_assistant", _fake_stream)
     monkeypatch.setattr(svc.chat, "flush_metrics", svc.chat.end_request)
-    resp = asyncio.run(route.chat(req, user_id=1, knowledge=_FakeKnowledge()))
+    resp = asyncio.run(
+        route.chat(req, user_id=1, knowledge=_FakeKnowledge(), memory=_FakeMemory())
+    )
     asyncio.run(_drain(resp))
     return seen
 
