@@ -29,9 +29,30 @@ _locks: dict[Path, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
+def _sandbox_root(workspace: str | None, task_id: str | None) -> Path:
+    """解析任务沙箱根；workspace/task_id 缺失或非法时拒绝（fail-closed）。
+
+    旧实现用空串拼路径，state 缺字段时会退到 MATERIAL_ROOT，等于把文件写到所有用户
+    共用的根目录。这里把「缺配置」当故障处理，宁可报错也不 fail-open。
+    """
+    if not workspace or not task_id:
+        raise ValueError("任务沙箱未初始化（workspace/task_id 缺失），无法读写文件")
+    for label, value in (("workspace", workspace), ("task_id", task_id)):
+        if "\x00" in value:
+            raise ValueError(f"{label} 非法（含空字节）: {value!r}")
+        path = Path(value)
+        if path.is_absolute() or len(path.parts) != 1 or path.parts[0] in ("", ".", ".."):
+            raise ValueError(f"{label} 非法（只能是任务目录内的单层名称）: {value!r}")
+    root = (MATERIAL_ROOT / workspace / task_id).resolve()
+    material_root = MATERIAL_ROOT.resolve()
+    if root == material_root or not root.is_relative_to(material_root):
+        raise ValueError(f"任务沙箱越界: {root}")
+    return root
+
+
 def _resolve(workspace: str | None, task_id: str | None, filename: str) -> Path:
     """解析沙箱内目标路径；文件名非法或越出任务目录时抛 ValueError。"""
-    root = (MATERIAL_ROOT / (workspace or "") / (task_id or "")).resolve()
+    root = _sandbox_root(workspace, task_id)
     if not filename or "\x00" in filename or Path(filename).is_absolute():
         raise ValueError(f"文件名非法（filename 只能用任务目录内的相对路径，如「第3章/总结.md」）: {filename!r}")
     path = root
@@ -172,7 +193,7 @@ async def list_files(
     Returns:
         相对路径 + 字节数清单；目录或目录内无文件时返回「尚未生成任何文件」。
     """
-    root = (MATERIAL_ROOT / (workspace or "") / (task_id or "")).resolve()
+    root = _sandbox_root(workspace, task_id)
     if not root.is_dir():
         return "（尚未生成任何文件）"
 

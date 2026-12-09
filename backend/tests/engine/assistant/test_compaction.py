@@ -11,7 +11,7 @@ from langchain.agents.middleware.types import ModelRequest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from app.engine.assistant.compaction import (
+from app.engine.assistant.middleware.compaction import (
     FIXED_OVERHEAD_TOKENS,
     HistoryCompactionMiddleware,
     estimate_tokens,
@@ -228,6 +228,43 @@ def test_view_is_applied_to_model_request() -> None:
     assert [m.id for m in captured["messages"]] == ["s1", "h3"]
 
 
+def test_context_metrics_record_state_and_view() -> None:
+    """Phase 0 上下文指标：轮首写 state 消息数/字符数，每次模型调用写视图消息数与构建耗时。
+
+    字符数是 checkpoint 体积的代理读数；这里钉住「有读数且量纲对」，不钉具体毫秒。
+    """
+    from app.engine.trace import end_request, get_metrics, start_request
+
+    mw = _middleware()
+    messages = [
+        HumanMessage(id="h1", content="被压掉的"),
+        AIMessage(id="a2", content="被压掉的回答"),
+        HumanMessage(id="h3", content="保留的"),
+        HumanMessage(id="s1", content="回顾正文", additional_kwargs={"lc_source": SUMMARY_SOURCE}),
+    ]
+    state = {"compacted_upto": "a2", "messages": messages}
+    kwargs = {field.name: None for field in dataclasses.fields(ModelRequest)}
+    kwargs.update(messages=list(messages), state=state, system_message=SystemMessage(content="壳"))
+    request = ModelRequest(**kwargs)
+
+    async def _handler(req: ModelRequest):
+        return "model-response"
+
+    start_request("s-context", "q")
+    try:
+        asyncio.run(mw.abefore_agent(state, None))
+        asyncio.run(mw.awrap_model_call(request, _handler))
+        context = get_metrics().context
+    finally:
+        end_request()
+
+    assert context["state_message_count"] == 4
+    assert context["state_estimated_chars"] > 0
+    assert context["view_message_count"] == 2
+    assert context["view_build_ms"] >= 0
+    assert context["view_build_total_ms"] >= context["view_build_ms"]
+
+
 # ── 端到端：真图里跑跨轮 ────────────────────────────────────
 
 # 记录每次模型调用实际看到的消息（跨用例共享，用前 clear）：断言的是「视图」而非 state
@@ -284,7 +321,7 @@ def test_summary_call_is_tagged_and_thinking_off(monkeypatch) -> None:
     摘要是机械的信息抽取，思考只加时延与成本——与 hyde 等辅助调用同一口径；不带标签时
     它在观测里与助手调用混在一起，前后对比会把摘要的账记到别处。
     """
-    from app.engine.assistant import compaction as compaction_mod
+    from app.engine.assistant.middleware import compaction as compaction_mod
 
     seen: dict = {}
 

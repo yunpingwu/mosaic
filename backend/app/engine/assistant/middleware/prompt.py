@@ -1,0 +1,70 @@
+"""提示词中间件：静态系统壳与尾部「本轮指令」。
+
+静态壳只装全局内容；每轮会变的知识库范围与任务目标走尾部 SystemMessage，
+保住从第一条 token 起的前缀缓存。挂点与顺序理由见 ``build_graph``。
+"""
+
+from __future__ import annotations
+
+from langchain.agents.middleware import ModelRequest, before_agent, dynamic_prompt
+from langchain_core.messages import SystemMessage
+from langchain_core.prompts import PromptTemplate
+from langgraph.runtime import Runtime
+
+from app.engine.assistant.prompts import load_assistant_prompt
+from app.engine.assistant.state import AssistantState
+from app.engine.core.message_sources import TURN_INSTRUCTION_SOURCE
+
+
+@dynamic_prompt
+def assistant_system_prompt(request: ModelRequest) -> str:
+    """渲染 system prompt 正文：只留全局静态壳，本轮变动的一律不进。
+
+    前缀缓存按「从第一条 token 起完全相同」匹配，知识库名/任务目标换个会话或换轮就变，
+    留在壳里就把其后的整段历史划出公共前缀；它们改由 ``record_turn_instruction`` 落到历史之后。
+    """
+    return load_assistant_prompt("system")
+
+
+def _render_turn_instruction(state: dict) -> str:
+    """渲染「本轮指令」正文：当前知识库（或简单对话）+ 用户本轮目标。
+
+    只有每轮会变的内容才放这里；稳定规则一律留在静态壳，否则每次换轮都会切断历史前缀。
+    """
+    kb_name = state.get("kb_name")
+    scope = (
+        f"当前知识库：《{kb_name}》。"
+        if kb_name
+        else "当前未选择知识库（简单对话，不检索本地资料）。"
+    )
+    requirement = state.get("requirement") or "回答用户当前问题。"
+    return PromptTemplate.from_template(load_assistant_prompt("turn")).format(
+        scope=scope,
+        requirement=requirement,
+    )
+
+
+@before_agent(state_schema=AssistantState)
+async def record_turn_instruction(state: AssistantState, runtime: Runtime) -> dict:
+    """把本轮指令作为尾部 SystemMessage 落进 state，一轮只落一次。
+
+    放尾部而非 system prompt，避免每轮变动的内容切断历史前缀；内容一致时不重复追加。
+    """
+    content = _render_turn_instruction(state)
+    messages = state.get("messages") or []
+    if messages:
+        last = messages[-1]
+        if (
+            last.type == "system"
+            and (last.additional_kwargs or {}).get("lc_source") == TURN_INSTRUCTION_SOURCE
+            and str(last.content) == content
+        ):
+            return {}
+    return {
+        "messages": [
+            SystemMessage(content=content, additional_kwargs={"lc_source": TURN_INSTRUCTION_SOURCE})
+        ]
+    }
+
+
+__all__ = ["assistant_system_prompt", "record_turn_instruction"]

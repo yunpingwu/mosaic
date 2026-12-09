@@ -29,6 +29,33 @@ def _bad_path_message(tmp_path, monkeypatch, bad: str) -> str:
     return message
 
 
+def test_file_tools_fail_closed_without_workspace(tmp_path, monkeypatch) -> None:
+    """state 缺 workspace/task_id 时必须拒绝：旧实现会退到 MATERIAL_ROOT，等于写到公共根目录。"""
+    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="任务沙箱未初始化"):
+        asyncio.run(files.write_file.ainvoke({"filename": "x.md", "content": "x"}))
+    with pytest.raises(ValueError, match="任务沙箱未初始化"):
+        asyncio.run(files.list_files.ainvoke({}))
+    assert not list(tmp_path.rglob("x.md")), "缺沙箱配置时不该有任何文件落盘"
+
+
+def test_file_tools_reject_nested_workspace(tmp_path, monkeypatch) -> None:
+    """workspace/task_id 只允许单层名称：带路径片段的取值直接拒绝。"""
+    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="workspace 非法"):
+        asyncio.run(
+            files.write_file.ainvoke(
+                {"filename": "x.md", "content": "x", "workspace": "../u1", "task_id": "t1"}
+            )
+        )
+    with pytest.raises(ValueError, match="task_id 非法"):
+        asyncio.run(
+            files.write_file.ainvoke(
+                {"filename": "x.md", "content": "x", "workspace": "u1", "task_id": "a/b"}
+            )
+        )
+
+
 def test_write_file_rejects_escape_path(tmp_path, monkeypatch) -> None:
     """``..`` 逃逸：拒绝且不改任何文件。"""
     _bad_path_message(tmp_path, monkeypatch, "../逃逸.md")

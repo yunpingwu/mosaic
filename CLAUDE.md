@@ -51,7 +51,7 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 
 两条 LangGraph 流水线 + 一套存储（Milvus / PostgreSQL / MinIO / 本地盘），架构图与检索链路见 README。需要读多处代码才能拼出来的部分：
 
-- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `middleware.py` / `tools/` / `prompts/` / `search/` / `state.py` / `compaction.py` / `tool_history.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 本轮指令 → 历史回收 → 静态壳 → 步数/工具限流/重试/HITL/成本预算护栏）。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。对话范围是单库：Web 按 `kb_id` 校验属主并解析 `collection_name` 写入 state，首轮发送后锁定；`kb_id` 为空即简单对话，检索工具返回提示而不报错。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
+- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `middleware/` / `tools/` / `prompts/` / `search/` / `state.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 本轮指令 → 历史回收 → 静态壳 → 步数/工具限流/重试/HITL/成本预算护栏）。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。对话范围是单库：Web 按 `kb_id` 校验属主并解析 `collection_name` 写入 state，首轮发送后锁定；`kb_id` 为空即简单对话，检索工具返回提示而不报错。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
 - **教材摄入**（`backend/app/engine/ingestion/`）：`prepare → Send(格式) → 并行 parser（md/txt/pdf/docx/pptx/html/unknown）→ finalize → chunk → enrich → index`。IR 落盘、state 只传路径；`enrich` 当前是校验/统计透传；索引只认 `kb_id` 决定的 collection，不写业务表。没有 TOC/页码偏移人工中断。
 - **观测**（`backend/app/engine/trace/`）：横切两条流水线，回调自动采集每次 LLM 调用与工具执行。
 - **基础设施**（`backend/app/engine/infra/`）：只放连接与客户端生命周期（Milvus/MinIO 客户端、checkpoint 的 psycopg 池、LLM 供应商门面）；知识库 collection schema、图片/表格资产、MinerU 适配分别在 `ingestion/utils/`，业务表 SQLAlchemy 引擎在 `web/db/postgres.py`。单例通过 `get_client()` 公共访问器使用，`_client` 是实现细节。
@@ -71,10 +71,10 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 提示词与消息的排布都是为「从第一条 token 起完全相同」的缓存命中服务的，改动前先想缓存：
 
 - `dynamic_prompt` 的 system prompt **只装全局静态壳**；知识库名 / 任务目标一律由 `record_turn_instruction`（`assistant/graph.py`）作为**尾部 SystemMessage 每轮追加一次**（`lc_source="turn_instruction"` 标记，同内容不重复追加）。别把这些塞回 system prompt，也别每次模型调用重贴。
-- **会话压缩只裁模型视图，不删 state**（`assistant/compaction.py`，自研件，不用官方 `SummarizationMiddleware`）：超「窗口 × 50%」（窗口默认 50w → 触发线 25w）时在 `before_agent` 生成一份回顾追加进消息流 + 推进水位线 `compacted_upto`，`awrap_model_call` 按水位线裁请求视图。三条纪律：①必须排在 `record_turn_instruction` **之前**（否则本轮指令会被折进回顾）；②摘要调用失败/产出为空就返回 None、state 一条不动（官方件会把报错写成回顾再删历史）；③触发读数取 provider 上报的 `usage_metadata.total_tokens`，字符估算（1.3 字符/token + 8k 固定开销）只作兜底且生效时告警——中文内容下 chars/4 会低估约 3 倍。
+- **会话压缩只裁模型视图，不删 state**（`assistant/middleware/compaction.py`，自研件，不用官方 `SummarizationMiddleware`）：超「窗口 × 50%」（窗口默认 50w → 触发线 25w）时在 `before_agent` 生成一份回顾追加进消息流 + 推进水位线 `compacted_upto`，`awrap_model_call` 按水位线裁请求视图。三条纪律：①必须排在 `record_turn_instruction` **之前**（否则本轮指令会被折进回顾）；②摘要调用失败/产出为空就返回 None、state 一条不动（官方件会把报错写成回顾再删历史）；③触发读数取 provider 上报的 `usage_metadata.total_tokens`，字符估算（1.3 字符/token + 8k 固定开销）只作兜底且生效时告警——中文内容下 chars/4 会低估约 3 倍。
 - 压缩注入的整篇回顾（`lc_source="summarization"`）**不是用户消息**：回显与会话计数一律用 `message_sources.is_summary_message` 排除（标记词表见 `app/engine/core/message_sources.py`，别再抄字面量）。
 - 预算降级的收尾说明是**转瞬即逝**的（不进 checkpoint、不动静态壳）。
-- `safety.wrap_untrusted` 的边界随机串每次包裹新生成并**冻结进文本**；往轮检索原文回收（`assistant/tool_history.py`）是**一次性、永不回改**的。
+- `safety.wrap_untrusted` 的边界随机串每次包裹新生成并**冻结进文本**；往轮检索原文回收（`assistant/middleware/tool_history.py`）是**一次性、永不回改**的。
 - 判断缓存是否被打断看 `logs/<日期>/metrics.log` 里每次调用的 `cached` 与 `input_digest`（相邻调用 digest 相同即前缀未变）。
 
 ### 2. 观测单一来源：`app/engine/trace`

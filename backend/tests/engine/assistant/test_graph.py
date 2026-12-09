@@ -12,7 +12,9 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.engine.assistant import graph
-from app.engine.assistant.compaction import HistoryCompactionMiddleware
+from app.engine.assistant.middleware import demote_used_tool_results
+from app.engine.assistant.middleware import prompt as prompt_middleware
+from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
 
 
 def _middleware_chain(monkeypatch) -> list:
@@ -34,7 +36,7 @@ def test_compaction_replaces_summarization_middleware(monkeypatch) -> None:
 
     assert not any(isinstance(m, SummarizationMiddleware) for m in chain), "自研压缩上线后不该再装官方摘要中间件"
     compaction = next(m for m in chain if isinstance(m, HistoryCompactionMiddleware))
-    assert chain.index(compaction) < chain.index(graph.record_turn_instruction), (
+    assert chain.index(compaction) < chain.index(prompt_middleware.record_turn_instruction), (
         "压缩必须在「本轮指令」之前：反了的话本轮指令会落进被压区域，模型当轮就看不到知识库名与任务目标"
     )
 
@@ -65,7 +67,7 @@ def _render_system_prompt(state: dict) -> str:
         captured["prompt"] = req.system_prompt
         return ModelResponse(result=[])
 
-    asyncio.run(graph.assistant_system_prompt.awrap_model_call(request, _handler))
+    asyncio.run(prompt_middleware.assistant_system_prompt.awrap_model_call(request, _handler))
     return captured["prompt"]
 
 
@@ -79,7 +81,14 @@ def test_system_prompt_is_turn_invariant() -> None:
     states = [
         {"requirement": "什么是指针?", "kb_name": "T1"},
         {"requirement": "再来十道题", "kb_name": "C语言程序设计"},
-        {"requirement": "帮我整理成笔记", "kb_name": "数据结构"},
+        {
+            "requirement": "帮我整理成笔记",
+            "kb_name": "数据结构",
+            # 后续 Phase 会注入的动态字段也一并钉住：它们只能进尾部指令，不能进静态壳
+            "kb_catalog": [{"name": "我的私密资料库"}],
+            "user_profile": "我是准备考研的学生",
+            "now": "2026-12-09T10:00:00+08:00",
+        },
     ]
     rendered = [_render_system_prompt(s) for s in states]
     assert all(r == rendered[0] for r in rendered), "system prompt 随本轮 state 变了，跨轮前缀必丢"
@@ -87,11 +96,16 @@ def test_system_prompt_is_turn_invariant() -> None:
     for state in states:
         assert state["requirement"] not in rendered[0], "任务目标漏进静态壳"
         assert state["kb_name"] not in rendered[0], "知识库名漏进静态壳"
+        for key in ("user_profile", "now"):
+            if state.get(key):
+                assert state[key] not in rendered[0], f"{key} 漏进静态壳"
+        for kb in state.get("kb_catalog") or ():
+            assert kb["name"] not in rendered[0], "知识库目录漏进静态壳"
 
 
 def test_turn_instruction_renders_knowledge_base_and_goal() -> None:
     """本轮指令只装每轮变动的内容：当前知识库与用户原话。"""
-    content = graph._render_turn_instruction(
+    content = prompt_middleware._render_turn_instruction(
         {"requirement": "解释一下快速排序的划分过程", "kb_name": "数据结构"}
     )
     assert "当前知识库：《数据结构》" in content
@@ -101,13 +115,13 @@ def test_turn_instruction_renders_knowledge_base_and_goal() -> None:
 
 def test_turn_instruction_falls_back_when_requirement_empty() -> None:
     """requirement 缺失时也要渲染出可执行的兜底目标，不留空段。"""
-    content = graph._render_turn_instruction({"kb_name": "T"})
+    content = prompt_middleware._render_turn_instruction({"kb_name": "T"})
     assert "回答用户当前问题" in content and "《T》" in content
 
 
 def test_turn_instruction_marks_simple_chat_without_kb() -> None:
     """未选知识库时明确告知模型走简单对话，不检索本地资料。"""
-    content = graph._render_turn_instruction({"requirement": "你好"})
+    content = prompt_middleware._render_turn_instruction({"requirement": "你好"})
     assert "未选择知识库" in content and "简单对话" in content
 
 
@@ -123,7 +137,7 @@ def test_turn_instruction_recorded_into_state_once() -> None:
         "kb_name": "T",
         "messages": [HumanMessage(content="上一轮问题"), AIMessage(content="上一轮回答"), HumanMessage(content="本轮问题")],
     }
-    update = asyncio.run(graph.record_turn_instruction.abefore_agent(state, None))
+    update = asyncio.run(prompt_middleware.record_turn_instruction.abefore_agent(state, None))
     added = update["messages"]
     assert len(added) == 1 and isinstance(added[0], SystemMessage), added
     content = added[0].content
@@ -139,9 +153,9 @@ def test_turn_instruction_not_appended_twice_in_one_turn() -> None:
         "kb_name": "T",
         "messages": [HumanMessage(content="本轮问题")],
     }
-    first = asyncio.run(graph.record_turn_instruction.abefore_agent(state, None))["messages"][0]
+    first = asyncio.run(prompt_middleware.record_turn_instruction.abefore_agent(state, None))["messages"][0]
     reentry = {**state, "messages": [*state["messages"], first]}
-    assert asyncio.run(graph.record_turn_instruction.abefore_agent(reentry, None)) in (None, {})
+    assert asyncio.run(prompt_middleware.record_turn_instruction.abefore_agent(reentry, None)) in (None, {})
 
 
 def test_turn_instruction_hook_is_before_agent_not_wrap_model_call(monkeypatch) -> None:
@@ -154,7 +168,7 @@ def test_turn_instruction_hook_is_before_agent_not_wrap_model_call(monkeypatch) 
     graph.build_graph()
     chain = captured["middleware"]
     assert not hasattr(graph, "append_turn_instruction"), "尾部重贴的旧挂点应已删除"
-    assert graph.record_turn_instruction in chain and graph.demote_used_tool_results in chain
+    assert prompt_middleware.record_turn_instruction in chain and demote_used_tool_results in chain
 
 
 def test_read_chunk_is_retired(monkeypatch) -> None:

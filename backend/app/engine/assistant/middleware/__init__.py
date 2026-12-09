@@ -1,0 +1,18 @@
+"""助手中间件包：上下文治理、提示词注入、预算护栏。
+
+包内依赖方向：各中间件只依赖 state/prompts/trace/config，不反向依赖 graph；
+``graph.py`` 是唯一的装配根。
+"""
+
+from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
+from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
+from app.engine.assistant.middleware.prompt import assistant_system_prompt, record_turn_instruction
+from app.engine.assistant.middleware.tool_history import demote_used_tool_results
+
+__all__ = [
+    "HistoryCompactionMiddleware",
+    "SessionBudgetMiddleware",
+    "assistant_system_prompt",
+    "record_turn_instruction",
+    "demote_used_tool_results",
+]

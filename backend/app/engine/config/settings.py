@@ -24,7 +24,7 @@ class LLMSettings(BaseSettings):
     provider: Literal["alibaba", "deepseek"] = Field(default="alibaba", validation_alias="LLM_PROVIDER")
     model: str = Field(default="deepseek-v4-flash", validation_alias="MODEL")
     # 模型输入窗口（token）：会话压缩的触发线（窗口 × 50%）按它算
-    # （见 assistant/compaction.py，取值入口 current_context_window）。
+    # （见 assistant/middleware/compaction.py，取值入口 current_context_window）。
     # 按所用模型的真实窗口填——填小了过早压缩、填大了窗口溢出前不压缩，都不报错，只是行为悄悄变。
     context_window: int = Field(default=500_000, validation_alias="MODEL_CONTEXT_WINDOW")
     base_url: str = Field(

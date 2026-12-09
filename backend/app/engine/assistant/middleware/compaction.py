@@ -41,14 +41,22 @@ _SUMMARY_ROLE_TAG = "trace_role:summary"
 # ── 纯函数：视图、触发、切点（都不依赖 state，单独可测）──────────────
 
 
-def estimate_tokens(messages: list[AnyMessage]) -> int:
-    """字符口径的 token 估算（兜底用）：正文 + 工具调用实参的字符数按实测比例折算。"""
+def estimate_state_chars(messages: list[AnyMessage]) -> int:
+    """估算 state 正文体积（字符）：正文 + 工具调用实参。
+
+    这是 checkpoint 体积的代理指标；真实 checkpoint 字节要等归档层落地后再测。
+    """
     chars = 0
     for message in messages:
         chars += len(str(message.content))
         for call in getattr(message, "tool_calls", None) or ():
             chars += len(str(call.get("args")))
-    return int(chars / CHARS_PER_TOKEN)
+    return chars
+
+
+def estimate_tokens(messages: list[AnyMessage]) -> int:
+    """字符口径的 token 估算（兜底用）：正文 + 工具调用实参的字符数按实测比例折算。"""
+    return int(estimate_state_chars(messages) / CHARS_PER_TOKEN)
 
 
 def reported_tokens(messages: list[AnyMessage]) -> int | None:
@@ -130,6 +138,10 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
     async def abefore_agent(self, state: AssistantState, runtime: Runtime) -> dict[str, Any] | None:
         """超线且确有可压内容时生成回顾，返回 state 增量；否则原样返回 None（不动 state）。"""
         messages = state.get("messages") or []
+        metrics = get_metrics()
+        if metrics is not None:
+            metrics.context["state_message_count"] = len(messages)
+            metrics.context["state_estimated_chars"] = estimate_state_chars(messages)
         bookmark = state.get("compacted_upto")
         view = view_messages(messages, bookmark)
         trigger = self._trigger(view)
@@ -161,7 +173,6 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             f"会话压缩（{trigger['source']} {trigger['tokens']} ≥ {self.threshold}）：压掉 {len(dropped)} 条"
             f"（≈{dropped_tokens} token），保留最近 {len(kept)} 条；原文留在 checkpoint，只裁模型视图"
         )
-        metrics = get_metrics()
         if metrics is not None:
             metrics.compacted = {
                 "trigger_tokens": trigger["tokens"],
@@ -184,11 +195,26 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        """按水位线裁请求视图：回顾置顶 + 水位线之后的消息（未压缩过时原样下发）。"""
+        """按水位线裁请求视图：回顾置顶 + 水位线之后的消息（未压缩过时原样下发）。
+
+        只测视图构建耗时，不含模型调用等待；state 消息数与字符数是 checkpoint 体积的代理读数。
+        """
         bookmark = (request.state or {}).get("compacted_upto")
+        messages = request.messages or []
+        start = time.perf_counter()
+        view = view_messages(messages, bookmark) if bookmark else messages
+        build_ms = (time.perf_counter() - start) * 1000
+        metrics = get_metrics()
+        if metrics is not None:
+            metrics.context["state_message_count"] = len(messages)
+            metrics.context["view_message_count"] = len(view)
+            metrics.context["view_build_ms"] = round(build_ms, 2)
+            metrics.context["view_build_total_ms"] = round(
+                float(metrics.context.get("view_build_total_ms") or 0.0) + build_ms, 2
+            )
         if not bookmark:
             return await handler(request)
-        return await handler(request.override(messages=view_messages(list(request.messages), bookmark)))
+        return await handler(request.override(messages=view))
 
     # ── 内部 ────────────────────────────────────────────
 
@@ -230,6 +256,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
 __all__ = [
     "CHARS_PER_TOKEN",
     "HistoryCompactionMiddleware",
+    "estimate_state_chars",
     "estimate_tokens",
     "latest_summary",
     "reported_tokens",

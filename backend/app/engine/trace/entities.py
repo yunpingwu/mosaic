@@ -185,6 +185,9 @@ class RequestMetrics:
     budget_exhausted: bool = False
     # 会话压缩（compaction.HistoryCompactionMiddleware）：本轮触发时写入读数，没触发为 None
     compacted: dict[str, Any] | None = None
+    # 上下文治理读数（Phase 0）：state 消息数/字符数、模型视图消息数、视图构建耗时。
+    # 字符数是 checkpoint 体积的代理指标；真实 checkpoint 字节待归档层落地后再补。
+    context: dict[str, Any] = field(default_factory=dict)
     # 输出侧留痕：答案疑似复述系统提示词/漏出配置形态（由 services/assistant 在 flush 前置位）
     output_leak_suspected: bool = False
 
@@ -206,7 +209,7 @@ class RequestMetrics:
 
         显式排列字段：时间和请求标识靠前，回答/检索证据紧随其后，耗时与 token 指标置于末尾。
         """
-        return {
+        record = {
             "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "request_id": self.request_id,
             "session_id": self.session_id,
@@ -225,6 +228,9 @@ class RequestMetrics:
             "steps": [step.to_record() for step in self.steps],
             "error_type": self.error_type,
         }
+        if self.context:
+            record["context"] = self.context
+        return record
 
 
 def _round(value: float | None, digits: int = 1) -> float | None:

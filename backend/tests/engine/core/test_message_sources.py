@@ -9,7 +9,7 @@ import asyncio
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.engine.assistant.compaction import HistoryCompactionMiddleware
+from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
 from app.engine.core.message_sources import SUMMARY_SOURCE, TURN_INSTRUCTION_SOURCE, is_summary_message
 
 
