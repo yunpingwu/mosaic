@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
 
     认证表不在进程内创建；新环境先执行 ``sql/init.sql``。
     """
-    from app.engine.infra import postgres_client
+    from app.engine.infra import postgres_client, postgres_store
     from app.web.core.lifecycle import validate_auth_config
     from app.web.db import postgres as app_db
     from app.web.services import assistant as assistant_service
@@ -61,6 +61,8 @@ async def lifespan(app: FastAPI):
     await postgres_client.open_pools()
     try:
         validate_auth_config()
+        # 长期记忆 Store 与 checkpoint 分开：独立 schema/连接池，setup() 建表
+        memory_store = await postgres_store.open_store()
         # 业务表引擎与 checkpoint 池分开：前者走 SQLAlchemy，后者是 LangGraph 的硬性要求
         app_db.init_engine()
         # 进程重启后残留的摄入任务无法继续，启动时统一标失败，等待用户重试
@@ -69,7 +71,7 @@ async def lifespan(app: FastAPI):
         # AsyncPostgresSaver 构造时要求运行中的事件循环，图只能在 lifespan 内装配；
         # setup() 建表（幂等），必须在接收请求前完成。摄入图目前不挂 checkpointer，
         # 需要恢复断点续跑时再单独接入。
-        assistant_service.init_graph(postgres_client.get_assistant_pool())
+        assistant_service.init_graph(postgres_client.get_assistant_pool(), memory_store)
         await assistant_service.setup_checkpointer()
 
         await _warmup_embedding_model()
@@ -80,6 +82,7 @@ async def lifespan(app: FastAPI):
         milvus_client.disconnect_milvus()
         minio_client.disconnect_minio()
         await app_db.dispose_engine()
+        await postgres_store.close_store()
         await postgres_client.close_pools()
         logger.info("外部连接已优雅释放")
 

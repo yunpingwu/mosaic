@@ -1,6 +1,6 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
-> 状态: Phase 0/1 完成；Phase 2 主体完成（模板/导出、归档/外溢/轮内清理、技能包、记忆 M1）（2026-12-09）；HITL 分级/引用卡片待后续 · 日期: 2026-12-09
+> 状态: Phase 0/1 完成；Phase 2 主体完成（模板/导出、归档/外溢/轮内清理、技能包、AsyncPostgresStore 记忆 M1）（2026-12-09）；HITL 分级/引用卡片待后续 · 日期: 2026-12-09
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)
 
@@ -622,7 +622,7 @@ middleware=[
 
 ### 10.3 架构
 
-- 存储：PG 为主（用户、项目、记忆条目、审计）；语义检索用 pgvector 或 Milvus；大产物走对象存储。
+- 存储：LangGraph `AsyncPostgresStore`（`memory_store` schema，namespace `(user_id, "memories")`）；M2 直接开 Store 的语义索引，不再另建向量表；大产物走对象存储。
 - 命名空间：`(user_id, "memory")`、`(user_id, "project", project_id)`；用户隔离是结构性的，不靠过滤。
 - 读：轮首加载「用户画像 + 相关项目记忆 + 最近情节」，按 relevance / recency / importance 选 ≤2k 字符，注入 `turn.prompt` 尾部；更深的检索走 `recall_memory` 工具。
 - 写：
@@ -653,7 +653,7 @@ middleware=[
 
 记忆的 M1-M3 与整体 Phase 的对应关系：
 
-- **M1（已完成，2026-12-09）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板 API；轮首注入 ≤1k 字符；`memory.user_memories` 落库。
+- **M1（已完成，2026-12-09）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板 API；轮首注入 ≤1k 字符；存储为 `create_agent(store=...)` 的 `AsyncPostgresStore`。
 - **M2（整体 Phase 3 前段）**：情节记忆（会话摘要）、项目记忆、相关性检索、学习进度；后台抽取 v0。
 - **M3（整体 Phase 3 后段）**：sleep-time 整理、主动提醒、跨项目关联、记忆感知技能；评测与纠错闭环。
 
@@ -979,9 +979,9 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/tools/web.py` | 加 `web_fetch`；复用 MCP client |
 | `assistant/tools/files.py` | 沙箱 fail-closed；scratch/artifact 路径约定 |
 | `assistant/skills/` + `assistant/tools/skills.py` | 4 个 `SKILL.md`（课程/文献/报告/汇报）+ 静态索引 + `load_skill` |
-| `assistant/tools/memory.py` | 新增 `save_memory` / `recall_memory`；state 加 `user_memories` / `memory_writes` |
-| `web/models|repo|services/assistant/memory*` + `web/api/assistant/memories.py` | 记忆 M1：`memory.user_memories`、快照注入、面板 API |
-| `sql/init.sql` | 新增 `memory.user_memories` 表 |
+| `engine/infra/postgres_store.py` | `AsyncPostgresStore` 生命周期（`memory_store` schema、独立连接池、`setup()`） |
+| `web/services/assistant/memory.py` + `web/api/assistant/memories.py` | 记忆 M1：Store 快照注入、面板 CRUD、降级 |
+| `assistant/tools/memory.py` | `save_memory` / `recall_memory` 直接经 `ToolRuntime.store` 读写 |
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |
 | `assistant/tools/templates.py` | 新增 `template_inspect/template_fill` |
 | `engine/ingestion/service.py` | `parse_attachment_file`：单文件复用摄入解析器，产出 IR；聊天附件与 KB 摄入共用 |
@@ -997,7 +997,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/events.py` | 加 `todo/artifact`；按消息类型路由 |
 | `web/services/assistant/chat.py` | 注入 KB catalog；取消首轮锁定 |
 | `web/services/assistant/read_models.py` | 历史合并归档；返回 citations/todos |
-| `web/services/memory/` + `sql/init.sql` | 记忆表、仓储、服务、审计；用户隔离 |
+| `web/services/assistant/memory.py` | 记忆 Store 的 Web 快照/面板/降级；用户隔离由 namespace 保证 |
 | `search/fanout.py` | 跨库 fan-out + RRF + 上限 |
 | `ingestion/nodes/chunk.py`（或 index） | chunk 元数据补 `doc_name` |
 | `tests/engine/assistant/` | 更新工具名；新增多库隔离、计划重述、外溢、归档、记忆隔离测试 |

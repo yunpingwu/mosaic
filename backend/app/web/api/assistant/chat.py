@@ -48,7 +48,6 @@ async def chat(
         kb_catalog=kb_catalog,
         attachments=attachments,
         user_profile=memory_snapshot["profile"],
-        user_memories=memory_snapshot["items"],
         query=req.query,
         deep=req.deep,
         decision=req.decision,
@@ -57,7 +56,7 @@ async def chat(
         ),
     )
     return StreamingResponse(
-        assistant_service.chat_events(assistant_input, config, session_id, req.query, user_id=user_id),
+        assistant_service.chat_events(assistant_input, config, session_id, req.query),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

@@ -15,11 +15,11 @@ checkpointer: AsyncPostgresSaver | None = None
 assistant_graph: Any | None = None
 
 
-def init_graph(pool: AsyncConnectionPool) -> None:
-    """在 lifespan 内装配图：独立 assistant schema，避免与摄入图 thread 冲突。"""
+def init_graph(pool: AsyncConnectionPool, store: Any | None = None) -> None:
+    """在 lifespan 内装配图：checkpoint 走 assistant schema，长期记忆走 store。"""
     global checkpointer, assistant_graph
     checkpointer = AsyncPostgresSaver(pool)
-    assistant_graph = build_graph(checkpointer=checkpointer)
+    assistant_graph = build_graph(checkpointer=checkpointer, store=store)
 
 
 async def setup_checkpointer() -> None:

@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.engine.config import auth_config
+from app.engine.infra.postgres_store import get_store
 from app.web.db.postgres import get_session
 from app.web.exceptions.auth import (
     AuthenticationRequired,
@@ -20,7 +21,6 @@ from app.web.exceptions.auth import (
     InvalidSession,
 )
 from app.web.models.auth import User
-from app.web.repo.assistant import MemoryRepository
 from app.web.repo.auth import AuthRepository
 from app.web.repo.ingest import IngestionTaskRepository, KnowledgeRepository
 from app.web.services.assistant.memory import MemoryService
@@ -76,11 +76,9 @@ def get_ingest_service(
     return IngestService(KnowledgeRepository(session), IngestionTaskRepository(session))
 
 
-def get_memory_service(
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> MemoryService:
-    """长期记忆依赖；MemoryRepository 复用请求会话。"""
-    return MemoryService(MemoryRepository(session))
+def get_memory_service() -> MemoryService:
+    """长期记忆依赖：Store 是进程级单例，不绑定请求会话。"""
+    return MemoryService(get_store())
 
 
 def verify_csrf(

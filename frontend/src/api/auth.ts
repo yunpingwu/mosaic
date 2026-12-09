@@ -6,7 +6,7 @@
    ============================================================ */
 
 import axios from 'axios'
-import { API_BASE_URL, http } from './http'
+import { http, rawHttp } from './http'
 
 export interface AuthUser {
   id: number
@@ -20,13 +20,6 @@ export interface AuthResponse {
   csrf_token: string
   expires_in: number
 }
-
-const rawHttp = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 15000,
-  // 分端口/分域开发时也要收发 session cookie
-  withCredentials: true,
-})
 
 /** 把 axios 错误转成可展示的中文 Error；rawHttp 没有共享拦截器，在这里统一提取 detail */
 export function toAuthError(err: unknown): Error {

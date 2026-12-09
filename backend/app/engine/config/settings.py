@@ -108,6 +108,8 @@ class PostgresSettings(BaseSettings):
         validation_alias="POSTGRES_URI",
     )
     assistant_schema: str = Field(default="assistant", validation_alias="POSTGRES_ASSISTANT_SCHEMA")
+    # 长期记忆用 LangGraph AsyncPostgresStore；表由 store.setup() 建在该 schema
+    memory_schema: str = Field(default="memory_store", validation_alias="POSTGRES_MEMORY_SCHEMA")
     pool_min_size: int = Field(default=1, validation_alias="POSTGRES_POOL_MIN_SIZE")
     pool_max_size: int = Field(default=5, validation_alias="POSTGRES_POOL_MAX_SIZE")
     # checkpoint 连接池（psycopg_pool）：取连接超时、空闲回收、连接寿命

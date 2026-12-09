@@ -4,17 +4,8 @@ auth / ingest 是当前有业务表的两个域；assistant 暂时只有 checkpo
 LangGraph 管理），保留空域包用于后续扩展。
 """
 
-from app.web.models.assistant import UserMemory
 from app.web.models.auth import User, UserSession
 from app.web.models.base import Base
 from app.web.models.ingest import IngestionTask, KnowledgeBase, KnowledgeDocument
 
-__all__ = [
-    "Base",
-    "IngestionTask",
-    "KnowledgeBase",
-    "KnowledgeDocument",
-    "User",
-    "UserMemory",
-    "UserSession",
-]
+__all__ = ["Base", "IngestionTask", "KnowledgeBase", "KnowledgeDocument", "User", "UserSession"]

@@ -1,58 +1,132 @@
-"""记忆工具：save_memory 写 state、recall_memory 过滤快照。"""
+"""记忆工具：直接读写 ToolRuntime.store；namespace 由 state.user_id 决定。"""
 
 import asyncio
 
-from langgraph.types import Command
+from langchain.agents import create_agent
+from langchain.tools import ToolRuntime
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.store.memory import InMemoryStore
 
+from app.engine.assistant.state import AssistantState
 from app.engine.assistant.tools.memory import recall_memory, save_memory
 
 
-def test_save_memory_updates_writes_and_snapshot() -> None:
-    result = save_memory.func(
-        content="我在准备考研，目标院校是本校",
-        kind="goal",
+def _runtime(store, user_id: str | None = "7") -> ToolRuntime:
+    state = {"user_id": user_id} if user_id is not None else {}
+    return ToolRuntime(
+        state=state,
+        context=None,
+        config={},
+        stream_writer=None,
         tool_call_id="c1",
-        memory_writes=[],
-        user_memories=[],
+        store=store,
+        tools=[],
     )
 
-    assert isinstance(result, Command)
-    update = result.update
-    assert len(update["memory_writes"]) == 1
-    assert update["memory_writes"] == update["user_memories"]
-    record = update["memory_writes"][0]
-    assert record["kind"] == "goal" and record["content"] == "我在准备考研，目标院校是本校"
-    assert record["memory_id"].startswith("mem_")
-    message = update["messages"][0]
-    assert message.artifact["type"] == "memory"
+
+def test_save_memory_writes_store() -> None:
+    store = InMemoryStore()
+    runtime = _runtime(store)
+
+    content, artifact = asyncio.run(
+        save_memory.coroutine(content="我在准备考研，目标院校是本校", kind="goal", runtime=runtime)
+    )
+
+    assert "已记住" in content
+    assert artifact["type"] == "memory"
+    items = asyncio.run(store.asearch(("7", "memories"), limit=10))
+    assert len(items) == 1
+    assert items[0].value["content"] == "我在准备考研，目标院校是本校"
+    assert items[0].value["kind"] == "goal"
+
+
+def test_save_memory_dedupes_same_content() -> None:
+    store = InMemoryStore()
+    runtime = _runtime(store)
+
+    asyncio.run(save_memory.coroutine(content="准备考研", kind="goal", runtime=runtime))
+    asyncio.run(save_memory.coroutine(content="准备考研", kind="goal", runtime=runtime))
+
+    items = asyncio.run(store.asearch(("7", "memories"), limit=10))
+    assert len(items) == 1
 
 
 def test_save_memory_rejects_empty_or_too_long() -> None:
-    empty = save_memory.func(
-        content="  ", kind="fact", tool_call_id="c1", memory_writes=[], user_memories=[]
-    )
-    too_long = save_memory.func(
-        content="x" * 2000, kind="fact", tool_call_id="c2", memory_writes=[], user_memories=[]
-    )
+    store = InMemoryStore()
+    runtime = _runtime(store)
 
-    assert "memory_writes" not in empty.update
-    assert "记忆内容为空" in empty.update["messages"][0].content
-    assert "memory_writes" not in too_long.update
-    assert "不能超过" in too_long.update["messages"][0].content
+    empty, _ = asyncio.run(save_memory.coroutine(content="  ", runtime=runtime))
+    too_long, _ = asyncio.run(save_memory.coroutine(content="x" * 2000, runtime=runtime))
+
+    assert "记忆内容为空" in empty
+    assert "不能超过" in too_long
+    assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []
 
 
 def test_recall_memory_filters_and_wraps() -> None:
-    memories = [
-        {"memory_id": "m1", "kind": "goal", "content": "准备考研"},
-        {"memory_id": "m2", "kind": "preference", "content": "喜欢先看例子"},
-    ]
+    store = InMemoryStore()
+    runtime = _runtime(store)
+    asyncio.run(save_memory.coroutine(content="准备考研", kind="goal", runtime=runtime))
+    asyncio.run(save_memory.coroutine(content="喜欢先看例子", kind="preference", runtime=runtime))
 
-    out = asyncio.run(recall_memory.coroutine(query="考研", user_memories=memories))
+    out = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
 
     assert out.startswith("〔外部资料·记忆 ") and out.endswith("〕")
     assert "准备考研" in out and "喜欢先看例子" not in out
 
 
-def test_recall_memory_empty_hint() -> None:
-    out = asyncio.run(recall_memory.coroutine(query="不存在", user_memories=[]))
-    assert "没有匹配的长期记忆" in out
+class _ToolCallingModel(GenericFakeChatModel):
+    """脚本化模型：先调 save_memory，再收尾。"""
+
+    def bind_tools(self, tools, **kwargs):  # noqa: ANN001, ANN003
+        return self
+
+
+def test_create_agent_injects_store_into_tool_runtime() -> None:
+    """真实 create_agent(store=...) 下，工具从 runtime.store 读写，不需要 state 中继。"""
+    store = InMemoryStore()
+    model = _ToolCallingModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "save_memory",
+                            "args": {"content": "我在准备考研", "kind": "goal"},
+                            "id": "c1",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="记住了"),
+            ]
+        )
+    )
+    agent = create_agent(
+        model=model,
+        tools=[save_memory],
+        store=store,
+        state_schema=AssistantState,
+    )
+
+    asyncio.run(
+        agent.ainvoke(
+            {"messages": [HumanMessage(content="记住我在准备考研")], "user_id": "7"}
+        )
+    )
+
+    items = asyncio.run(store.asearch(("7", "memories"), limit=10))
+    assert len(items) == 1
+    assert items[0].value["content"] == "我在准备考研"
+
+
+def test_memory_requires_user_identity() -> None:
+    store = InMemoryStore()
+    runtime = _runtime(store, user_id=None)
+
+    content, artifact = asyncio.run(save_memory.coroutine(content="事实", runtime=runtime))
+
+    assert "缺少用户身份" in content and artifact == {}
+    assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []

@@ -8,8 +8,13 @@
 
 import axios, { type AxiosError } from 'axios'
 
-/** 后端 API 基础地址（Vite 从 .env 注入，兜底 localhost:8000） */
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000'
+/**
+ * 后端 API 基础地址。
+ *
+ * 生产默认走同源反向代理（nginx `/api/` → backend `/`）；开发由 Vite proxy 做同样
+ * 的路径重写。需要直连后端时用 VITE_API_BASE_URL 覆盖。
+ */
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
 /** 与后端 AUTH_CSRF_HEADER_NAME 对齐；改后端配置时同步改 VITE_CSRF_HEADER_NAME */
 const CSRF_HEADER_NAME = import.meta.env.VITE_CSRF_HEADER_NAME ?? 'X-CSRF-Token'
@@ -50,6 +55,16 @@ export async function fetchWithSession(
   if (resp.status === 401) authExpiredHandler?.()
   return resp
 }
+
+/**
+ * 认证专用 axios：登录/注册/session 不应触发全局 401 跳登录（会在登录页递归）。
+ * 所有 axios 实例都收敛在本文件，业务代码只从 http / rawHttp 二选一。
+ */
+export const rawHttp = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 15000,
+  withCredentials: true,
+})
 
 /** 共享 axios 实例：自动带 cookie/CSRF，错误统一转成中文 Error */
 export const http = axios.create({

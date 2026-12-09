@@ -1,7 +1,7 @@
-"""长期记忆 M1：显式保存、轮首注入快照、面板增删。
+"""长期记忆 M1：LangGraph Store 的 Web 侧快照、面板 CRUD 与降级。
 
-写路径：对话中的 ``save_memory`` 先写 state（``memory_writes``），Web 在 SSE 结束后
-用独立会话落库，避免 engine 直连业务表；读路径在 ``prepare_chat`` 前取快照注入 state。
+Namespace 固定 ``(user_id, "memories")``，user_id 来自认证；存储由
+``AsyncPostgresStore`` 管理，工具直接经 ``ToolRuntime.store`` 读写，不再经过 state。
 """
 
 from __future__ import annotations
@@ -9,30 +9,19 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from langgraph.store.base import BaseStore
+
 from app.engine.core import logger
-from app.web.db.postgres import get_session_factory
-from app.web.models.assistant import UserMemory
-from app.web.repo.assistant import MemoryRepository
+from app.engine.infra.postgres_store import memory_namespace
 
 _KINDS = {"fact", "preference", "goal", "project"}
 MAX_CONTENT_CHARS = 1000
-# 注入上限：太多记忆会稀释注意力；M1 先按更新时间取最近 N 条
 SNAPSHOT_LIMIT = 20
 PROFILE_MAX_CHARS = 1000
 
 
 class MemoryValidationError(ValueError):
     """记忆内容/类型不合法（客户端可修正）。"""
-
-
-def _memory_dict(memory: UserMemory) -> dict[str, Any]:
-    return {
-        "memory_id": memory.memory_id,
-        "kind": memory.kind,
-        "content": memory.content,
-        "source": memory.source,
-        "updated_at": memory.updated_at.isoformat() if memory.updated_at else "",
-    }
 
 
 def _validate(content: str, kind: str) -> tuple[str, str]:
@@ -46,28 +35,44 @@ def _validate(content: str, kind: str) -> tuple[str, str]:
     return content, kind
 
 
-class MemoryService:
-    """记忆用例；一个请求一个实例，由 FastAPI 依赖按请求创建。"""
+def _item_dict(item: Any) -> dict[str, Any]:
+    value = getattr(item, "value", {}) or {}
+    updated = getattr(item, "updated_at", None)
+    return {
+        "memory_id": getattr(item, "key", ""),
+        "kind": value.get("kind", "fact"),
+        "content": value.get("content", ""),
+        "source": value.get("source", "explicit"),
+        "updated_at": updated.isoformat() if updated else "",
+    }
 
-    def __init__(self, repository: MemoryRepository) -> None:
-        self._repository = repository
+
+class MemoryService:
+    """记忆用例；Store 由 lifespan 注入，不随请求创建。"""
+
+    def __init__(self, store: BaseStore) -> None:
+        self._store = store
+
+    @staticmethod
+    def _namespace(owner_id: int) -> tuple[str, str]:
+        return memory_namespace(owner_id)
 
     async def snapshot(self, owner_id: int) -> dict[str, Any]:
-        """轮首快照：profile 是 ≤1k 字符的注入文本，items 供 recall_memory 工具使用。"""
-        rows = await self._repository.list(owner_id, SNAPSHOT_LIMIT)
-        items = [_memory_dict(row) for row in rows]
+        """轮首快照：profile 是 ≤1k 字符的注入文本，items 供面板/调试使用。"""
+        items = await self._store.asearch(self._namespace(owner_id), limit=SNAPSHOT_LIMIT)
+        records = [_item_dict(item) for item in items]
         lines: list[str] = []
         used = 0
-        for item in items:
+        for item in records:
             line = f"- [{item['kind']}] {item['content']}"
             if used + len(line) > PROFILE_MAX_CHARS:
                 break
             lines.append(line)
             used += len(line) + 1
-        return {"profile": "\n".join(lines), "items": items}
+        return {"profile": "\n".join(lines), "items": records}
 
     async def snapshot_or_empty(self, owner_id: int) -> dict[str, Any]:
-        """对话入口用：记忆表未迁移/查询失败时降级为空快照，不阻断聊天。"""
+        """对话入口用：Store 未初始化/查询失败时降级为空快照，不阻断聊天。"""
         try:
             return await self.snapshot(owner_id)
         except Exception as exc:
@@ -75,61 +80,49 @@ class MemoryService:
             return {"profile": "", "items": []}
 
     async def list_memories(self, owner_id: int, limit: int = 50) -> list[dict[str, Any]]:
-        rows = await self._repository.list(owner_id, min(max(limit, 1), 200))
-        return [_memory_dict(row) for row in rows]
+        items = await self._store.asearch(
+            self._namespace(owner_id), limit=min(max(limit, 1), 200)
+        )
+        return [_item_dict(item) for item in items]
 
     async def create(self, owner_id: int, content: str, kind: str = "fact") -> dict[str, Any]:
         content, kind = _validate(content, kind)
-        memory = await self._repository.upsert(
-            owner_id,
-            f"mem_{uuid.uuid4().hex[:16]}",
-            kind,
-            content,
-            source="explicit",
+        namespace = self._namespace(owner_id)
+        memory_id = f"mem_{uuid.uuid4().hex[:16]}"
+        # M1 无语义索引：先按内容精确去重，避免面板/工具重复保存同一条
+        existing = await self._store.asearch(namespace, limit=200)
+        for item in existing:
+            value = getattr(item, "value", {}) or {}
+            if value.get("content") == content:
+                memory_id = str(getattr(item, "key", "") or memory_id)
+                break
+        await self._store.aput(
+            namespace,
+            memory_id,
+            {"kind": kind, "content": content, "source": "explicit"},
         )
-        await self._repository.commit()
-        return _memory_dict(memory)
+        item = await self._store.aget(namespace, memory_id)
+        if item is not None:
+            return _item_dict(item)
+        return {
+            "memory_id": memory_id,
+            "kind": kind,
+            "content": content,
+            "source": "explicit",
+            "updated_at": "",
+        }
 
     async def delete(self, owner_id: int, memory_id: str) -> bool:
-        deleted = await self._repository.delete(owner_id, memory_id)
-        await self._repository.commit()
-        return deleted
-
-    async def save_many(self, owner_id: int, writes: list[dict[str, Any]]) -> int:
-        """持久化工具产生的记忆写；坏条目跳过，不影响其它条目。"""
-        saved = 0
-        for write in writes:
-            try:
-                content, kind = _validate(str(write.get("content") or ""), str(write.get("kind") or "fact"))
-            except MemoryValidationError as exc:
-                logger.warning(f"记忆写入跳过: {exc}")
-                continue
-            memory_id = str(write.get("memory_id") or "") or f"mem_{uuid.uuid4().hex[:16]}"
-            await self._repository.upsert(owner_id, memory_id, kind, content, source="explicit")
-            saved += 1
-        await self._repository.commit()
-        return saved
-
-
-async def persist_memory_writes(owner_id: int, writes: list[dict[str, Any]]) -> int:
-    """SSE 结束后用独立会话落库；失败只告警，不影响已经生成的回答。"""
-    if not writes:
-        return 0
-    try:
-        async with get_session_factory()() as session:
-            service = MemoryService(MemoryRepository(session))
-            saved = await service.save_many(owner_id, writes)
-            if saved:
-                logger.info(f"长期记忆落库: user={owner_id} 写入 {saved} 条")
-            return saved
-    except Exception as exc:
-        logger.warning(f"长期记忆落库失败（回答已返回，不影响本轮）: {exc}")
-        return 0
+        if not memory_id:
+            return False
+        await self._store.adelete(self._namespace(owner_id), memory_id)
+        return True
 
 
 __all__ = [
     "MAX_CONTENT_CHARS",
     "MemoryService",
     "MemoryValidationError",
-    "persist_memory_writes",
+    "PROFILE_MAX_CHARS",
+    "SNAPSHOT_LIMIT",
 ]

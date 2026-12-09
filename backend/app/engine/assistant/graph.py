@@ -33,8 +33,11 @@ from app.engine.config import budget_config
 from app.engine.infra.llm import get_llm_client
 
 
-def build_graph(checkpointer=None):
-    """构建问答助手（create_agent 单层 ReAct），返回编译后的图。"""
+def build_graph(checkpointer=None, store=None):
+    """构建问答助手（create_agent 单层 ReAct），返回编译后的图。
+
+    ``store`` 是跨会话长期记忆（AsyncPostgresStore）；与 checkpointer 分工不同。
+    """
     # 护栏：会话成本预算（BUDGET_ENABLED=false 时整体不装）。必须排在列表最后：
     # after_model 逆注册序执行，最后注册的先跑——被 HITL interrupt 掐断的调用也能先折叠成本
     budget_guard = [SessionBudgetMiddleware()] if budget_config.enabled else []
@@ -81,4 +84,5 @@ def build_graph(checkpointer=None):
         ],
         state_schema=AssistantState,  # 需含 messages(add_messages)
         checkpointer=checkpointer,
+        store=store,
     )

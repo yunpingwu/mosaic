@@ -22,7 +22,6 @@ from app.engine.core import logger
 from app.engine.core.safety import detect_prompt_leak
 from app.engine.trace import end_request, flush_metrics, mark_stage, start_request
 from app.web.services.assistant.lifecycle import get_graph
-from app.web.services.assistant.memory import persist_memory_writes
 from app.web.utils.sse import format_sse
 
 
@@ -34,7 +33,6 @@ async def prepare_chat(
     kb_catalog: list[dict] | None = None,
     attachments: list[dict] | None = None,
     user_profile: str | None = None,
-    user_memories: list[dict] | None = None,
     query: str,
     deep: bool,
     decision: str | None = None,
@@ -94,8 +92,6 @@ async def prepare_chat(
         "kb_document_count": kb_document_count,
         "attachments": attachments if attachments is not None else (values.get("attachments") or []),
         "user_profile": user_profile if user_profile is not None else (values.get("user_profile") or ""),
-        "user_memories": user_memories if user_memories is not None else (values.get("user_memories") or []),
-        "memory_writes": [],  # 每轮从空开始；上一轮已由 chat_events 落库
         "workspace": workspace,
         "requirement": query,
         "deep": deep,
@@ -147,9 +143,8 @@ async def chat_events(
     config: dict,
     session_id: str,
     query: str,
-    user_id: int | None = None,
 ) -> AsyncIterator[str]:
-    """把一轮对话编码成 SSE 帧，并负责请求级 metrics 与记忆写收尾。"""
+    """把一轮对话编码成 SSE 帧，并负责请求级 metrics 的收尾。"""
     metrics = start_request(session_id, query)
     t_start = time.perf_counter()
     try:
@@ -164,8 +159,6 @@ async def chat_events(
         logger.exception(f"统一对话执行失败: {exc}")
         yield format_sse({"type": "error", "message": "回答生成失败"})
     finally:
-        if user_id is not None:
-            await _persist_turn_memories(config, user_id)
         # 总耗时 = 请求进入到最后一条事件（含收尾落盘前），随后聚合落库
         mark_stage("total_ms", (time.perf_counter() - t_start) * 1000)
         # 输出侧留痕（不拦截：流式已把 token 发给前端，事后无法撤回）：
@@ -183,17 +176,6 @@ async def stream_assistant(
     """兼容旧调用：注入当前图，领域事件由 ``app.engine.assistant.events`` 产出。"""
     async for event in _stream_assistant_events(get_graph(), assistant_input, config, session_id):
         yield event
-
-
-async def _persist_turn_memories(config: dict, user_id: int) -> None:
-    """流结束后把工具写进 state 的记忆落库；失败只告警，不影响已生成的回答。"""
-    try:
-        snapshot = await get_graph().aget_state(config)
-        writes = (snapshot.values or {}).get("memory_writes") or []
-        if writes:
-            await persist_memory_writes(user_id, writes)
-    except Exception as exc:
-        logger.warning(f"读取/持久化本轮记忆失败: {exc}")
 
 
 def _hanging_write_count(snapshot: Any) -> int:

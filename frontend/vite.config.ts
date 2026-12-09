@@ -16,5 +16,13 @@ export default defineConfig({
   server: {
     port: 5173,
     open: false,
+    // 与生产 nginx 保持同一路径口径：/api/* → 后端 /*；SSE 由代理直接透传
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+    },
   },
 })
