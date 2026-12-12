@@ -46,7 +46,7 @@ class AssistantState(TypedDict):
     task_id: str
     # 用户可访问的知识库目录（Web 每轮注入，engine 不查业务表）
     kb_catalog: NotRequired[list[KBCatalogEntry]]
-    # 本轮默认知识库；为空表示简单对话，但 agent 仍可 knowledge_list 后显式选择
+    # 本轮默认知识库；为空表示通用对话，但 agent 仍可 knowledge_list 后显式选择
     default_kb_id: NotRequired[str | None]
     # 默认库的展示快照（兼容侧栏/历史回显；检索事实源仍是 kb_catalog）
     kb_id: NotRequired[str | None]

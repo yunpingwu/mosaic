@@ -159,7 +159,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             return None
 
         start = time.perf_counter()
-        summary = await self._summarize(dropped, state.get("kb_name") or "未选择知识库（简单对话）")
+        summary = await self._summarize(dropped, state.get("kb_name") or "未选择知识库（通用对话）")
         mark_stage("compaction_ms", (time.perf_counter() - start) * 1000)
         if not summary:
             return None

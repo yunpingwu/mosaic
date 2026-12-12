@@ -144,7 +144,7 @@ onBeforeUnmount(() => {
     <header class="page-head">
       <div class="head-copy">
         <h1 class="page-title">知识库</h1>
-        <p class="page-sub">把教材、文档和资料整理成可以持续对话的知识空间。</p>
+        <p class="page-sub">把文档、资料整理成可以持续对话的知识空间。</p>
       </div>
       <div class="head-actions">
         <label class="search">
@@ -202,7 +202,7 @@ onBeforeUnmount(() => {
       </div>
       <h2 class="empty-title">{{ query ? '没有匹配的知识库' : '还没有知识库' }}</h2>
       <p class="empty-desc">
-        {{ query ? '换个关键词试试。' : '创建第一个知识库，后续可以把教材和文档放进来。' }}
+        {{ query ? '换个关键词试试。' : '创建第一个知识库，后续可以把文档和资料放进来。' }}
       </p>
       <button v-if="!query" class="primary-btn" type="button" @click="openCreate">
         <span aria-hidden="true">＋</span>
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
 
           <label class="field">
             <span>名称</span>
-            <input v-model="newName" type="text" maxlength="60" placeholder="如：研究生课程资料" autofocus />
+            <input v-model="newName" type="text" maxlength="60" placeholder="如：项目资料 / 课程资料" autofocus />
           </label>
           <label class="field">
             <span>描述（可选）</span>

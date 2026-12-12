@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 对话页 · 单知识库问答 / 无知识库简单对话
+ * 对话页 · 单知识库问答 / 无知识库通用对话
  * - 全局历史在 App 左侧栏；本页从 ?session= 打开历史，?new= 开新对话，?kb= 预选知识库
  * - 会话首轮发送后锁定知识库；换库请新开对话
  * - 答案支持 markdown 图片引用（![]() → <img>）与换行；后端只返回最近 50 轮
@@ -32,7 +32,7 @@ const sessionFromQuery = computed(() => {
   return Array.isArray(v) ? v[0] ?? '' : v ?? ''
 })
 
-/** 会话锁定的知识库；null = 简单对话 */
+/** 会话锁定的知识库；null = 不使用知识库的通用对话 */
 const selectedKb = ref<KnowledgeBase | null>(null)
 /** 知识库选择弹层 */
 const scopeMenuOpen = ref(false)
@@ -156,7 +156,7 @@ const messageBody = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 
 /** 欢迎语（空会话时展示） */
-const WELCOME = '你好，我是知识库助手。你可以直接提问，也可以点左下角「+」选择一个知识库，让我基于库里的内容回答、整理资料或出题。'
+const WELCOME = '你好，我是你的通用助手。你可以直接提问、让我查资料、写文档或做计划；也可以点左下角「+」选择知识库，让我基于你的资料来回答。'
 
 /** 滚动到底部 */
 async function scrollToBottom(): Promise<void> {
@@ -351,7 +351,7 @@ const inputPlaceholder = computed(() => {
 })
 
 const scopeButtonLabel = computed(
-  () => selectedKb.value?.name || (sessionStarted.value ? '简单对话' : '添加知识库'),
+  () => selectedKb.value?.name || (sessionStarted.value ? '通用对话' : '添加知识库'),
 )
 
 function toggleScopeMenu(): void {
@@ -671,7 +671,7 @@ onMounted(async () => {
     try {
       await knowledgeStore.load(authStore.user.id)
     } catch {
-      // 知识库列表失败不阻断简单对话；打开选择器时会再试一次
+      // 知识库列表失败不阻断通用对话；打开选择器时会再试一次
     }
   }
   if (sessionFromQuery.value) {
@@ -701,7 +701,7 @@ onBeforeUnmount(() => {
     <!-- 顶栏 -->
     <header class="topbar">
       <button class="back" @click="router.push('/knowledge')">← 知识库</button>
-      <h1 class="book-title" :title="selectedKb?.name || '简单对话'">{{ selectedKb?.name || '简单对话' }}</h1>
+      <h1 class="book-title" :title="selectedKb?.name || '通用对话'">{{ selectedKb?.name || '通用对话' }}</h1>
       <button class="new-session" @click="startFreshSession">＋ 新建会话</button>
     </header>
 
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
                 type="button"
                 :class="{ 'has-kb': !!selectedKb, 'is-open': scopeMenuOpen }"
                 :disabled="!canChangeScope"
-                :title="selectedKb ? `当前知识库：${selectedKb.name}` : '选择本轮检索的知识库（不选即简单对话）'"
+                :title="selectedKb ? `当前知识库：${selectedKb.name}` : '选择本轮检索的知识库（不选即通用对话）'"
                 @click.stop="toggleScopeMenu"
               >
                 <span class="scope-plus" aria-hidden="true">+</span>
@@ -846,7 +846,7 @@ onBeforeUnmount(() => {
                   @click="clearKb"
                 >
                   <span class="scope-option-name">不选知识库</span>
-                  <small>简单对话</small>
+                  <small>通用对话</small>
                 </button>
                 <button
                   v-for="kb in filteredKbs"

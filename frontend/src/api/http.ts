@@ -69,7 +69,7 @@ export const rawHttp = axios.create({
 /** 共享 axios 实例：自动带 cookie/CSRF，错误统一转成中文 Error */
 export const http = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 300000, // 教材解析/问答为长任务，超时放宽
+  timeout: 300000, // 文档解析/问答为长任务，超时放宽
   withCredentials: true,
 })
 

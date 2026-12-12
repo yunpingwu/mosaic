@@ -663,7 +663,7 @@ middleware=[
 记忆的 M1-M3 与整体 Phase 的对应关系：
 
 - **M1（已完成，2026-12-09）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板 API；轮首注入 ≤1k 字符；存储为 `create_agent(store=...)` 的 `AsyncPostgresStore`。
-- **M2a（已完成，2026-12-12）**：记录 schema（状态/置信度/项目/版本/provenance）、pgvector 语义索引、轮首 2k 选择、语义 `recall_memory`、面板新增/编辑/确认/删除、临时会话；旧数据回填脚本 `tools.memory_backfill`。
+- **M2a（已完成，2026-12-12）**：记录 schema（状态/置信度/项目/版本/provenance）、pgvector 语义索引、轮首 2k 选择、语义 `recall_memory`、面板新增/编辑/确认/删除、临时会话；旧数据回填脚本 `scripts.memory_backfill`。
 - **M2b（待做）**：情节记忆生成、项目记忆聚合、隐式抽取候选与冲突合并；从会话空闲后的轻量任务开始，不依赖 Phase 3 后台任务表。
 - **M3（待做）**：sleep-time 整理、主动提醒、跨项目关联、学习进度确定性写入、记忆感知技能与评测纠错闭环。
 
@@ -686,7 +686,7 @@ middleware=[
 - `memory_store.store(prefix text, key text, value jsonb, created_at, updated_at, expires_at, ttl_minutes)`，`prefix` 为 `<user_id>.memories` / `<user_id>.episodes`；
 - `memory_store.store_vectors(prefix, key, field_name, embedding vector(1024), ...)`，`field_name='content'`，HNSW cosine 索引；
 - 追加表达式索引：`(value->>'status', value->>'kind', updated_at)`、`(value->>'project_id')`、`GIN(value->'tags')`、情节 `session_id`；
-- 记录字段：`kind/content/source/confidence/status/importance/project_id/tags/session_id/created_at/updated_at/version/supersedes`；旧 M1 记录由 `tools.memory_backfill` 补默认值并重放生成向量；
+- 记录字段：`kind/content/source/confidence/status/importance/project_id/tags/session_id/created_at/updated_at/version/supersedes`；旧 M1 记录由 `scripts.memory_backfill` 补默认值并重放生成向量；
 - 语义索引依赖 pgvector，docker/CI 的 PostgreSQL 镜像已换成 `pgvector/pgvector:pg17`；扩展缺失时 `open_store` 自动降级为无索引 Store，聊天不受影响。
 
 ---
@@ -1005,7 +1005,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `engine/memory/schema.py` | 记忆/情节 JSONB 契约、默认值与旧记录归一（assistant 与 Web 共用） |
 | `web/services/assistant/memory.py` + `web/api/assistant/memories.py` | M2a：轮首选择、语义检索、面板 CRUD/确认/拒绝、临时会话、软删除 |
 | `assistant/tools/memory.py` | `save_memory` / `recall_memory` 直接经 `ToolRuntime.store` 读写，语义检索 + 临时会话门禁 |
-| `tools/memory_backfill.py` | M1 记录补字段、重放生成向量、恢复 updated_at |
+| `scripts/memory_backfill.py` | M1 记录补字段、重放生成向量、恢复 updated_at |
 | `frontend/src/views/MemoryView.vue` | 记忆面板：新增/编辑/删除/确认候选/情节列表 |
 | `frontend/src/views/ChatView.vue` | 临时会话开关；`/history` 回显同步锁定 |
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |

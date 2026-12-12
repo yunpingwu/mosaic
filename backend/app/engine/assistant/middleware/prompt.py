@@ -47,7 +47,7 @@ def _render_turn_instruction(state: dict) -> str:
     if kb_name:
         scope = f"当前知识库：《{kb_name}》。"
     else:
-        scope = "当前未选择知识库（简单对话，不检索本地资料）。"
+        scope = "当前未选择知识库（通用对话，不检索本地资料）。"
     if catalog_names:
         scope += f"可访问的知识库：{catalog_names}；需要时可先调用 knowledge_list 选择或跨库检索。"
 

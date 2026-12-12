@@ -157,7 +157,7 @@ async function handleLogout(): Promise<void> {
                   >
                     <span class="history-title">{{ item.title || '新对话' }}</span>
                     <span class="history-meta">
-                      <span class="history-kb" :class="{ muted: !item.kb_name }">{{ item.kb_name || '简单对话' }}</span>
+                      <span class="history-kb" :class="{ muted: !item.kb_name }">{{ item.kb_name || '通用对话' }}</span>
                       <span class="history-time">{{ fmtTime(item.updated_at) }}</span>
                     </span>
                   </button>

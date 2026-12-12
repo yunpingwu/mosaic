@@ -76,7 +76,7 @@ async function submit(): Promise<void> {
         <div>
           <h1>{{ mode === 'login' ? '登录 GradAssist' : '注册 GradAssist' }}</h1>
           <p class="auth-sub">
-            {{ mode === 'login' ? '继续你的教材问答与学习资料整理' : '创建账号，教材与对话历史随账号保存' }}
+            {{ mode === 'login' ? '继续你的知识工作与对话' : '创建账号，资料、对话与记忆随账号保存' }}
           </p>
         </div>
       </div>

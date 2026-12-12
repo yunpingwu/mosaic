@@ -1,5 +1,5 @@
 /* ============================================================
-   API 层：教材助手对话接口封装
+   API 层：助手对话接口封装
    /assistant/chat 为 SSE 流式对话：token 答案增量 / done 收尾(含 session_id) / error 异常
    助手按上下文自主决定是否联网/检索/写文件；检索快慢档（深度检索）是唯一由用户定的开关。
    普通 JSON 请求走共享 axios 实例（http），SSE 流式走 fetch（axios 无法读流式 body）。
@@ -125,7 +125,7 @@ async function consumeSSE(resp: Response, handlers: StreamHandlers): Promise<voi
 
 /**
  * 发起一轮统一助手对话（POST /assistant/chat，SSE）。
- * @param kbId 会话锁定的知识库 ID；null 表示简单对话，不检索本地资料
+ * @param kbId 会话锁定的知识库 ID；null 表示通用对话，不检索本地资料
  * @param query 用户问题或资料生成要求；回应写盘确认/澄清反问时传空串
  * @param sessionId 已有会话 ID；新会话可传前端生成的 uuid，省略则由后端生成
  * @param handlers 事件回调：token 增量 / done(含 session_id) / error

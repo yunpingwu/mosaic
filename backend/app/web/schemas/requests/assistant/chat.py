@@ -15,7 +15,7 @@ class ClarifyAnswerRequest(BaseModel):
 class ChatRequest(BaseModel):
     """统一助手的对话请求。
 
-    - 新问题：传 kb_id / query（kb_id 为空即简单对话，不检索本地资料）；
+    - 新问题：传 kb_id / query（kb_id 为空即通用对话，不检索本地资料）；
     - 回应上轮写盘确认：传 session_id + decision（approve/reject），query 可留空；
     - 回应上轮澄清反问：传 session_id + clarify_answers（每个问题一条），query 可留空。
     """
@@ -23,7 +23,7 @@ class ChatRequest(BaseModel):
     kb_id: str | None = Field(
         default=None,
         max_length=64,
-        description="知识库 ID；为空表示简单对话，不检索本地资料。会话开始后不可更换",
+        description="知识库 ID；为空表示通用对话，不检索本地资料。会话开始后不可更换",
     )
     query: str = Field(
         ...,

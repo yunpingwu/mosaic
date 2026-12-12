@@ -104,7 +104,7 @@ export interface SessionInfo {
   message_count: number
   /** 最新用户问题原文；截断等展示整形由前端负责 */
   last_question: string
-  /** 会话锁定的单库；null 表示简单对话 */
+  /** 会话锁定的单库；null 表示通用对话 */
   kb_id: string | null
   kb_name: string | null
 }

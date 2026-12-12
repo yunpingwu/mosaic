@@ -147,9 +147,9 @@ def test_turn_instruction_falls_back_when_requirement_empty() -> None:
 
 
 def test_turn_instruction_marks_simple_chat_without_kb() -> None:
-    """未选知识库时明确告知模型走简单对话，不检索本地资料。"""
+    """未选知识库时明确告知模型走通用对话，不检索本地资料。"""
     content = prompt_middleware._render_turn_instruction({"requirement": "你好"})
-    assert "未选择知识库" in content and "简单对话" in content
+    assert "未选择知识库" in content and "通用对话" in content
 
 
 def test_turn_instruction_recorded_into_state_once() -> None:

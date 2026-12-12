@@ -64,7 +64,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'IMG') {
     const src = node.getAttribute('src') ?? ''
     // 知识库图片由后端受保护路由提供；开发期前后端分端口，需补 API 源。
-    // 其余图片（旧教材 MinIO 绝对 URL、外部链接）保持原样。
+    // 其余图片（旧数据 MinIO 绝对 URL、外部链接）保持原样。
     if (src.startsWith('/kb-images/')) {
       node.setAttribute('src', `${API_BASE_URL.replace(/\/$/, '')}${src}`)
     }

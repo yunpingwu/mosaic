@@ -127,7 +127,7 @@
     解析，没有绑定 KB 时 index 直接失败。
   - 通用 schema `knowledge_chunks`：`id,text,embedding,sparse_embedding,doc_id,source_type,block_type,
     heading_path,chunk_index,total_chunks,page_start,page_end,parent_chunk_id,metadata_json`。
-- **调试探针**：`backend/tools/parse_graph_dump.py <upload_dir> --work-dir ... [--kb-id ...] --stage finalize|chunk|enrich|index`；
+- **调试探针**：`backend/scripts/parse_graph_dump.py <upload_dir> --work-dir ... [--kb-id ...] --stage finalize|chunk|enrich|index`；
   `index` 必须带 `--kb-id`，打印 IR / chunk / enrich / index 摘要与 `status` / collection / kb_id / work_dir。
 - **测试**：`cd backend && uv run pytest` 当前 **358 passed, 1 deselected**；`uv run ruff check .` 通过；
   前端 `npm run build`（vue-tsc + Vite）通过。

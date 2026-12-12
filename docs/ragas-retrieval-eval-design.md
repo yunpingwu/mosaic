@@ -278,7 +278,7 @@ rag_eval/                     # 独立项目脚手架
 | `evals.py`（评测工作流） | `eval/rag/evals.py` | 装配指标 → 采集 → 评估 → 落 experiment。**唯一 CLI 入口** |
 | `evals/datasets/` | `eval/rag/datasets/`（**已迁入，随代码入库**） | 旧位置 `data/eval/` 被 `.gitignore` 忽略，评测集看不到、改不了、review 不了。格式同步统一为 v2，见 [eval-dataset-schema.md](./eval-dataset-schema.md) |
 | `evals/experiments/` | `data/eval_rag/<run_id>/`（新） | **本方案最重要的结构改进**，见 5.3 |
-| `evals/logs/` | `data/eval_rag/<run_id>/run.log` | ⚠️ **绝不落顶层 `logs/`**：那是 `app/engine/trace` 的落盘区（`logs/<日期>/metrics.log`），混进去会让 `backend/tools/` 的探针把评测日志当请求日志解析 |
+| `evals/logs/` | `data/eval_rag/<run_id>/run.log` | ⚠️ **绝不落顶层 `logs/`**：那是 `app/engine/trace` 的落盘区（`logs/<日期>/metrics.log`），混进去会让 `backend/scripts/` 的探针把评测日志当请求日志解析 |
 | `pyproject.toml` | **不建** | 单一 uv 项目共享一份 `uv.lock`；另起项目要么上 workspace（改 CI 的 `uv sync --locked` 契约），要么维护第二份 lockfile。而评测代码本来就要 import `app.*`（channels / config / embedder），跨项目引用更别扭 |
 | `README.md` | `eval/rag/README.md` | 面向使用者：怎么跑、产物在哪。设计文档留在 `docs/`（本文件） |
 | `__init__.py` | `eval/rag/__init__.py` | 常规 |
