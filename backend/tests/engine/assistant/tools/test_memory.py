@@ -122,6 +122,27 @@ def test_create_agent_injects_store_into_tool_runtime() -> None:
     assert items[0].value["content"] == "我在准备考研"
 
 
+def test_temporary_session_blocks_read_and_write() -> None:
+    """临时会话不读也不写：工具返回说明，Store 保持为空。"""
+    store = InMemoryStore()
+    runtime = ToolRuntime(
+        state={"user_id": "7", "memory_enabled": False},
+        context=None,
+        config={},
+        stream_writer=None,
+        tool_call_id="c1",
+        store=store,
+        tools=[],
+    )
+
+    written, artifact = asyncio.run(save_memory.coroutine(content="准备考研", runtime=runtime))
+    recalled = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
+
+    assert "临时会话" in written and artifact == {}
+    assert "临时会话" in recalled
+    assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []
+
+
 def test_memory_requires_user_identity() -> None:
     store = InMemoryStore()
     runtime = _runtime(store, user_id=None)

@@ -9,8 +9,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { fetchHistory, listFiles, readProductFile, streamChat } from '../api/chat'
-import type { ClarifyQuestion, ProductFile } from '../api/chat'
-import type { HistoryMessage, StepItem } from '../api/types'
+import type { ClarifyQuestion, ConfirmAction, ProductFile } from '../api/chat'
+import type { Citation, HistoryMessage, StepItem } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
 import { useAssistantStore } from '../stores/assistant'
 import { useAuthStore } from '../stores/auth'
@@ -49,16 +49,21 @@ interface ChatMsg {
   html?: string
   /** 处理过程时间线：思考 + 工具结果，按到达顺序穿插（折叠展示在回答上方） */
   steps?: StepItem[]
+  /** 本轮知识库引用来源：回答里的 [短 id] 标记映射到卡片编号 */
+  citations?: Citation[]
 }
 const messages = ref<ChatMsg[]>([])
 const isPending = ref(false)
 const draft = ref('')
 /** 深度检索档：本轮请求传给后端，整轮检索共用（后端 deep 默认 false） */
 const deepSearch = ref(false)
+/** 临时会话：不读/不写长期记忆；首轮后与知识库一样锁定 */
+const temporarySession = ref(false)
 /** 写盘确认（助手要写文件生成资料时弹出） */
 interface ConfirmInfo {
   sessionId: string
   message: string
+  actions: ConfirmAction[]
 }
 const confirmRequest = ref<ConfirmInfo | null>(null)
 const isConfirming = ref(false)
@@ -82,12 +87,23 @@ const activeTurn = ref<ActiveTurn | null>(null)
 /** 流式渲染节流定时器：每 ~60ms 重渲染一次 markdown，避免逐 token 全量解析 */
 let renderTimer: number | undefined
 
+/** 把回答里的 [ch_xxxxxxxx] 短 id 标记渲染成上标来源编号；未命中的标记保持原样。 */
+function renderAnswer(content: string, citations?: Citation[]): string {
+  if (!citations?.length) return renderMarkdown(content)
+  const indexById = new Map(citations.map((citation, index) => [citation.id, index + 1]))
+  const decorated = content.replace(/\[(ch_[A-Za-z0-9]{4,20})\]/g, (raw, id: string) => {
+    const number = indexById.get(id)
+    return number ? `<sup class="cite-ref" title="来源 ${number}">[${number}]</sup>` : raw
+  })
+  return renderMarkdown(decorated)
+}
+
 /** 节流渲染：单轮内多次调用被合并为每 ~60ms 一次 */
 function scheduleRender(pending: ChatMsg): void {
   if (renderTimer === undefined) {
     renderTimer = window.setTimeout(() => {
       renderTimer = undefined
-      pending.html = renderMarkdown(pending.content)
+      pending.html = renderAnswer(pending.content, pending.citations)
     }, 60)
   }
 }
@@ -98,7 +114,7 @@ function flushRender(pending: ChatMsg): void {
     window.clearTimeout(renderTimer)
     renderTimer = undefined
   }
-  pending.html = renderMarkdown(pending.content)
+  pending.html = renderAnswer(pending.content, pending.citations)
 }
 
 /** 最左产物文件列：当前对话生成的资料文件（GET /assistant/files） */
@@ -255,6 +271,7 @@ function startNewSession(preselect: KnowledgeBase | null = null): void {
   selectedKb.value = preselect ?? kbFromQuery()
   scopeMenuOpen.value = false
   scopeQuery.value = ''
+  temporarySession.value = false
   if (!selectedKb.value) deepSearch.value = false
   void scrollToBottom()
   inputEl.value?.focus()
@@ -281,6 +298,7 @@ async function openSession(sessionId: string): Promise<void> {
   try {
     const history = await fetchHistory(sessionId)
     selectedKb.value = fallbackKb(history.kb_id, history.kb_name)
+    temporarySession.value = history.memory_enabled === false
     if (!selectedKb.value) deepSearch.value = false
     // 后端已限制 50 轮，前端再切片兜底；历史无欢迎语；assistant 消息预渲染 markdown
     messages.value = history.messages
@@ -290,8 +308,9 @@ async function openSession(sessionId: string): Promise<void> {
           role: m.role,
           content: m.content,
           error: false,
-          html: m.role === 'assistant' ? renderMarkdown(m.content) : undefined,
+          html: m.role === 'assistant' ? renderAnswer(m.content, m.citations) : undefined,
           steps: m.role === 'assistant' ? (m.steps ?? []) : [],
+          citations: m.role === 'assistant' ? (m.citations ?? []) : undefined,
         }),
       )
     if (!messages.value.length) messages.value.push({ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME) })
@@ -400,9 +419,12 @@ function buildHandlers(pending: ChatMsg) {
       scheduleRender(pending)
       void scrollToBottom()
     },
-    onDone: (sessionId: string) => {
+    onDone: (sessionId: string, citations?: Citation[]) => {
       currentSessionId.value = sessionId
       sessionStarted.value = true
+      // done 才带回完整引用表：补进消息并立即重渲染，回答里的 [短 id] 才能变成来源编号
+      pending.citations = citations ?? pending.citations ?? []
+      flushRender(pending)
       // 新会话首轮后入列 / 已有会话标题与时间更新
       void assistantStore.refresh()
       // URL 写回 session（去掉 new），刷新后能恢复同一会话
@@ -415,9 +437,9 @@ function buildHandlers(pending: ChatMsg) {
       pending.content = message
       pending.error = true
     },
-    onNeedConfirm: (info: { sessionId: string; message: string }) => {
-      // 停在写盘确认：保持 isPending，弹出确认条，等待用户允许/拒绝后续跑
-      confirmRequest.value = { sessionId: info.sessionId, message: info.message }
+    onNeedConfirm: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => {
+      // 停在写盘确认：保持 isPending，弹出确认卡片（含每条操作的路径与预览），等待用户允许/拒绝后
+      confirmRequest.value = { sessionId: info.sessionId, message: info.message, actions: info.actions ?? [] }
       isConfirming.value = false
     },
     onClarify: (info: { sessionId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => {
@@ -491,6 +513,7 @@ async function send(): Promise<void> {
       currentModel(),
       undefined,
       selectedKb.value ? deepSearch.value : false,
+      temporarySession.value,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -527,6 +550,7 @@ async function submitClarify(): Promise<void> {
       currentModel(),
       answers,
       undefined,
+      temporarySession.value,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -558,6 +582,7 @@ async function resumeTurn(approved: boolean): Promise<void> {
       currentModel(),
       undefined,
       undefined,
+      temporarySession.value,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -700,6 +725,29 @@ onBeforeUnmount(() => {
                   </div>
                 </details>
                 <div class="markdown-body" v-html="msg.html ?? renderMarkdown(msg.content)"></div>
+                <!-- 知识库来源卡片：回答正文里的上标编号与此处序号一一对应 -->
+                <section v-if="msg.citations?.length" class="citations" aria-label="参考来源">
+                  <p class="citations-title">参考来源</p>
+                  <div class="citation-list">
+                    <div v-for="(citation, ci) in msg.citations" :key="citation.id || ci" class="citation-card">
+                      <span class="citation-index">{{ ci + 1 }}</span>
+                      <div class="citation-body">
+                        <p class="citation-head">
+                          <span class="citation-kb">{{ citation.kb_name || '知识库' }}</span>
+                          <span v-if="citation.location" class="citation-loc">· {{ citation.location }}</span>
+                        </p>
+                        <p v-if="citation.snippet" class="citation-snippet">{{ citation.snippet }}</p>
+                        <p v-if="citation.page_start" class="citation-meta">
+                          第 {{ citation.page_start }}
+                          <template v-if="citation.page_end && citation.page_end !== citation.page_start">
+                            –{{ citation.page_end }}
+                          </template>
+                          页
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
                 <span v-if="msg.content === ''" class="thinking">
                   <i class="tdot" /><i class="tdot" /><i class="tdot" />
                 </span>
@@ -742,12 +790,20 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <!-- 写盘确认条（助手生成资料要写文件时） -->
+        <!-- 写盘确认卡片（助手生成资料要写文件/填充模板/导出时） -->
         <div v-if="confirmRequest" class="confirm-bar" role="dialog" aria-live="polite">
-          <span class="confirm-msg">{{ confirmRequest.message }}</span>
-          <div class="confirm-actions">
-            <button class="confirm-btn reject" :disabled="isConfirming" @click="resumeTurn(false)">拒绝</button>
-            <button class="confirm-btn approve" :disabled="isConfirming" @click="resumeTurn(true)">允许</button>
+          <div class="confirm-head">
+            <span class="confirm-msg">{{ confirmRequest.message }}</span>
+            <div class="confirm-actions">
+              <button class="confirm-btn reject" :disabled="isConfirming" @click="resumeTurn(false)">拒绝</button>
+              <button class="confirm-btn approve" :disabled="isConfirming" @click="resumeTurn(true)">允许</button>
+            </div>
+          </div>
+          <div v-if="confirmRequest.actions.length" class="confirm-list">
+            <div v-for="(action, ai) in confirmRequest.actions" :key="ai" class="confirm-action">
+              <code class="tool-name">{{ action.name }}</code>
+              <pre v-if="action.description" class="confirm-desc">{{ action.description }}</pre>
+            </div>
           </div>
         </div>
         <footer class="composer">
@@ -884,6 +940,19 @@ onBeforeUnmount(() => {
             >
               <span class="deep-dot" aria-hidden="true" />
               <span>深度检索</span>
+            </button>
+
+            <!-- 临时会话：不读也不写长期记忆；首轮后锁定 -->
+            <button
+              class="deep-toggle temp-toggle"
+              type="button"
+              :class="{ 'is-on': temporarySession }"
+              :disabled="isPending || sessionStarted"
+              :title="temporarySession ? '临时会话：不读也不写长期记忆；首轮后不可更改' : '开启临时会话：不读也不写长期记忆；首轮后不可更改'"
+              @click="temporarySession = !temporarySession"
+            >
+              <span class="deep-dot" aria-hidden="true" />
+              <span>临时会话</span>
             </button>
 
             <button class="send" :disabled="!draft.trim() || (isPending && !clarifyPanel) || isHistoryLoading" @click="send">
@@ -1402,18 +1471,107 @@ onBeforeUnmount(() => {
   animation-delay: 0.36s;
 }
 
-/* ---------- 写盘确认条 ---------- */
-.confirm-bar {
+/* ---------- 知识库来源卡片 ---------- */
+.citations {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.citations-title {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+
+.citation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.citation-card {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.citation-index {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.citation-body {
+  min-width: 0;
+}
+
+.citation-head {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.citation-kb {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.citation-loc {
+  color: var(--ink-3);
+}
+
+.citation-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.citation-meta {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* ---------- 写盘确认卡片 ---------- */
+.confirm-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 10px 0;
   padding: 12px 14px;
   background: var(--accent-soft);
   border: 1px solid var(--accent);
   border-radius: 10px;
   animation: rise 0.3s var(--ease-out) both;
+}
+
+.confirm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
 }
 
 .confirm-msg {
@@ -1426,6 +1584,36 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-action {
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.confirm-action .tool-name {
+  font-size: 11px;
+  color: var(--accent-deep);
+}
+
+.confirm-desc {
+  margin: 5px 0 0;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
 }
 
 .confirm-btn {
@@ -2151,6 +2339,20 @@ body.chat-locked .app {
   font-size: 15.5px;
   word-break: break-word;
   color: var(--ink);
+}
+
+/* 回答里的知识库引用编号（v-html 注入，必须非 scoped） */
+.chat-page .markdown-body .cite-ref {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  vertical-align: super;
 }
 
 .chat-page .markdown-body > :first-child {

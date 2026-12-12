@@ -5,7 +5,7 @@
    普通 JSON 请求走共享 axios 实例（http），SSE 流式走 fetch（axios 无法读流式 body）。
    ============================================================ */
 
-import type { HistoryResponse, ModelConfig, SessionInfo } from './types'
+import type { Citation, HistoryResponse, ModelConfig, SessionInfo } from './types'
 import { API_BASE_URL, fetchWithSession, http } from './http'
 
 /** 澄清问题的建议选项：label 展示给用户，method 为选中后回灌模型的解决方法正文 */
@@ -29,13 +29,20 @@ export interface ClarifyAnswer {
   answer: string
 }
 
+/** 写盘确认里的一条待人工批准的操作（后端已收窄：不含完整正文） */
+export interface ConfirmAction {
+  name: string
+  description: string
+  args: Record<string, unknown>
+}
+
 /** 流式对话事件回调 */
 export interface StreamHandlers {
   onToken?: (content: string) => void
-  onDone?: (sessionId: string) => void
+  onDone?: (sessionId: string, citations?: Citation[]) => void
   onError?: (message: string) => void
-  /** 写盘确认请求（助手要写文件生成资料时） */
-  onNeedConfirm?: (info: { sessionId: string; message: string }) => void
+  /** 写盘确认请求（助手要写文件生成资料时），actions 为待批准操作明细 */
+  onNeedConfirm?: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => void
   /** 澄清反问请求（任务描述不明确时 助手追问用户；作答经 clarify_answers 续跑） */
   onClarify?: (info: { sessionId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => void
   /** 工具调用进度（检索结果等；从前端折叠展示，不混入正文） */
@@ -55,12 +62,13 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
         handlers.onToken?.((ev.content as string) ?? '')
         break
       case 'done':
-        handlers.onDone?.((ev.session_id as string) ?? '')
+        handlers.onDone?.((ev.session_id as string) ?? '', (ev.citations as Citation[]) ?? [])
         break
       case 'ask_confirm':
         handlers.onNeedConfirm?.({
           sessionId: (ev.session_id as string) ?? '',
-          message: (ev.message as string) ?? '助手准备写入文件，是否允许？',
+          message: (ev.message as string) ?? '助手准备写入文件，请确认以下操作：',
+          actions: (ev.actions as ConfirmAction[]) ?? [],
         })
         break
       case 'ask_clarify':
@@ -125,6 +133,7 @@ async function consumeSSE(resp: Response, handlers: StreamHandlers): Promise<voi
  * @param model 可选：自定义模型配置；缺省走服务端默认模型
  * @param clarifyAnswers 可选：回应上一轮停在澄清反问的会话，每个问题一条作答
  * @param deep 可选：本轮走深度检索档（HyDE + 精排，每次检索多约 5s）；无知识库时不生效
+ * @param temporary 可选：临时会话，不读也不写长期记忆；首轮后由 thread 锁定
  * @param signal 可选：切换会话/卸载时中止当前 SSE 流
  */
 export async function streamChat(
@@ -136,6 +145,7 @@ export async function streamChat(
   model?: ModelConfig,
   clarifyAnswers?: ClarifyAnswer[],
   deep?: boolean,
+  temporary?: boolean,
   signal?: AbortSignal,
 ): Promise<void> {
   const resp = await fetchWithSession(`${API_BASE_URL}/assistant/chat`, {
@@ -149,6 +159,7 @@ export async function streamChat(
       ...(decision ? { decision } : {}),
       ...(clarifyAnswers ? { clarify_answers: clarifyAnswers } : {}),
       ...(deep ? { deep: true } : {}),
+      ...(temporary ? { temporary: true } : {}),
       ...(model ? { model: model.model, base_url: model.base_url, api_key: model.api_key } : {}),
     }),
   })

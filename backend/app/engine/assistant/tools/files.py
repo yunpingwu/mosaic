@@ -78,7 +78,10 @@ async def write_file(
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
 ) -> str:
-    """创建或整体覆盖文本文件（自动建父目录），仅当用户要求保存资料时使用。"""
+    """创建或整体覆盖文本文件（自动建父目录），仅当用户要求保存资料时使用。
+
+    中间笔记放 scratch/（自动放行）；交付物放 artifacts/（写入前会请用户确认）。
+    """
     path = _resolve(workspace, task_id, filename)
     path.parent.mkdir(parents=True, exist_ok=True)
     # 「临时文件 + os.replace」原子落盘（同目录保证同文件系统 rename）
@@ -100,7 +103,7 @@ async def append_file(
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
 ) -> str:
-    """向已创建的文本文件末尾追加内容，长文档分段写入时用。"""
+    """向已创建的文本文件末尾追加内容，长文档分段写入时用；中间稿放 scratch/。"""
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
         return f"（文件不存在：{filename}——先 write_file 建好这个文件，再 append_file 续写）"
@@ -149,7 +152,10 @@ async def edit_file(
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
 ) -> str:
-    """对已读过的文件做精确文本替换；old_string 默认要求唯一命中，空 new_string 表示删除。"""
+    """对已读过的文件做精确文本替换；old_string 默认要求唯一命中，空 new_string 表示删除。
+
+    交付物（非 scratch/）的编辑会请用户确认，编辑前仍需先 read_file。
+    """
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
         return f"（文件不存在：{filename}——先 write_file 建好该文件，再编辑）"

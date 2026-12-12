@@ -6,17 +6,24 @@ from pathlib import Path
 
 from app.engine.core.paths import MATERIAL_ROOT
 
+# 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存
+_INTERNAL_DIRS = {"scratch", "tool_results"}
+
 
 def files(task_id: str, user_id: int) -> list[dict]:
-    """列出某任务的全部落盘文件。"""
+    """列出某任务对用户可见的落盘文件（排除 scratch/tool_results 内部目录）。"""
     root = (MATERIAL_ROOT / f"u{user_id}" / task_id).resolve()
     if not root.is_dir():
         return []
-    return [
-        {"filename": p.name, "rel_path": p.relative_to(root).as_posix(), "size": p.stat().st_size}
-        for p in sorted(root.rglob("*"))
-        if p.is_file() and not p.name.endswith(".tmp")
-    ]
+    items: list[dict] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.name.endswith(".tmp"):
+            continue
+        relative = path.relative_to(root)
+        if relative.parts and relative.parts[0] in _INTERNAL_DIRS:
+            continue
+        items.append({"filename": path.name, "rel_path": relative.as_posix(), "size": path.stat().st_size})
+    return items
 
 
 def read_file(task_id: str, user_id: int, path: str) -> dict:

@@ -7,6 +7,12 @@
 from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
 from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
 from app.engine.assistant.middleware.context_editing import ContextEditingMiddleware
+from app.engine.assistant.middleware.human_review import (
+    describe_artifact_export,
+    describe_file_write,
+    describe_template_fill,
+    file_write_needs_review,
+)
 from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
 from app.engine.assistant.middleware.planning import PlanRecitationMiddleware
 from app.engine.assistant.middleware.prompt import assistant_system_prompt, record_turn_instruction
@@ -23,6 +29,10 @@ __all__ = [
     "StateArchiveMiddleware",
     "ToolResultOffloadMiddleware",
     "assistant_system_prompt",
-    "record_turn_instruction",
     "demote_used_tool_results",
+    "describe_artifact_export",
+    "describe_file_write",
+    "describe_template_fill",
+    "file_write_needs_review",
+    "record_turn_instruction",
 ]

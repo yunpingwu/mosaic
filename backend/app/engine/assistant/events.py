@@ -15,6 +15,7 @@ from typing import Any
 from langgraph.types import Command
 
 from app.engine.core import logger
+from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
 from app.engine.trace import get_metrics, mark_stage
 
@@ -137,11 +138,15 @@ async def stream_assistant(
             yield {
                 "type": "ask_confirm",
                 "session_id": session_id,
-                "message": "助手准备写入文件以生成学习资料，是否允许？",
+                "message": "助手准备写入文件，请确认以下操作：",
+                "actions": _public_review_actions(interrupt_value),
             }
     else:
         metrics = get_metrics()
         done_event = {"type": "done", "session_id": session_id}
+        # 引用卡片从本轮工具 artifact 取：确认中断后续跑时旧工具消息不会重放，
+        # 只有回溯 checkpoint 的本轮消息才能带全确认前的检索证据。
+        done_event["citations"] = _turn_citations((snapshot.values or {}).get("messages") or [])
         if metrics is not None:
             # 附带观测字段便于评测脚本与客户端直接关联回答和检索证据；
             # 同一份数据随后仍会由 flush_metrics 写入 metrics.log。
@@ -153,6 +158,63 @@ async def stream_assistant(
                 }
             )
         yield done_event
+
+
+# HITL 确认卡片只需要展示参数，不把整段文件正文/模板数据原样推给前端：
+# 这些正文可能很大，且确认信息已在 description 里截断展示。
+_REVIEW_ARG_KEYS: dict[str, tuple[str, ...]] = {
+    "write_file": ("filename",),
+    "append_file": ("filename",),
+    "edit_file": ("filename", "replace_all"),
+    "template_fill": ("attachment_id", "output_name"),
+    "artifact_export": ("source", "format", "output_name"),
+}
+
+
+def _public_review_actions(interrupt_value: dict | None) -> list[dict]:
+    """把 HITL 的 action_requests 收窄成前端确认卡片所需的字段。"""
+    actions: list[dict] = []
+    for request in (interrupt_value or {}).get("action_requests") or ():
+        if not isinstance(request, dict):
+            continue
+        name = str(request.get("name") or "")
+        args = request.get("args") if isinstance(request.get("args"), dict) else {}
+        keys = _REVIEW_ARG_KEYS.get(name, ())
+        brief = {key: args.get(key) for key in keys if args.get(key) not in (None, "")}
+        actions.append(
+            {
+                "name": name,
+                "description": str(request.get("description") or ""),
+                "args": brief,
+            }
+        )
+    return actions
+
+
+def _turn_citations(messages: list) -> list[dict]:
+    """取本轮（最后一条用户消息之后）工具 artifact 里的引用来源，按首次出现排序。
+
+    从末尾回溯到本轮用户消息为止；压缩注入的摘要回顾不算轮边界。同一片段多次检索
+    只保留一条（以最后一次命中的元数据为准），避免确认前后重复检索把卡片刷屏。
+    """
+    citations: list[dict] = []
+    seen: set[str] = set()
+    for message in reversed(messages):
+        if message.type == "human" and not is_summary_message(message):
+            break
+        if message.type != "tool":
+            continue
+        artifact = getattr(message, "artifact", None) or {}
+        for citation in artifact.get("citations") or ():
+            if not isinstance(citation, dict):
+                continue
+            cid = str(citation.get("id") or "")
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            citations.append(citation)
+    citations.reverse()
+    return citations
 
 
 def _dump_messages(messages: list) -> list[dict]:

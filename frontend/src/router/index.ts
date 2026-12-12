@@ -3,6 +3,7 @@ import KnowledgeView from '../views/KnowledgeView.vue'
 import KnowledgeDetailView from '../views/KnowledgeDetailView.vue'
 import LoginView from '../views/LoginView.vue'
 import ChatView from '../views/ChatView.vue'
+import MemoryView from '../views/MemoryView.vue'
 import { useAuthStore } from '../stores/auth'
 
 /**
@@ -11,6 +12,7 @@ import { useAuthStore } from '../stores/auth'
  * /                  重定向到知识库
  * /knowledge         知识库首页（默认落地页）
  * /knowledge/:id     知识库详情（资料列表）
+ * /memory            长期记忆面板
  * /chat              单库多轮对话（无知识库即简单对话）
  *
  * 除 /login 外统一走登录守卫；浏览器只有 HttpOnly session cookie，刷新页面时
@@ -23,6 +25,7 @@ const router = createRouter({
     { path: '/', redirect: { name: 'knowledge' } },
     { path: '/knowledge', name: 'knowledge', component: KnowledgeView },
     { path: '/knowledge/:id', name: 'knowledge-detail', component: KnowledgeDetailView },
+    { path: '/memory', name: 'memory', component: MemoryView },
     { path: '/chat', name: 'chat', component: ChatView },
   ],
 })

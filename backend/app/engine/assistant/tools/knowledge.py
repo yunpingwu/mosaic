@@ -106,6 +106,23 @@ def _kb_label(hit: dict) -> str:
     return str(hit.get("_kb_name") or entity.get("_kb_name") or "").strip()
 
 
+def _short_citation_id(chunk_id: str) -> str:
+    """回答里的引用标记用短 id：``ch_`` + sha1 前 8 位足够区分。
+
+    真实 chunk id 是 ``ch_<sha1[:16]>``，整串抄进答案又长又容易抄错；测试/旧数据里的
+    短 id（如 ``c1``）原样保留，不改变已有格式。
+    """
+    if chunk_id.startswith("ch_") and len(chunk_id) > 11:
+        return chunk_id[:11]
+    return chunk_id
+
+
+def _snippet_of(entity: dict, limit: int = 240) -> str:
+    """引用卡片的摘要：压平空白后截断，不把整段检索原文再复制一遍进 artifact。"""
+    text = re.sub(r"\s+", " ", str(entity.get("text") or "")).strip()
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
 def _format_hits(chunks: list[dict]) -> str:
     """把 hit 列表格式化为编号片段；代码块拼回同一位置的正文片段末尾。
 
@@ -126,7 +143,8 @@ def _format_hits(chunks: list[dict]) -> str:
             code_entities.append((chunk_id, entity, prefix))
             continue
         location = _location_of(entity)
-        head = f"片段{len(parts) + 1}｜{prefix}{chunk_id}｜" if chunk_id else f"片段{len(parts) + 1}｜{prefix}"
+        citation_id = _short_citation_id(chunk_id)
+        head = f"片段{len(parts) + 1}｜{prefix}{citation_id}｜" if chunk_id else f"片段{len(parts) + 1}｜{prefix}"
         text = _render_text_entity(entity, _collect_hit_images(hit))
         parts.append(f"[{head}{location or '未标注位置'}] {text}")
         # 记录该位置首个正文片段的索引，供后续代码块拼回定位
@@ -139,7 +157,8 @@ def _format_hits(chunks: list[dict]) -> str:
         if location in location_to_part:
             parts[location_to_part[location]] += "\n\n" + code_text
         else:
-            head = f"代码｜{prefix}{cid}｜" if cid else f"代码｜{prefix}"
+            citation_id = _short_citation_id(cid)
+            head = f"代码｜{prefix}{citation_id}｜" if cid else f"代码｜{prefix}"
             parts.append(f"[{head}{location or '未标注位置'}] {code_text}")
 
     return "\n\n".join(parts)
@@ -163,16 +182,42 @@ def _build_artifact(
     跨库检索时顶层带 ``kb_ids/kb_names``，每个 chunk 记录自己的来源。
     """
     records = []
+    citations = []
+    seen_citations: set[str] = set()
     for hit in chunks:
         entity = hit.get("entity") or hit
+        chunk_id = str(hit.get("id") or entity.get("id") or "")
+        citation_id = _short_citation_id(chunk_id)
         location = _location_of(entity)
+        hit_kb_id = hit.get("_kb_id") or kb_id
+        hit_kb_name = _kb_label(hit) or kb_name
         records.append(
             {
-                "id": str(hit.get("id") or entity.get("id") or ""),
+                "id": chunk_id,
+                "citation_id": citation_id,
                 "location": location,
                 "block_type": entity.get("block_type") or "text",
-                "kb_id": hit.get("_kb_id") or kb_id,
-                "kb_name": _kb_label(hit) or kb_name,
+                "kb_id": hit_kb_id,
+                "kb_name": hit_kb_name,
+            }
+        )
+        # 引用卡片随 artifact 落库：模型回答里的 [短 id] 由前端映射到这些条目；
+        # 同一片段在多次检索/补拉中只保留一条，避免确认续跑后卡片重复
+        if not citation_id or citation_id in seen_citations:
+            continue
+        seen_citations.add(citation_id)
+        citations.append(
+            {
+                "id": citation_id,
+                "chunk_id": chunk_id,
+                "kind": "kb",
+                "kb_id": hit_kb_id,
+                "kb_name": hit_kb_name,
+                "doc_id": str(entity.get("doc_id") or ""),
+                "location": location,
+                "page_start": entity.get("page_start"),
+                "page_end": entity.get("page_end"),
+                "snippet": _snippet_of(entity),
             }
         )
     artifact = {
@@ -181,6 +226,7 @@ def _build_artifact(
         "query": query,
         "deep": bool(deep),
         "chunks": records,
+        "citations": citations,
         "content": content,
     }
     if kb_ids:

@@ -33,7 +33,12 @@ async def chat(
     # 每轮注入用户全部 KB 目录：agent 可发现/切换/跨库检索，默认库只是本轮起点。
     kb = await knowledge.get_scope(user_id, req.kb_id) if req.kb_id else None
     kb_catalog = await knowledge.list_scopes(user_id)
-    memory_snapshot = await memory.snapshot_or_empty(user_id)
+    memory_snapshot = await memory.context_or_empty(
+        user_id,
+        req.query,
+        session_id=req.session_id,
+        enabled=not req.temporary,
+    )
     # 会话附件是独立生命周期：每轮取最新快照注入 state，工具按 attachment_id 读取 IR。
     attachments: list[dict] = []
     if req.session_id:
@@ -48,6 +53,7 @@ async def chat(
         kb_catalog=kb_catalog,
         attachments=attachments,
         user_profile=memory_snapshot["profile"],
+        memory_enabled=not req.temporary,
         query=req.query,
         deep=req.deep,
         decision=req.decision,

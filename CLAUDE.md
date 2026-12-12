@@ -13,6 +13,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 # 仓库根目录：中间件（milvus/etcd/minio/postgresql；redis 预留，加 --profile redis 才启动）
+# PostgreSQL 用 pgvector/pgvector:pg17：记忆 M2 的 Store 语义索引依赖 CREATE EXTENSION vector；
+# 旧 postgres:17-alpine 会在启动时降级为无索引记忆，但不影响聊天
 docker compose -f docker/docker-compose.yml up -d
 
 # 实际部署：compose/.env/data 在仓库外（默认 /home/ypw/docker/grad_assist，
@@ -46,12 +48,13 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
   - **ragas 四指标（现行，见 `backend/eval/rag/README.md`）**：`eval.rag.rag <配置>`（生成样本：检索 → 单轮生成）、`eval.rag.evals <配置>`（评测：Context Precision / Recall + Faithfulness / Answer Relevancy）。配置为 `hyb_50`（非深度）/ `rerank`（深度）。题集里的 `collection` 直接决定检索目标，不再按教材名查注册表。
   - 旧自研消融 `eval/retrieval/`（`run_ablation` / `run_rewrite_ablation` / `dump_chunks`）已删除；`run_multi_user_eval` / `run_agent_eval` 更早已随旧 `textbook_name` 对话接口下线。
   - 日志探针：`tools.chat_probe`（按 `probe_questions.json` 跑多会话，读 `logs/<日期>/metrics.log` 汇总命中率曲线与压缩事件；想看压缩得用小窗口起服务，见其 docstring）。
+  - 记忆回填：`tools.memory_backfill --dry-run`（给 M1 旧记录补 M2 字段并重放生成向量；需 pgvector）。
 
 ## 架构总览
 
 两条 LangGraph 流水线 + 一套存储（Milvus / PostgreSQL / MinIO / 本地盘），架构图与检索链路见 README。需要读多处代码才能拼出来的部分：
 
-- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `middleware/` / `tools/` / `templates/` / `exporters/` / `prompts/` / `search/` / `state.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 状态归档/真删 → 本轮指令 → 历史回收 → 计划重述 → 静态壳 → 轮内清理 → 重复调用/大结果外溢 → 步数/工具限流/重试/HITL/成本预算护栏）。线程归档在 `backend/data/thread_archives/`（运行数据、不入库），`/history` 与会话列表合并归档与当前 state。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。知识库范围由 Web 每轮注入 `kb_catalog`（含 collection 名，但不进模型可见参数），请求 `kb_id` 只更新默认库；agent 可 `knowledge_list` 发现、`knowledge_search` 指定 `kb_id` 或 `"all"` 跨库，工具只认逻辑 kb_id。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
+- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `middleware/` / `tools/` / `templates/` / `exporters/` / `prompts/` / `search/` / `state.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 状态归档/真删 → 本轮指令 → 历史回收 → 计划重述 → 静态壳 → 轮内清理 → 重复调用/大结果外溢 → 步数/工具限流/重试/HITL（scratch 自动、交付物确认）/成本预算护栏）。线程归档在 `backend/data/thread_archives/`（运行数据、不入库），`/history` 与会话列表合并归档与当前 state。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。知识库范围由 Web 每轮注入 `kb_catalog`（含 collection 名，但不进模型可见参数），请求 `kb_id` 只更新默认库；agent 可 `knowledge_list` 发现、`knowledge_search` 指定 `kb_id` 或 `"all"` 跨库，工具只认逻辑 kb_id。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
 - **教材摄入**（`backend/app/engine/ingestion/`）：`prepare → Send(格式) → 并行 parser（md/txt/pdf/docx/pptx/html/unknown）→ finalize → chunk → enrich → index`。IR 落盘、state 只传路径；`enrich` 当前是校验/统计透传；索引只认 `kb_id` 决定的 collection，不写业务表。没有 TOC/页码偏移人工中断。
 - **观测**（`backend/app/engine/trace/`）：横切两条流水线，回调自动采集每次 LLM 调用与工具执行。
 - **基础设施**（`backend/app/engine/infra/`）：只放连接与客户端生命周期（Milvus/MinIO 客户端、checkpoint 的 psycopg 池、LLM 供应商门面）；知识库 collection schema、图片/表格资产、MinerU 适配分别在 `ingestion/utils/`，业务表 SQLAlchemy 引擎在 `web/db/postgres.py`。单例通过 `get_client()` 公共访问器使用，`_client` 是实现细节。
@@ -59,7 +62,7 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 - **开发探针**（`backend/tools/`）：`chat_probe`、`parse_graph_dump`、`kb_reconcile` 等脚本不进入服务进程导入路径。
 - **Web**（`backend/app/web/`）：按层 + 按业务域组织——`api/`、`services/`、`repo/`、`models/`、`exceptions/` 下统一 `{auth,assistant,ingest}/`；`schemas/requests|responses/{auth,assistant,ingest}/` 是第三层；`core/`（安全原语 / FastAPI 依赖 / 生命周期）、`db/`、`utils/` 为共享设施。新增业务实体在对应域包落位：`models/` 共享同一个 `Base`、`repo/` 只做查询/写入、`services/` 管事务与业务规则。应用实例、lifespan 与 uvicorn 启动同在 `app/main.py`（进程唯一入口，`cd backend && uv run python -m app.main`，不要直接执行文件）；`web/api/router.py` 只汇总 auth / assistant / ingest 三个域路由。
 - **Web 与助手边界**：进程组合根是 `app/main.py`，`web` 是 Web 组合层（api → services → repo / `app.engine`）；`app/engine/assistant/events.py` 只产出领域事件，`web/utils/sse.py` 只拼 SSE 帧；`web/api` 不得直接 import 任何 `app.engine` 模块（`tests/test_layering.py` 路径级钉住）。
-- **技能与记忆**：技能是 `assistant/skills/<name>/SKILL.md`，索引静态拼进 system prompt，正文由 `load_skill` 按需读取（一次一个）。记忆 M1 走 `create_agent(store=...)` 的 `AsyncPostgresStore`（`memory_store` schema，namespace `(user_id, "memories")`）：`save_memory`/`recall_memory` 直接经 `ToolRuntime.store` 读写，Web 轮首取快照（≤1k 字符）注入 `user_profile`，面板 API 复用同一 Store；engine 不直连业务表。
+- **技能与记忆**：技能是 `assistant/skills/<name>/SKILL.md`，索引静态拼进 system prompt，正文由 `load_skill` 按需读取（一次一个）。记忆走 `create_agent(store=...)` 的 `AsyncPostgresStore`（`memory_store` schema）：`(user_id, "memories")` 存语义/项目/流程/进度，`(user_id, "episodes")` 存情节；`save_memory`/`recall_memory` 直接经 `ToolRuntime.store` 读写，Web 轮首按 query 选出 ≤2k 字符注入 `user_profile`，面板 API 复用同一 Store；engine 不直连业务表。记录契约在 `engine/memory/schema.py`（assistant 工具与 Web 面板共用，避免 Web 反向依赖 assistant 内部），M1 旧记录由 `tools/memory_backfill` 归一；语义索引（BGE-M3 + pgvector）由 `engine/infra/store_embeddings.py` 适配，不可用时自动降级关键词/最近条目；临时会话在 state 里锁 `memory_enabled=False`，工具不读不写。
 - **知识库元数据与摄入任务**（Web 领域）：`knowledge` schema 有 `knowledge_bases`（含 `document_count`）、`documents`（已入库文档名/分块数，仅展示用）与 `ingestion_tasks`（任务状态/阶段/计数/错误）。模型/仓储/服务在 `web/models|repo|services` 的 `ingest/` 域包；上传、后台执行、任务轮询、取消/重试、清空 KB 在 `web/services/ingest/tasks.py`，任务结束后按 Milvus 的 doc_id 集合同步 `knowledge.documents` 并回写 `document_count`；`GET /knowledge-bases/{kb_id}/documents` 供详情页展示。`/knowledge-bases` 与摄入接口按 `auth.users.id` 隔离，Milvus 只存 chunk 向量。
 - **摄入后台执行**：上传落盘到 `backend/uploads/{owner_id}/{kb_id}/{task_id}/`，`asyncio.create_task` 在进程内跑 `build_ingestion_graph`（`astream(stream_mode="values")` 推进阶段）；同一 KB 只允许一个 queued/running 任务；重启时残留任务标 failed，可重试。成功任务自动删临时目录；失败/部分成功/取消保留供重试。
 - **限流与请求体**：slowapi 全局限流器在 `web/core/rate_limit.py`（key 优先 session ID 哈希、回退 IP；登录 10/min、上传 5/min、写接口 60/min），429 统一 `{detail, code}`；`memory://` 只对单进程有效，多 worker 要设 `RATE_LIMIT_STORAGE_URI=redis://...`。`web/core/limits.py` 预检 `Content-Length`，chunked 请求由网关兜底。
@@ -105,7 +108,8 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 - 对话图用独立 `assistant` schema（表由 `AsyncPostgresSaver.setup()` 在 lifespan 里创建，连接通过 `search_path` 隔离）；摄入图不挂 checkpointer（产物在 work_dir），启动时不再为它创建连接池/schema，KB 的 `document_count` 由 Web 上传流程维护。
 - 业务表（`auth` / `knowledge`）走 `app/web/db/postgres.py` 的 SQLAlchemy AsyncEngine；表结构由仓库根目录 `sql/init.sql` 管理，应用启动只调用 `init_engine()`，不再在 lifespan 里建表。与 checkpoint 的 `psycopg_pool` 分开（`AsyncPostgresSaver` 只接受 psycopg 池）。
 - `AsyncPostgresSaver` 构造时要求当前线程有运行中的事件循环，所以图和 checkpointer 都在 `app/main.py` 的 lifespan 里 `init_graph`，不能在 import 阶段建。
-- HITL 写盘确认：一轮内所有待确认调用打包进**同一个** interrupt，resume 的 decisions 数必须等于挂起调用数（`app/web/services/assistant/chat.py` 的 `_hanging_write_count` 数 `action_requests`）；数错会抛 "Number of human decisions … does not match" 并卡死线程。
+- HITL 写盘确认按 `scratch/` / 交付物分级（`middleware/human_review.py`）：只给官方 `HumanInTheLoopMiddleware` 提供 per-tool `when` / `description`，不另写中断协议。`scratch/` 中间稿自动放行；其余写文件、`template_fill`、`artifact_export` 一律确认，说明里带路径、增量与预览。一轮内所有待确认调用打包进**同一个** interrupt，resume 的 decisions 数必须等于挂起调用数（`app/web/services/assistant/chat.py` 的 `_hanging_write_count` 数 `action_requests`）；数错会抛 "Number of human decisions … does not match" 并卡死线程。
+- 引用卡片：`knowledge_search` 的 artifact 带 `citations`（短 id `ch_`+sha1 前 8 位、完整 chunk_id、kb/位置/页码/摘要），模型在回答句末标 `[ch_xxxxxxxx]`；`done` 从 checkpoint 的**本轮**消息回溯收集（HITL 续跑不重放确认前的工具消息），`/history` 同样从 artifact 回显。别在流里临时累加、也别另建引用登记表。
 - SSE 事件协议（前端契约）：`tool`/`thought`/`token`/`ask_confirm`/`ask_clarify`/`done`/`error`；摄入走任务轮询，没有 SSE。
 
 ### 6. 提示词（`app/engine/assistant/prompts/` 与 `app/engine/assistant/search/prompts/`）

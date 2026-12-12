@@ -66,14 +66,21 @@ def build_history(messages: list) -> list[dict]:
     """把线程消息整成前端回显结构：用户 + 最终回答，思考与工具结果折进 steps。
 
     工具步骤优先取 ``artifact`` 原文；压缩回顾跳过，被压掉的历史仍照常回显。
+    引用卡片同理从本轮工具 artifact 收集，挂到最终回答上，刷新后不丢来源。
     """
     items: list[dict] = []
     pending_steps: list[dict] = []
+    pending_citations: list[dict] = []
+    seen_citations: set[str] = set()
     for m in messages:
         if is_summary_message(m):
             continue
         if m.type == "human":
             items.append({"role": "user", "content": str(m.content)})
+            # 新一轮开始：上一轮若停在中断（没有最终回答），其步骤/引用不能串到本轮回答上
+            pending_steps = []
+            pending_citations = []
+            seen_citations = set()
         elif m.type == "ai":
             reasoning = getattr(m, "reasoning_content", None)
             if not reasoning:
@@ -83,8 +90,17 @@ def build_history(messages: list) -> list[dict]:
                 pending_steps.append({"type": "thought", "content": str(reasoning)})
             if getattr(m, "tool_calls", None):
                 continue  # 中间的工具调用回合，不单独展示
-            items.append({"role": "assistant", "content": str(m.content), "steps": pending_steps[:]})
+            items.append(
+                {
+                    "role": "assistant",
+                    "content": str(m.content),
+                    "steps": pending_steps[:],
+                    "citations": pending_citations[:],
+                }
+            )
             pending_steps = []
+            pending_citations = []
+            seen_citations = set()
         elif m.type == "tool":
             tm_name = getattr(m, "name", None)
             if tm_name:
@@ -98,6 +114,14 @@ def build_history(messages: list) -> list[dict]:
                     except OSError:
                         pass
                 pending_steps.append({"type": "tool", "name": tm_name, "content": str(content)})
+                for citation in artifact.get("citations") or ():
+                    if not isinstance(citation, dict):
+                        continue
+                    cid = str(citation.get("id") or "")
+                    if not cid or cid in seen_citations:
+                        continue
+                    seen_citations.add(cid)
+                    pending_citations.append(citation)
     return items
 
 
@@ -109,6 +133,7 @@ async def history(session_id: str, user_id: int) -> dict:
         "messages": build_history(_merged_messages(user_id, session_id, values)),
         "kb_id": values.get("kb_id"),
         "kb_name": values.get("kb_name"),
+        "memory_enabled": values.get("memory_enabled", True) is not False,
     }
 
 

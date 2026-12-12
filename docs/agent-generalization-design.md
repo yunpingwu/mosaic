@@ -1,6 +1,6 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
-> 状态: Phase 0/1 完成；Phase 2 主体完成（模板/导出、归档/外溢/轮内清理、技能包、AsyncPostgresStore 记忆 M1）（2026-12-09）；HITL 分级/引用卡片待后续 · 日期: 2026-12-09
+> 状态: Phase 0/1/2 完成；记忆 M2a 完成（语义索引、记录 schema、轮首选择、面板、临时会话）（2026-12-12）；M2b 情节抽取、Phase 3 委派/执行/后台/高级文档待后续 · 日期: 2026-12-12
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)
 
@@ -486,7 +486,15 @@ artifact 中保存：
 }
 ```
 
-模型侧正文只放可读位置；前端用结构化字段渲染引用卡片。当前 chunk 只有 `doc_id`，建议摄入时补 `doc_name`，或随 catalog 注入文档映射。
+模型侧正文只放可读位置；前端用结构化字段渲染引用卡片。
+
+**落地（2026-12-12）**：
+
+- 每个 chunk 在 artifact 的 `citations` 里带 `id`（回答标记用的短 id，`ch_` + sha1 前 8 位）、`chunk_id`（完整 id，观测/审计用）、`kb_id/kb_name`、`doc_id`、`location`、`page_start/page_end`、`snippet`（≤240 字摘要）。
+- 模型侧片段头显示短 id；系统提示词要求在采用的句末标 `[ch_xxxxxxxx]`。前端把标记渲染成上标编号，并在回答下方按编号展示来源卡片。
+- `done` 事件与 `/history` 都带 `citations`。`done` 从 checkpoint 的本轮消息回溯收集，不在流里临时累加——写盘确认会中断一轮，续跑不重放确认前的检索工具消息。
+- 同一片段多次检索/补拉只保留首次引用，避免卡片重复。
+- `doc_name` 仍未入 chunk 元数据；卡片暂只显示知识库名、章节位置与页码，补 `doc_name` 后可直接展示文件名。
 
 ### 6.4 Web/engine 边界
 
@@ -532,19 +540,19 @@ artifact 中保存：
 ```python
 middleware=[
     HistoryCompactionMiddleware(),       # 轮首压缩；在 turn instruction 之前
+    StateArchiveMiddleware(),            # 压缩后归档并真删已压消息
     record_turn_instruction,             # 动态尾部
     demote_used_tool_results,            # 往轮工具结果回收
     PlanRecitationMiddleware(),          # 计划重述（append-only）
     assistant_system_prompt,             # 静态壳 + 技能索引
+    ContextEditingMiddleware(),          # 轮内清理旧工具结果（只改请求视图）
     LoopGuardMiddleware(),               # 重复调用短路
     ToolResultOffloadMiddleware(),       # 大结果外溢
-    ContextEditingMiddleware(...),        # 轮内清理旧工具结果（谨慎）
     ModelCallLimitMiddleware(run_limit=40),
-    ToolCallLimitMiddleware(run_limit=20),
     ToolCallLimitMiddleware(tool_name="knowledge_search", run_limit=6),
-    ToolCallLimitMiddleware(tool_name="web_search", run_limit=4),
+    # …其余工具限额（skill/memory/web/attachment/template/export）
     ToolRetryMiddleware(max_retries=1, on_failure="continue"),
-    HumanInTheLoopMiddleware(interrupt_on={...}),
+    HumanInTheLoopMiddleware(interrupt_on={...}),  # 写盘分级 + 确认说明
     SessionBudgetMiddleware(),           # 仍放最后
 ]
 ```
@@ -554,8 +562,9 @@ middleware=[
 - `wrap_*` 钩子**列表中越靠前越在外层**；`after_model` 逆注册序执行，预算仍放最后。
 - **PlanRecitationMiddleware**：todos 变化或每 N 步追加一条尾部 SystemMessage；必须持久化进 state（append-only），不能只贴请求视图，否则缓存前缀对不上。
 - **LoopGuardMiddleware**：`(tool_name, canonical_args)` 第 4 次相同调用直接返回说明，不再执行。
-- **ToolResultOffloadMiddleware**：超阈值落盘；artifact 只留引用。
-- **ContextEditingMiddleware**：官方件会 `deepcopy` 全列表，且近似 token 计数对中文低估；建议自研轻量版，copy-on-write + `estimate_tokens`，或用保守 trigger。
+- **ToolResultOffloadMiddleware**：超阈值落盘；artifact 只留预览 + `full_path`，引用表随 artifact 保留。
+- **ContextEditingMiddleware**：官方件会 `deepcopy` 全列表，且近似 token 计数对中文低估；现为自研轻量版，copy-on-write + `estimate_tokens`。
+- **HumanInTheLoopMiddleware**：用官方 per-tool `when` / `description` 做分级，不另写中断协议。`scratch/` 下写入自动放行；`artifacts/`、其它文件名、`template_fill`、`artifact_export` 一律确认。确认说明带路径、增量与预览；事件层只把收窄后的参数推给前端。
 - **TodoListMiddleware**：官方件可参考，但会注入英文提示、工具不在 `ASSISTANT_TOOLS` 内；建议自研 `write_todos` 保持中文、事件与单一清单。
 - **LLMToolSelectorMiddleware**：不要放在常态路径；额外 LLM 调用 + 每轮工具表变化会断缓存。工具数 >25 再评估。
 - **deepagents**：不整包接入。其 `SummarizationMiddleware` 会整段替换 state，与「只裁视图/归档」的纪律冲突；只借能力分层与工具契约。
@@ -571,8 +580,8 @@ middleware=[
 - `todo`：计划更新（全量列表 + 状态）；
 - `artifact`：产物生成/更新（路径、大小、类型）；
 - `attachment`：附件上传/解析状态（uploaded / parsing / ready / failed）；
-- `ask_confirm`：带工具名、文件路径、参数摘要/差异预览；
-- `done`：附带 `todos`、`artifacts`、`citations`、`attachments`。
+- `ask_confirm`：已落地为 `actions` 列表（工具名、中文说明、收窄后的参数摘要），说明里带目标路径、覆盖/编辑差异或内容预览；完整文件正文不进事件。
+- `done`：已附带 `citations`（本轮知识库来源）；`todos`/`artifacts`/`attachments` 仍按事件分发，未并入 `done`。
 
 保持既有事件语义不变，只新增字段/事件，避免前端大改。
 
@@ -622,9 +631,9 @@ middleware=[
 
 ### 10.3 架构
 
-- 存储：LangGraph `AsyncPostgresStore`（`memory_store` schema，namespace `(user_id, "memories")`）；M2 直接开 Store 的语义索引，不再另建向量表；大产物走对象存储。
-- 命名空间：`(user_id, "memory")`、`(user_id, "project", project_id)`；用户隔离是结构性的，不靠过滤。
-- 读：轮首加载「用户画像 + 相关项目记忆 + 最近情节」，按 relevance / recency / importance 选 ≤2k 字符，注入 `turn.prompt` 尾部；更深的检索走 `recall_memory` 工具。
+- 存储：LangGraph `AsyncPostgresStore`（`memory_store` schema）；M2 已开 Store 的 pgvector 语义索引（BGE-M3 dense，1024 维），不另建向量表；大产物走对象存储。
+- 命名空间：`(user_id, "memories")`（语义/项目/流程/进度）与 `(user_id, "episodes")`（情节）；设置与抽取水位分别用 `(user_id, "memory_settings")` / `(user_id, "memory_jobs")`。用户隔离是结构性的，不靠过滤。
+- 读：轮首加载「稳定偏好/目标 + 当前项目 + 相关记忆 + 最近情节」，按 relevance / recency / importance 选 ≤2k 字符，注入 `turn.prompt` 尾部；更深的检索走 `recall_memory` 工具。candidate 与 archived 不注入。
 - 写：
   - 显式：用户说「记住……」或 `save_memory`；立即写，用户可见。
   - 确定性：答题结果、产物创建、项目状态，由 Web 服务写，不交给 LLM。
@@ -644,7 +653,7 @@ middleware=[
 
 ### 10.5 产品面
 
-- 「记忆」面板：agent 记得什么、来源是哪次会话、置信度、最后更新时间；可编辑/删除/关闭。
+- 「记忆」面板：agent 记得什么、来源是哪次会话、置信度、最后更新时间；可编辑/删除/关闭。M2a 已落 `/memory` 页面（`frontend/src/views/MemoryView.vue`），支持新增/编辑/软删除、候选确认/拒绝与情节列表。
 - 会话开始：一句「我记得你在准备 X，上次停在 Y」，可跳过。
 - 闲聊：记忆让对话连续（「今天不想学」→ 接住情绪 + 关联项目），但不为闲聊优化主流程。
 - 临时会话：不写入记忆。
@@ -654,8 +663,9 @@ middleware=[
 记忆的 M1-M3 与整体 Phase 的对应关系：
 
 - **M1（已完成，2026-12-09）**：用户画像 + 显式 `save_memory` / `recall_memory` + 记忆面板 API；轮首注入 ≤1k 字符；存储为 `create_agent(store=...)` 的 `AsyncPostgresStore`。
-- **M2（整体 Phase 3 前段）**：情节记忆（会话摘要）、项目记忆、相关性检索、学习进度；后台抽取 v0。
-- **M3（整体 Phase 3 后段）**：sleep-time 整理、主动提醒、跨项目关联、记忆感知技能；评测与纠错闭环。
+- **M2a（已完成，2026-12-12）**：记录 schema（状态/置信度/项目/版本/provenance）、pgvector 语义索引、轮首 2k 选择、语义 `recall_memory`、面板新增/编辑/确认/删除、临时会话；旧数据回填脚本 `tools.memory_backfill`。
+- **M2b（待做）**：情节记忆生成、项目记忆聚合、隐式抽取候选与冲突合并；从会话空闲后的轻量任务开始，不依赖 Phase 3 后台任务表。
+- **M3（待做）**：sleep-time 整理、主动提醒、跨项目关联、学习进度确定性写入、记忆感知技能与评测纠错闭环。
 
 ### 10.7 指标与风险
 
@@ -668,6 +678,16 @@ middleware=[
 - 外部内容污染记忆 → 只允许显式确认或确定性写入，不从 web/检索结果自动写；
 - 隐私 → 用户隔离、可删除、临时模式、敏感字段不落库；
 - token 膨胀 → 相关性选择 + 2k 上限 + 工具按需检索。
+
+### 10.8 M2a 数据库落地
+
+不新增 `memory.records` 业务表；`AsyncPostgresStore` 的表就是事实源：
+
+- `memory_store.store(prefix text, key text, value jsonb, created_at, updated_at, expires_at, ttl_minutes)`，`prefix` 为 `<user_id>.memories` / `<user_id>.episodes`；
+- `memory_store.store_vectors(prefix, key, field_name, embedding vector(1024), ...)`，`field_name='content'`，HNSW cosine 索引；
+- 追加表达式索引：`(value->>'status', value->>'kind', updated_at)`、`(value->>'project_id')`、`GIN(value->'tags')`、情节 `session_id`；
+- 记录字段：`kind/content/source/confidence/status/importance/project_id/tags/session_id/created_at/updated_at/version/supersedes`；旧 M1 记录由 `tools.memory_backfill` 补默认值并重放生成向量；
+- 语义索引依赖 pgvector，docker/CI 的 PostgreSQL 镜像已换成 `pgvector/pgvector:pg17`；扩展缺失时 `open_store` 自动降级为无索引 Store，聊天不受影响。
 
 ---
 
@@ -839,7 +859,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | Phase 0 | 搬家、测试基线、上下文指标 | — | — | 现有测试全绿，指标可读 |
 | Phase 1 | 通用核心 + 附件读取 | 上传 + IR + `attachment_*` | — | KB 问答不回退；PDF/DOCX 可读可引用 |
 | Phase 2 | 上下文 + 模板 + 记忆 | `template_*` + `artifact_export` | M1 | 报告模板可填充交付；归档/外溢生效 |
-| Phase 3 | 委派 + 执行 + 高级文档 | PDF 表单/OCR/在线编辑 | M2-M3 | 子 agent/沙箱/后台任务可用 |
+| Phase 3 | 委派 + 执行 + 高级文档 | PDF 表单/OCR/在线编辑 | M2b-M3（M2a 已提前完成） | 子 agent/沙箱/后台任务可用 |
 
 ### Phase 0：冻结与搬家（0.5-1 天）
 
@@ -870,12 +890,12 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 - 技能包 + `load_skill`；首批 3-4 个技能。
 - 模板检查/填充：DOCX（docxtpl/占位符/大纲）、PPTX 占位符、XLSX 命名区域；填充后回读校验。
 - 产物导出：md/docx/pptx/xlsx/pdf；docx→pdf 如需转换用 LibreOffice headless。
-- 长期记忆 M1：PG 表 + Web 服务 + `save_memory`；注入 ≤2k 字符。
+- 长期记忆 M1：`AsyncPostgresStore` + Web 快照/面板 API + `save_memory`/`recall_memory`；注入 ≤1k 字符。
 - HITL 分级：scratch 自动、交付物确认；引用卡片；填充文档预览后再落盘。
 
 **验收**：上传一份 DOCX 报告模板，能 `inspect → fill → 导出 → 预览`；归档后 `/history` 仍完整；记忆面板可查看/删除。
 
-**落地状态（2026-12-09）**：模板 `inspect/fill`（DOCX Jinja + 占位符/大纲、PPTX 占位符、XLSX 单元格/命名区域）与 `artifact_export`（md→docx/pptx/xlsx、同格式复制、Office→md、PDF 走 LibreOffice）已完成；线程归档 + `RemoveMessage`、大工具结果外溢、轮内 `ContextEditing` 已完成；技能包（4 个 SKILL.md + `load_skill`）与记忆 M1（显式 save/recall + PG 落库 + 面板 API）已完成。
+**落地状态（2026-12-12）**：模板 `inspect/fill`（DOCX Jinja + 占位符/大纲、PPTX 占位符、XLSX 单元格/命名区域）与 `artifact_export`（md→docx/pptx/xlsx、同格式复制、Office→md、PDF 走 LibreOffice）已完成；线程归档 + `RemoveMessage`、大工具结果外溢、轮内 `ContextEditing` 已完成；技能包（4 个 SKILL.md + `load_skill`）与记忆 M1（`AsyncPostgresStore` + 显式 save/recall + 面板 API）已完成；HITL 分级（`scratch/` 自动、交付物/模板/导出确认）与引用卡片（短 id 标记 + `done`/`/history` 来源卡片）已完成。模板填充在写盘前经 HITL 预览确认，但尚未做填充后文档级预览。
 
 ### Phase 3：委派、执行与高级文档（3-4 周）
 
@@ -884,7 +904,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 - 长任务后台化：任务表 + 轮询/事件日志（参考摄入任务模式）。
 - PDF AcroForm 填充、OCR/视觉解析；复杂内容控件。
 - 在线编辑连接器（OnlyOffice/WPS WebOffice，按真实需求）。
-- 记忆 M2-M3：情节/项目记忆、后台整理、主动提醒。
+- 记忆 M2b-M3：情节/项目记忆、后台整理、主动提醒（M2a 语义索引/面板/临时会话已提前完成）。
 - checkpoint 保留清理；评估 `durability`。
 - MCP 扩展（按需、allowlist）。
 
@@ -970,18 +990,24 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | --- | --- |
 | `assistant/graph.py` | 只保留 `build_graph`；提示词渲染移入 `middleware/prompt.py` |
 | `assistant/state.py` | 加 `kb_catalog/default_kb_id/todos/user_profile`；移除顶层 collection 依赖 |
-| `assistant/middleware/` | budget/compaction/tool_history + planning/loop_guard/prompt/thread_archive/context_editing/tool_result_offload |
+| `assistant/middleware/` | budget/compaction/tool_history + planning/loop_guard/prompt/thread_archive/context_editing/tool_result_offload/human_review |
 | `assistant/middleware/thread_archive.py` + `core/thread_archive.py` | 轮边界归档 + `RemoveMessage`；JSONL 冷存储，`/history` 合并回显 |
+| `assistant/middleware/human_review.py` | HITL 分级：scratch 自动、交付物/模板/导出确认；确认说明带路径与预览 |
 | `assistant/middleware/context_editing.py` | 轮内旧工具结果清理（只改请求视图） |
 | `assistant/middleware/tool_result_offload.py` | 大工具结果落盘，state 留预览 + `full_path` |
 | `assistant/capabilities.py` | 能力包注册表；启动时校验权限档、限额、state 依赖 |
-| `assistant/tools/knowledge.py` | 新增 list/search/outline；包装 `assistant/search/` |
+| `assistant/tools/knowledge.py` | 新增 list/search/outline；包装 `assistant/search/`；artifact 带结构化 `citations`（短 id + 页码 + 摘要） |
 | `assistant/tools/web.py` | 加 `web_fetch`；复用 MCP client |
 | `assistant/tools/files.py` | 沙箱 fail-closed；scratch/artifact 路径约定 |
 | `assistant/skills/` + `assistant/tools/skills.py` | 4 个 `SKILL.md`（课程/文献/报告/汇报）+ 静态索引 + `load_skill` |
-| `engine/infra/postgres_store.py` | `AsyncPostgresStore` 生命周期（`memory_store` schema、独立连接池、`setup()`） |
-| `web/services/assistant/memory.py` + `web/api/assistant/memories.py` | 记忆 M1：Store 快照注入、面板 CRUD、降级 |
-| `assistant/tools/memory.py` | `save_memory` / `recall_memory` 直接经 `ToolRuntime.store` 读写 |
+| `engine/infra/postgres_store.py` | `AsyncPostgresStore` 生命周期、pgvector 索引、记忆表达式索引与无索引降级 |
+| `engine/infra/store_embeddings.py` | BGE-M3 → Store `Embeddings` 适配（同步/异步 dense） |
+| `engine/memory/schema.py` | 记忆/情节 JSONB 契约、默认值与旧记录归一（assistant 与 Web 共用） |
+| `web/services/assistant/memory.py` + `web/api/assistant/memories.py` | M2a：轮首选择、语义检索、面板 CRUD/确认/拒绝、临时会话、软删除 |
+| `assistant/tools/memory.py` | `save_memory` / `recall_memory` 直接经 `ToolRuntime.store` 读写，语义检索 + 临时会话门禁 |
+| `tools/memory_backfill.py` | M1 记录补字段、重放生成向量、恢复 updated_at |
+| `frontend/src/views/MemoryView.vue` | 记忆面板：新增/编辑/删除/确认候选/情节列表 |
+| `frontend/src/views/ChatView.vue` | 临时会话开关；`/history` 回显同步锁定 |
 | `assistant/tools/attachments.py` | 新增 `attachment_list/outline/read` |
 | `assistant/tools/templates.py` | 新增 `template_inspect/template_fill` |
 | `engine/ingestion/service.py` | `parse_attachment_file`：单文件复用摄入解析器，产出 IR；聊天附件与 KB 摄入共用 |
@@ -997,6 +1023,9 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/events.py` | 加 `todo/artifact`；按消息类型路由 |
 | `web/services/assistant/chat.py` | 注入 KB catalog；取消首轮锁定 |
 | `web/services/assistant/read_models.py` | 历史合并归档；返回 citations/todos |
+| `web/services/assistant/artifacts.py` | 产物列表过滤 `scratch/` 与 `tool_results/` 内部工作目录 |
+| `assistant/events.py` | `ask_confirm.actions` 确认卡片明细；`done.citations` 从本轮 checkpoint 回溯 |
+| `frontend/src/views/ChatView.vue` + `api/chat.ts` + `api/types.ts` | 确认卡片、引用上标与来源卡片、`done.citations` 类型 |
 | `web/services/assistant/memory.py` | 记忆 Store 的 Web 快照/面板/降级；用户隔离由 namespace 保证 |
 | `search/fanout.py` | 跨库 fan-out + RRF + 上限 |
 | `ingestion/nodes/chunk.py`（或 index） | chunk 元数据补 `doc_name` |

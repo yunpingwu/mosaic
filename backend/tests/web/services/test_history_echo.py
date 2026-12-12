@@ -49,6 +49,69 @@ def test_history_shows_original_text_from_artifact() -> None:
     assert items[1]["steps"][-1] == {"type": "tool", "name": "search_textbook", "content": _ORIGINAL}
 
 
+def test_history_attaches_citations_to_assistant_message() -> None:
+    """引用卡片随 artifact 落库：刷新历史后仍能按编号回显来源，而不是只留正文。"""
+    messages = [
+        HumanMessage(content="指针的用途"),
+        AIMessage(content="", tool_calls=[{"name": "knowledge_search", "args": {}, "id": "call_1"}]),
+        ToolMessage(
+            content=_STUBBED,
+            tool_call_id="call_1",
+            name="knowledge_search",
+            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", False, _HITS, _ORIGINAL),
+        ),
+        AIMessage(content="指针用于间接访问……"),
+    ]
+
+    items = svc.build_history(messages)
+
+    citations = items[-1]["citations"]
+    assert [citation["id"] for citation in citations] == ["c1"]
+    assert citations[0]["kb_name"] == "C语言程序设计"
+    assert citations[0]["location"] == "第3章 > 3.1"
+
+
+def test_history_does_not_leak_previous_turn_citations() -> None:
+    """上一轮的工具 artifact 不能挂到本轮回答上：每遇到最终回答就清空待挂引用。"""
+    messages = [
+        HumanMessage(content="第一问"),
+        ToolMessage(
+            content="旧检索",
+            tool_call_id="old",
+            name="knowledge_search",
+            artifact={"citations": [{"id": "ch_old", "kind": "kb", "snippet": "旧来源"}]},
+        ),
+        AIMessage(content="第一答"),
+        HumanMessage(content="第二问"),
+        AIMessage(content="第二答"),
+    ]
+
+    items = svc.build_history(messages)
+
+    assert items[1]["citations"] and items[1]["citations"][0]["id"] == "ch_old"
+    assert items[3]["citations"] == [], "上一轮引用串到本轮回答上了"
+
+
+def test_history_does_not_leak_steps_across_user_boundary() -> None:
+    """上一轮停在中断、没有最终回答时，它的工具步骤不能算到下一轮回答上。"""
+    messages = [
+        HumanMessage(content="第一问"),
+        AIMessage(content="", tool_calls=[{"name": "knowledge_search", "args": {}, "id": "call_1"}]),
+        ToolMessage(
+            content="旧检索",
+            tool_call_id="call_1",
+            name="knowledge_search",
+            artifact={"content": "旧检索原文", "citations": [{"id": "ch_old", "kind": "kb"}]},
+        ),
+        HumanMessage(content="第二问"),
+        AIMessage(content="第二答"),
+    ]
+
+    items = svc.build_history(messages)
+
+    assert items[-1] == {"role": "assistant", "content": "第二答", "steps": [], "citations": []}
+
+
 def test_history_falls_back_to_content_without_artifact() -> None:
     """没有 artifact 的工具（小体积输出、失败路径）照旧显示 content。"""
     messages = [

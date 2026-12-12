@@ -6,8 +6,9 @@
 
 import asyncio
 import dataclasses
+from types import SimpleNamespace
 
-from langchain.agents.middleware import SummarizationMiddleware
+from langchain.agents.middleware import HumanInTheLoopMiddleware, SummarizationMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
@@ -41,6 +42,23 @@ def test_compaction_replaces_summarization_middleware(monkeypatch) -> None:
     assert chain.index(compaction) < chain.index(archive) < chain.index(prompt_middleware.record_turn_instruction), (
         "压缩先设水位线，归档随后移出旧消息，最后才追加本轮指令"
     )
+
+
+def test_hitl_auto_approves_scratch_and_confirms_deliverables(monkeypatch) -> None:
+    """写盘分级挂在官方 HITL 的 when 上：scratch 不打断，交付物/模板/导出必须确认。"""
+    chain = _middleware_chain(monkeypatch)
+    hitl = next(m for m in chain if isinstance(m, HumanInTheLoopMiddleware))
+
+    write_config = hitl.interrupt_on["write_file"]
+    assert write_config["allowed_decisions"] == ["approve", "reject"], "确认卡片只提供允许/拒绝"
+    scratch = SimpleNamespace(tool_call={"name": "write_file", "args": {"filename": "scratch/笔记.md"}})
+    deliverable = SimpleNamespace(tool_call={"name": "write_file", "args": {"filename": "artifacts/报告.md"}})
+    assert write_config["when"](scratch) is False, "scratch 中间稿仍会打断用户"
+    assert write_config["when"](deliverable) is True, "交付物写盘没有进入人工确认"
+
+    for name in ("template_fill", "artifact_export"):
+        assert name in hitl.interrupt_on, f"{name} 缺少人工确认"
+        assert "when" not in hitl.interrupt_on[name], f"{name} 应无条件确认（交付物写盘）"
 
 
 def test_intent_node_is_gone(monkeypatch) -> None:

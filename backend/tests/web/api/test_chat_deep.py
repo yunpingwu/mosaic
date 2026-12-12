@@ -37,10 +37,10 @@ class _FakeKnowledge:
 
 
 class _FakeMemory:
-    """端点每轮取一次记忆快照；这里返回空。"""
+    """端点每轮取一次记忆上下文；这里返回空。"""
 
-    async def snapshot_or_empty(self, owner_id: int) -> dict:
-        return {"profile": "", "items": []}
+    async def context_or_empty(self, owner_id: int, query: str = "", **kwargs) -> dict:
+        return {"profile": "", "items": [], "episodes": []}
 
 
 def _run(monkeypatch, req: ChatRequest) -> list:

@@ -44,12 +44,40 @@ def test_knowledge_search_fast_path(monkeypatch) -> None:
     """快速路径：缺省用本轮原问题做混合召回，验证图片回绑与代码块拼回。"""
     monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
 
-    fast, _ = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    fast, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
     assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in fast and "[片段2" in fast, fast
     assert "![指针示意图](https://x/y.png)" in fast, "url 未回绑成可引用的 Markdown 图片"
     assert "int main()" in fast, "代码块未拼回所属小节正文"
     assert "[代码｜C语言程序设计｜c4_code｜第4章 > 4.1]" in fast and "print(1)" in fast, "无对应正文的代码块未独立展示"
     assert "配图:" not in fast and "【图片候选】" not in fast, "不应再有独立图片行"
+    assert [citation["id"] for citation in artifact["citations"]] == ["c1", "c3_code", "c2", "c4_code"]
+    first = artifact["citations"][0]
+    assert (first["chunk_id"], first["kb_name"], first["location"]) == ("c1", "C语言程序设计", "第3章 > 3.1")
+    assert "指针是C语言的核心概念" in first["snippet"]
+
+
+def test_long_chunk_ids_are_shortened_for_answer_markers(monkeypatch) -> None:
+    """回答里的引用标记用短 id：完整 chunk id 仍留在 artifact/观测里，不改变检索证据。"""
+    long_id = "ch_0123456789abcdef"
+    hits = [
+        {
+            "id": long_id,
+            "entity": {"text": "数据库系统的三级模式。", "chapter": "第1章", "section": "1.1"},
+        }
+    ]
+
+    async def _fake(collection_name: str, search_query: str, chapter: str | None = None, **kwargs) -> list[dict]:
+        return hits
+
+    monkeypatch.setattr(search, "search_by_query_in_collection", _fake)
+
+    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+
+    assert "[片段1｜C语言程序设计｜ch_01234567｜第1章 > 1.1]" in content
+    assert artifact["chunks"][0]["id"] == long_id, "artifact 里必须保留完整 id"
+    assert artifact["chunks"][0]["citation_id"] == "ch_01234567"
+    assert artifact["citations"][0]["id"] == "ch_01234567"
+    assert artifact["citations"][0]["chunk_id"] == long_id
 
 
 def test_collect_hit_images_falls_back_to_object_key() -> None:

@@ -205,6 +205,28 @@ class AttachmentSettings(BaseSettings):
     )
 
 
+class MemorySettings(BaseSettings):
+    """长期记忆 M2：语义索引、轮首选择与保留期。
+
+    语义检索依赖 pgvector + 本地 BGE-M3；索引初始化失败时 Store 会降级为无索引，
+    记忆仍可读写，只是检索退回关键词/最近条目。
+    """
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    enabled: bool = Field(default=True, validation_alias="MEMORY_ENABLED")
+    semantic_enabled: bool = Field(default=True, validation_alias="MEMORY_SEMANTIC_ENABLED")
+    # 轮首注入硬上限；内部再按 always-on / relevant / episode 分预算
+    snapshot_chars: int = Field(default=2000, gt=0, validation_alias="MEMORY_SNAPSHOT_CHARS")
+    always_on_chars: int = Field(default=800, gt=0, validation_alias="MEMORY_ALWAYS_ON_CHARS")
+    relevant_chars: int = Field(default=600, gt=0, validation_alias="MEMORY_RELEVANT_CHARS")
+    episode_chars: int = Field(default=400, gt=0, validation_alias="MEMORY_EPISODE_CHARS")
+    relevant_limit: int = Field(default=4, gt=0, validation_alias="MEMORY_RELEVANT_LIMIT")
+    # 情节记忆/候选记忆的保留天数；0 表示不自动过期
+    episode_ttl_days: int = Field(default=180, ge=0, validation_alias="MEMORY_EPISODE_TTL_DAYS")
+    candidate_ttl_days: int = Field(default=30, ge=0, validation_alias="MEMORY_CANDIDATE_TTL_DAYS")
+
+
 class RateLimitSettings(BaseSettings):
     """请求限流（slowapi）。
 
@@ -298,6 +320,7 @@ class Settings(BaseModel):
     auth: AuthSettings = Field(default_factory=AuthSettings)
     knowledge: KnowledgeSettings = Field(default_factory=KnowledgeSettings)
     attachments: AttachmentSettings = Field(default_factory=AttachmentSettings)
+    memory: MemorySettings = Field(default_factory=MemorySettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     web_search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     rerank: RerankSettings = Field(default_factory=RerankSettings)

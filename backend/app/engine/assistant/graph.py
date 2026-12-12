@@ -25,6 +25,10 @@ from app.engine.assistant.middleware import (
     ToolResultOffloadMiddleware,
     assistant_system_prompt,
     demote_used_tool_results,
+    describe_artifact_export,
+    describe_file_write,
+    describe_template_fill,
+    file_write_needs_review,
     record_turn_instruction,
 )
 from app.engine.assistant.state import AssistantState
@@ -71,15 +75,35 @@ def build_graph(checkpointer=None, store=None):
             ToolCallLimitMiddleware(tool_name="artifact_export", run_limit=5),
             # 护栏：工具抛异常 → 先原地重试一次，耗尽后回官方说明文本（模型据此改参数或收尾）
             ToolRetryMiddleware(max_retries=1, on_failure="continue"),
+            # 护栏：写盘分级——scratch/ 中间稿自动放行，交付物/覆盖/导出写前人工确认；
+            # description 带路径、增量与预览，ask_confirm 事件据此渲染确认卡片
             HumanInTheLoopMiddleware(
                 interrupt_on={
-                    "write_file": True,
-                    "edit_file": True,
-                    "append_file": True,
-                    "template_fill": True,
-                    "artifact_export": True,
+                    "write_file": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "when": file_write_needs_review,
+                        "description": describe_file_write,
+                    },
+                    "edit_file": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "when": file_write_needs_review,
+                        "description": describe_file_write,
+                    },
+                    "append_file": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "when": file_write_needs_review,
+                        "description": describe_file_write,
+                    },
+                    "template_fill": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "description": describe_template_fill,
+                    },
+                    "artifact_export": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "description": describe_artifact_export,
+                    },
                 }
-            ),  # 护栏：写盘与用户可见产物写前人工确认
+            ),
             *budget_guard,  # 护栏：per-session 成本上限（装配位置理由见 middleware/budget.py）
         ],
         state_schema=AssistantState,  # 需含 messages(add_messages)

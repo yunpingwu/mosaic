@@ -33,6 +33,7 @@ async def prepare_chat(
     kb_catalog: list[dict] | None = None,
     attachments: list[dict] | None = None,
     user_profile: str | None = None,
+    memory_enabled: bool = True,
     query: str,
     deep: bool,
     decision: str | None = None,
@@ -81,6 +82,10 @@ async def prepare_chat(
         else (values.get("kb_document_count") or 0 if default_kb_id else 0)
     )
     workspace = values.get("workspace") or f"u{user_id}"
+    # 临时会话首轮锁定：后续请求即使用户忘了带 temporary，也沿用线程里的设置。
+    # profile 也要在这里清零——API 取记忆上下文时还不知道 thread 的历史设置。
+    effective_memory = memory_enabled and values.get("memory_enabled", True) is not False
+    profile = user_profile if user_profile is not None else (values.get("user_profile") or "")
 
     state: AssistantState = {
         "user_id": str(user_id),
@@ -91,7 +96,8 @@ async def prepare_chat(
         "kb_name": kb_name,
         "kb_document_count": kb_document_count,
         "attachments": attachments if attachments is not None else (values.get("attachments") or []),
-        "user_profile": user_profile if user_profile is not None else (values.get("user_profile") or ""),
+        "user_profile": profile if effective_memory else "",
+        "memory_enabled": effective_memory,
         "workspace": workspace,
         "requirement": query,
         "deep": deep,

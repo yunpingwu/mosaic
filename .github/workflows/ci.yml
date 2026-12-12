@@ -41,7 +41,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:17-alpine # 与 docker/docker-compose.yml 保持一致
+        image: pgvector/pgvector:pg17 # 与 docker/docker-compose.yml 保持一致（记忆语义索引需要 pgvector）
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

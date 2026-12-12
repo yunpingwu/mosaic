@@ -35,6 +35,10 @@ class ChatRequest(BaseModel):
         default=False,
         description="本轮检索是否走深度档（HyDE + 精排）；由前端「深度检索」开关传入，整轮所有检索共用",
     )
+    temporary: bool = Field(
+        default=False,
+        description="临时会话：不注入长期记忆、不写入记忆；首轮后随 thread checkpoint 锁定",
+    )
     session_id: str | None = Field(default=None, description="会话 ID（裸 ID，缺省时后端生成）")
     decision: str | None = Field(
         default=None,

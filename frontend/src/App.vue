@@ -129,6 +129,13 @@ async function handleLogout(): Promise<void> {
                 </svg>
                 <span>知识库</span>
               </router-link>
+              <router-link class="nav-row" to="/memory" :class="{ active: route.name === 'memory' }">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M12 3a7 7 0 0 0-4 12.7V20h8v-4.3A7 7 0 0 0 12 3z" />
+                  <path d="M9 20h6M10 12h4M12 10v4" />
+                </svg>
+                <span>记忆</span>
+              </router-link>
             </nav>
 
             <section class="side-history" aria-label="最近对话">
