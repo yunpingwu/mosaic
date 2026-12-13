@@ -14,6 +14,7 @@ SUFFIX_TO_TYPE = {
     ".pdf": "pdf",
     ".docx": "docx",
     ".pptx": "pptx",
+    ".xlsx": "xlsx",
     ".html": "html",
     ".htm": "html",
 }

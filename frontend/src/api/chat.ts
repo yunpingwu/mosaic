@@ -234,3 +234,57 @@ export async function readProductFile(taskId: string, path: string): Promise<str
   })
   return data.content
 }
+
+/** 会话附件状态（GET /assistant/attachments） */
+export interface AttachmentInfo {
+  attachment_id: string
+  session_id: string
+  filename: string
+  kind: string
+  status: 'parsing' | 'ready' | 'failed'
+  pages: number | null
+  ir_path: string | null
+  source_path: string
+  error: string | null
+  size: number
+  created_at: string
+}
+
+/**
+ * 上传会话附件并启动后台解析（POST /assistant/attachments）。
+ * 返回最终使用的 session_id 与附件状态；解析完成与否由列表轮询确认。
+ */
+export async function uploadAttachment(
+  sessionId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<{ session_id: string; attachment: AttachmentInfo }> {
+  const form = new FormData()
+  form.append('session_id', sessionId)
+  form.append('file', file)
+  const { data } = await http.post<{ session_id: string; attachment: AttachmentInfo }>(
+    '/assistant/attachments',
+    form,
+    {
+      onUploadProgress: (event) => {
+        if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100))
+      },
+    },
+  )
+  return data
+}
+
+/** 列出会话附件与解析状态（GET /assistant/attachments）。 */
+export async function listAttachments(sessionId: string): Promise<AttachmentInfo[]> {
+  const { data } = await http.get<{ items: AttachmentInfo[] }>('/assistant/attachments', {
+    params: { session_id: sessionId },
+  })
+  return data.items
+}
+
+/** 删除会话附件（DELETE /assistant/attachments/{id}）。 */
+export async function deleteAttachment(sessionId: string, attachmentId: string): Promise<void> {
+  await http.delete(`/assistant/attachments/${encodeURIComponent(attachmentId)}`, {
+    params: { session_id: sessionId },
+  })
+}

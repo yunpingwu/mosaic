@@ -1,6 +1,6 @@
 """助手对话路由：HTTP 参数/依赖与 SSE 封装，业务逻辑见 ``services/assistant/``。"""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from starlette.responses import StreamingResponse
 
 from app.web.core.dependencies import get_current_user_id, get_knowledge_service, get_memory_service
@@ -46,6 +46,8 @@ async def chat(
             attachments = list_attachments(user_id, req.session_id)
         except AttachmentError:
             attachments = []
+    if any(item.get("status") == "parsing" for item in attachments):
+        raise HTTPException(status_code=409, detail="附件还在解析，请稍候再发送；也可先移除正在解析的附件。")
     assistant_input, config, session_id = await assistant_service.prepare_chat(
         user_id=user_id,
         session_id=req.session_id,

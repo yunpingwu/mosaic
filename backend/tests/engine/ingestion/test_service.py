@@ -25,9 +25,31 @@ def test_parse_attachment_md(tmp_path) -> None:
     assert any("正文第一段" in block.text for block in document.blocks)
 
 
-def test_parse_attachment_rejects_unknown_suffix(tmp_path) -> None:
+def test_parse_attachment_xlsx(tmp_path) -> None:
+    from openpyxl import Workbook
+
     source = tmp_path / "数据.xlsx"
-    source.write_bytes(b"not supported yet")
+    workbook = Workbook()
+    workbook.active.append(["名称", "数量"])
+    workbook.active.append(["苹果", 3])
+    workbook.save(source)
+
+    document, ir_path = asyncio.run(
+        parse_attachment_file(
+            source,
+            work_dir=tmp_path / "work",
+            upload_dir=tmp_path,
+        )
+    )
+
+    assert ir_path.is_file()
+    assert document.source_type == "xlsx"
+    assert any(block.block_type == "table" and "苹果" in block.text for block in document.blocks)
+
+
+def test_parse_attachment_rejects_unknown_suffix(tmp_path) -> None:
+    source = tmp_path / "数据.csv"
+    source.write_text("a,b\n1,2\n", encoding="utf-8")
 
     with pytest.raises(IngestionError, match="暂不支持该文件格式"):
         asyncio.run(
@@ -37,3 +59,11 @@ def test_parse_attachment_rejects_unknown_suffix(tmp_path) -> None:
                 upload_dir=tmp_path,
             )
         )
+
+
+def test_suffix_whitelist_matches_parsers() -> None:
+    """上传白名单与解析注册表必须同源；新增格式漏一处会在这里失败。"""
+    from app.engine.ingestion.service import _PARSERS
+    from app.engine.ingestion.utils.formats import SUFFIX_TO_TYPE
+
+    assert set(SUFFIX_TO_TYPE) == set(_PARSERS)

@@ -28,7 +28,7 @@ import type {
 import { useKnowledgeStore } from '../stores/knowledge'
 import { kbIconColor } from '../utils/colors'
 
-const FILE_ACCEPT = '.md,.markdown,.txt,.text,.pdf,.docx,.pptx,.html,.htm'
+const FILE_ACCEPT = '.md,.markdown,.txt,.text,.pdf,.docx,.pptx,.xlsx,.html,.htm'
 const ACCEPTED_EXTENSIONS = new Set(FILE_ACCEPT.split(','))
 const STAGE_LABELS: Record<IngestionStage, string> = {
   queued: '排队中',
@@ -478,7 +478,7 @@ function removeKb(): void {
             <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
           </svg>
           <strong>点击选择或拖入文件</strong>
-          <span>支持 Markdown / TXT / PDF / DOCX / PPTX / HTML，可多选</span>
+          <span>支持 Markdown / TXT / PDF / DOCX / PPTX / XLSX / HTML，可多选</span>
         </button>
 
         <ul v-if="uploadQueue.length" class="queue-list">
@@ -623,7 +623,7 @@ function removeKb(): void {
             </div>
             <h3>{{ docTotal ? `已入库 ${docTotal} 份文档` : '还没有资料' }}</h3>
             <p v-if="docTotal">文档明细正在同步，稍后刷新页面再看。</p>
-            <p v-else>支持 Markdown / TXT / PDF / DOCX / PPTX / HTML。上传后会经历解析、切分与向量索引。</p>
+            <p v-else>支持 Markdown / TXT / PDF / DOCX / PPTX / XLSX / HTML。上传后会经历解析、切分与向量索引。</p>
           </div>
         </section>
       </div>

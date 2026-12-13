@@ -12,13 +12,14 @@ from pathlib import Path
 
 from app.engine.config import attachment_config
 from app.engine.ingestion.ir import IngestionError, ParsedDocument, load_ir
-from app.engine.ingestion.nodes.parsers import docx, html, md, pdf, pptx, txt
+from app.engine.ingestion.nodes.parsers import docx, html, md, pdf, pptx, txt, xlsx
 
 # 后缀 → 解析节点；新增格式在这里登记，聊天附件与摄入链路同步生效
 _PARSERS = {
     ".pdf": pdf.parse_pdf,
     ".docx": docx.parse_docx,
     ".pptx": pptx.parse_pptx,
+    ".xlsx": xlsx.parse_xlsx,
     ".md": md.parse_md,
     ".markdown": md.parse_md,
     ".txt": txt.parse_txt,

@@ -2,14 +2,20 @@
 
 from app.web.services.attachments.service import (
     AttachmentError,
+    cleanup_expired,
     create_attachment,
     delete_attachment,
+    delete_session_attachments,
     list_attachments,
+    recover_stale_parses,
 )
 
 __all__ = [
     "AttachmentError",
+    "cleanup_expired",
     "create_attachment",
     "delete_attachment",
+    "delete_session_attachments",
     "list_attachments",
+    "recover_stale_parses",
 ]

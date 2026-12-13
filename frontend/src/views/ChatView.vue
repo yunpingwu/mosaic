@@ -8,8 +8,16 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
-import { fetchHistory, listFiles, readProductFile, streamChat } from '../api/chat'
-import type { ClarifyQuestion, ConfirmAction, ProductFile } from '../api/chat'
+import {
+  deleteAttachment,
+  fetchHistory,
+  listAttachments,
+  listFiles,
+  readProductFile,
+  streamChat,
+  uploadAttachment,
+} from '../api/chat'
+import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, ProductFile } from '../api/chat'
 import type { Citation, HistoryMessage, StepItem } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
 import { useAssistantStore } from '../stores/assistant'
@@ -134,6 +142,36 @@ const productsCollapsed = ref(false)
 /** 自动刷新定时器（产物在流式生成中逐步产出，需定时拉取最新列表） */
 let productsPollingTimer: number | undefined
 
+/** 会话附件：上传后由后端后台解析，parsing 期间禁止发送 */
+const attachments = ref<AttachmentInfo[]>([])
+const attachmentError = ref('')
+const isUploading = ref(false)
+const uploadProgress = ref(0)
+const attachmentInput = ref<HTMLInputElement | null>(null)
+let attachmentPollingTimer: number | undefined
+
+const ATTACHMENT_ACCEPT = '.pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.text,.html,.htm'
+const ATTACHMENT_SUFFIXES = new Set(ATTACHMENT_ACCEPT.split(','))
+const ATTACHMENT_MAX_MB = 50
+const ATTACHMENT_MAX_FILES = 10
+
+const hasParsingAttachments = computed(() => attachments.value.some((a) => a.status === 'parsing'))
+const attachmentsBusy = computed(() => isUploading.value || hasParsingAttachments.value)
+/** 附件解析/上传中不允许发送，避免模型只看到「还在解析」 */
+const canSend = computed(
+  () =>
+    !!draft.value.trim() &&
+    !attachmentsBusy.value &&
+    !(isPending.value && !clarifyPanel.value) &&
+    !isHistoryLoading.value,
+)
+const sendLabel = computed(() => {
+  if (isPending.value && !clarifyPanel.value) return '思考中'
+  if (isUploading.value) return '上传中'
+  if (hasParsingAttachments.value) return '解析中'
+  return '发送'
+})
+
 /** 模型选择（本地偏好，来自 Pinia models store）：切换/新增模型；activeModelId 为 null 表示服务端默认 */
 const modelMenuOpen = ref(false)
 /** 新增模型表单 */
@@ -167,6 +205,158 @@ async function scrollToBottom(): Promise<void> {
 /** 生成新会话 ID */
 function newSessionId(): string {
   return crypto.randomUUID()
+}
+
+/** 附件状态文案：解析中 / 失败 / 就绪（就绪时带页数）。 */
+function attachmentStatusText(item: AttachmentInfo): string {
+  if (item.status === 'parsing') return '解析中'
+  if (item.status === 'failed') return '解析失败'
+  return item.pages ? `已就绪 · ${item.pages} 页` : '已就绪'
+}
+
+function stopAttachmentPolling(): void {
+  if (attachmentPollingTimer !== undefined) {
+    window.clearInterval(attachmentPollingTimer)
+    attachmentPollingTimer = undefined
+  }
+}
+
+/** 有 parsing 附件时才轮询；全部就绪/失败后自动停。 */
+function syncAttachmentPolling(): void {
+  if (!hasParsingAttachments.value) {
+    stopAttachmentPolling()
+    return
+  }
+  if (attachmentPollingTimer === undefined) {
+    attachmentPollingTimer = window.setInterval(() => void refreshAttachments(), 1500)
+  }
+}
+
+/** 切会话/新建会话时清空附件状态，不取消已在途的上传（响应会按 session 丢弃）。 */
+function resetAttachments(): void {
+  attachments.value = []
+  attachmentError.value = ''
+  isUploading.value = false
+  uploadProgress.value = 0
+  stopAttachmentPolling()
+}
+
+async function refreshAttachments(): Promise<void> {
+  const sessionId = currentSessionId.value
+  if (!sessionId) return
+  try {
+    const items = await listAttachments(sessionId)
+    if (sessionId !== currentSessionId.value) return
+    attachments.value = items
+    attachmentError.value = ''
+    syncAttachmentPolling()
+  } catch (err) {
+    attachmentError.value = (err as Error).message
+    stopAttachmentPolling()
+  }
+}
+
+/** 打开历史会话时加载已上传附件（会话级，不随轮次清空）。 */
+async function loadSessionAttachments(sessionId: string): Promise<void> {
+  if (!sessionId) {
+    resetAttachments()
+    return
+  }
+  try {
+    const items = await listAttachments(sessionId)
+    if (sessionId !== currentSessionId.value) return
+    attachments.value = items
+    attachmentError.value = ''
+    syncAttachmentPolling()
+  } catch (err) {
+    attachmentError.value = (err as Error).message
+  }
+}
+
+function pickAttachments(): void {
+  attachmentInput.value?.click()
+}
+
+function attachmentSuffix(name: string): string {
+  const index = name.lastIndexOf('.')
+  return index >= 0 ? name.slice(index).toLowerCase() : ''
+}
+
+async function onAttachmentPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = '' // 允许再次选择同一文件
+  if (!files.length) return
+
+  const remaining = ATTACHMENT_MAX_FILES - attachments.value.length
+  if (remaining <= 0) {
+    message.warning(`单会话最多 ${ATTACHMENT_MAX_FILES} 个附件`)
+    return
+  }
+
+  const accepted: File[] = []
+  for (const file of files) {
+    if (!ATTACHMENT_SUFFIXES.has(attachmentSuffix(file.name))) {
+      message.warning(`暂不支持该格式：${file.name}`)
+      continue
+    }
+    if (file.size > ATTACHMENT_MAX_MB * 1024 * 1024) {
+      message.warning(`${file.name} 超过 ${ATTACHMENT_MAX_MB}MB`)
+      continue
+    }
+    if (accepted.length >= remaining) {
+      message.warning(`单会话最多 ${ATTACHMENT_MAX_FILES} 个附件`)
+      break
+    }
+    accepted.push(file)
+  }
+  for (const file of accepted) await uploadOne(file)
+}
+
+async function uploadOne(file: File): Promise<void> {
+  const sessionId = currentSessionId.value || newSessionId()
+  currentSessionId.value = sessionId
+  isUploading.value = true
+  uploadProgress.value = 0
+  attachmentError.value = ''
+  try {
+    const result = await uploadAttachment(sessionId, file, (percent) => {
+      if (sessionId === currentSessionId.value) uploadProgress.value = percent
+    })
+    if (sessionId !== currentSessionId.value) return
+    if (result.session_id !== currentSessionId.value) currentSessionId.value = result.session_id
+    const existing = attachments.value.findIndex(
+      (item) => item.attachment_id === result.attachment.attachment_id,
+    )
+    if (existing >= 0) attachments.value[existing] = result.attachment
+    else attachments.value.push(result.attachment)
+    syncAttachmentPolling()
+  } catch (err) {
+    if (sessionId === currentSessionId.value) {
+      attachmentError.value = (err as Error).message
+      message.error((err as Error).message)
+    }
+  } finally {
+    if (sessionId === currentSessionId.value) {
+      isUploading.value = false
+      uploadProgress.value = 0
+    }
+  }
+}
+
+async function removeAttachment(item: AttachmentInfo): Promise<void> {
+  const sessionId = currentSessionId.value
+  if (!sessionId) return
+  try {
+    await deleteAttachment(sessionId, item.attachment_id)
+    if (sessionId !== currentSessionId.value) return
+    attachments.value = attachments.value.filter((entry) => entry.attachment_id !== item.attachment_id)
+    attachmentError.value = ''
+    syncAttachmentPolling()
+  } catch (err) {
+    attachmentError.value = (err as Error).message
+    message.error((err as Error).message)
+  }
 }
 
 /** 刷新产物文件列（当前会话对应 task；无会话或已折叠时不请求） */
@@ -262,6 +452,7 @@ function kbFromQuery(): KnowledgeBase | null {
 function startNewSession(preselect: KnowledgeBase | null = null): void {
   abortActiveTurn()
   currentSessionId.value = newSessionId()
+  resetAttachments()
   messages.value = [{ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME) }]
   products.value = []
   previewPath.value = ''
@@ -292,6 +483,8 @@ async function openSession(sessionId: string): Promise<void> {
   if (sessionId === currentSessionId.value) return
   abortActiveTurn()
   currentSessionId.value = sessionId
+  resetAttachments()
+  void loadSessionAttachments(sessionId)
   sessionStarted.value = true
   selectedKb.value = null
   isHistoryLoading.value = true
@@ -473,6 +666,10 @@ function buildHandlers(pending: ChatMsg) {
 async function send(): Promise<void> {
   const query = draft.value.trim()
   if (!query) return
+  if (attachmentsBusy.value) {
+    message.warning(hasParsingAttachments.value ? '附件还在解析，请稍候' : '附件正在上传，请稍候')
+    return
+  }
   // 正常执行中禁止打断；停在澄清反问时允许直接输入新问题（后端自动取消本轮澄清再跑新问题）
   if (isPending.value && !clarifyPanel.value) return
 
@@ -692,6 +889,7 @@ onBeforeUnmount(() => {
   }
   window.clearInterval(productsPollingTimer)
   productsPollingTimer = undefined
+  stopAttachmentPolling()
   document.removeEventListener('click', onDocClick)
 })
 </script>
@@ -807,6 +1005,25 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <footer class="composer">
+          <div v-if="attachments.length || isUploading || attachmentError" class="attachment-tray">
+            <span
+              v-for="a in attachments"
+              :key="a.attachment_id"
+              class="attachment-chip"
+              :class="`is-${a.status}`"
+              :title="a.status === 'failed' ? a.error || '解析失败' : a.filename"
+            >
+              <span class="attachment-name">{{ a.filename }}</span>
+              <span class="attachment-state">{{ fmtSize(a.size) }} · {{ attachmentStatusText(a) }}</span>
+              <span v-if="a.status === 'parsing'" class="attachment-spinner" aria-hidden="true">◌</span>
+              <button class="attachment-remove" type="button" title="移除附件" @click="removeAttachment(a)">✕</button>
+            </span>
+            <span v-if="isUploading" class="attachment-chip is-uploading">
+              <span class="attachment-name">上传中…</span>
+              <span class="attachment-state">{{ uploadProgress }}%</span>
+            </span>
+            <span v-if="attachmentError" class="attachment-error" :title="attachmentError">{{ attachmentError }}</span>
+          </div>
           <textarea
             ref="inputEl"
             v-model="draft"
@@ -816,8 +1033,26 @@ onBeforeUnmount(() => {
             :disabled="(isPending && !clarifyPanel) || isHistoryLoading"
             @keydown="onKeydown"
           />
-          <!-- 输入容器底部工具行：左侧知识库范围 + 模型选择，右侧发送 -->
+          <!-- 输入容器底部工具行：左侧附件 + 知识库范围 + 模型选择，右侧发送 -->
           <div class="composer-toolbar">
+            <input
+              ref="attachmentInput"
+              class="hidden-file"
+              type="file"
+              multiple
+              :accept="ATTACHMENT_ACCEPT"
+              @change="onAttachmentPicked"
+            />
+            <button
+              class="attach-btn"
+              type="button"
+              :disabled="isPending || isHistoryLoading || isUploading"
+              title="上传附件（PDF/DOCX/PPTX/XLSX/MD/TXT/HTML）"
+              aria-label="上传附件"
+              @click="pickAttachments"
+            >
+              <span aria-hidden="true">📎</span>
+            </button>
             <div class="scope-picker">
               <button
                 class="scope-btn"
@@ -955,8 +1190,8 @@ onBeforeUnmount(() => {
               <span>临时会话</span>
             </button>
 
-            <button class="send" :disabled="!draft.trim() || (isPending && !clarifyPanel) || isHistoryLoading" @click="send">
-              {{ isPending && !clarifyPanel ? '思考中' : '发送' }}
+            <button class="send" :disabled="!canSend" @click="send">
+              {{ sendLabel }}
               <span class="send-arrow" aria-hidden="true">→</span>
             </button>
           </div>
@@ -1812,6 +2047,124 @@ onBeforeUnmount(() => {
 
 .input:disabled {
   opacity: 0.6;
+}
+
+/* ---------- 会话附件：输入框上方 chips + 回形针入口 ---------- */
+.hidden-file {
+  display: none;
+}
+
+.attachment-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 7px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+
+.attachment-chip.is-parsing {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.attachment-chip.is-failed {
+  border-color: #e3b4b4;
+  background: #fff5f5;
+  color: #b03030;
+}
+
+.attachment-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-state {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.attachment-chip.is-parsing .attachment-state,
+.attachment-chip.is-failed .attachment-state {
+  color: inherit;
+}
+
+.attachment-spinner {
+  display: inline-block;
+  animation: attachment-spin 0.9s linear infinite;
+}
+
+@keyframes attachment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.attachment-remove {
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 1px;
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.attachment-remove:hover {
+  opacity: 1;
+}
+
+.attachment-error {
+  color: #b03030;
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+
+.attach-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.attach-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 /* 输入容器底部工具行：左模型选择 + 深度检索开关，右侧发送靠边 */

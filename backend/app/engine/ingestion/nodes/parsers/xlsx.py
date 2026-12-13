@@ -1,0 +1,125 @@
+"""XLSX 并行解析节点：openpyxl 只读流式读取，每个工作表一个表格块。
+
+聊天附件与知识库共用同一份 IR：只取缓存值（``data_only=True``），不保留公式、
+样式与图表。大表按行列上限截断并写 warning，避免把几万行灌进 IR 与模型上下文。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from zipfile import BadZipFile
+
+from lxml.etree import XMLSyntaxError
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+
+from app.engine.core import logger
+from app.engine.ingestion.ir import (
+    DocumentBuilder,
+    IngestionError,
+    doc_id_for,
+    failed_result,
+    ok_result,
+    write_ir,
+)
+from app.engine.ingestion.pipeline.state import ParserState
+from app.engine.ingestion.utils.table_text import rows_to_markdown
+
+# 单表上限：200 行 × 30 列足够覆盖“看一眼数据”的场景，超出部分只标 truncated
+MAX_ROWS = 200
+MAX_COLS = 30
+MAX_CELL_CHARS = 200
+
+
+def parse_xlsx(state: ParserState) -> dict:
+    work_dir = Path(state["work_dir"])
+    upload_dir = Path(state["upload_dir"])
+    kb_id = state.get("kb_id", "")
+    ir_paths: list[str] = []
+    results: list[dict] = []
+
+    for raw_path in state["paths"]:
+        path = Path(raw_path)
+        doc_id = doc_id_for(path, upload_dir, kb_id)
+        try:
+            builder = DocumentBuilder(
+                doc_id=doc_id,
+                source_path=str(path),
+                source_type="xlsx",
+                title=path.stem,
+                parser="xlsx",
+            )
+            _extract_xlsx(path, builder)
+            document = builder.build()
+            ir_path = write_ir(document, work_dir / doc_id / "ir.json")
+        except (IngestionError, OSError, ValueError, KeyError, InvalidFileException, BadZipFile, XMLSyntaxError) as exc:
+            logger.warning(f"XLSX 解析失败: {path}: {exc}")
+            results.append(failed_result(str(path), doc_id, f"XLSX 解析失败: {exc}"))
+            continue
+        ir_paths.append(str(ir_path))
+        results.append(ok_result(str(path), doc_id, ir_path))
+
+    return {"ir_paths": ir_paths, "results": results}
+
+
+def _extract_xlsx(path: Path, builder: DocumentBuilder) -> None:
+    workbook = load_workbook(filename=str(path), read_only=True, data_only=True)
+    try:
+        for sheet in workbook.worksheets:
+            rows, width, truncated = _sheet_rows(sheet)
+            if not rows:
+                builder.warnings.append(f"xlsx_empty_sheet:{sheet.title}")
+                continue
+            if truncated:
+                builder.warnings.append(f"xlsx_truncated_sheet:{sheet.title}")
+            builder.heading(sheet.title, 1)
+            builder.table(
+                rows_to_markdown(rows),
+                meta={
+                    "format": "markdown",
+                    "sheet": sheet.title,
+                    "rows": len(rows),
+                    "cols": width,
+                    "truncated": truncated,
+                },
+            )
+    finally:
+        workbook.close()
+    if not builder.blocks:
+        raise IngestionError(f"XLSX 未解析出内容: {path}")
+
+
+def _sheet_rows(sheet) -> tuple[list[list[str]], int, bool]:
+    """读单表：跳过空行、截断超限行列、裁掉尾部空列。"""
+    rows: list[list[str]] = []
+    truncated = False
+    for index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+        if index > MAX_ROWS:
+            truncated = True
+            break
+        if len(row) > MAX_COLS:
+            truncated = True
+        values = [_cell_text(value) for value in row[:MAX_COLS]]
+        if any(values):
+            rows.append(values)
+    if not rows:
+        return [], 0, truncated
+
+    width = max(len(row) for row in rows)
+    for row in rows:
+        row.extend([""] * (width - len(row)))
+    while width and all(not row[width - 1] for row in rows):
+        width -= 1
+    return [row[:width] for row in rows], width, truncated
+
+
+def _cell_text(value: object) -> str:
+    if value is None:
+        return ""
+    text = str(value).replace("\r\n", " ").replace("\n", " ").strip()
+    if len(text) > MAX_CELL_CHARS:
+        return text[:MAX_CELL_CHARS] + "…"
+    return text
+
+
+__all__ = ["parse_xlsx"]

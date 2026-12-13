@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Depends, Query
 from starlette.responses import Response
 
-from app.web.core.dependencies import get_current_user_id
+from app.web.core.dependencies import get_current_user_id, verify_csrf
 from app.web.services import assistant as assistant_service
+from app.web.services.attachments import delete_session_attachments
 
 router = APIRouter(tags=["assistant"])
 
@@ -37,7 +38,12 @@ async def history(session_id: str, user_id: int = Depends(get_current_user_id)) 
     summary="删除会话",
     description="删除当前用户的单个对话会话（删除其全部 checkpoint）",
 )
-async def delete_session(session_id: str, user_id: int = Depends(get_current_user_id)) -> Response:
-    """删除单个会话（幂等：会话不存在也返回 204）。"""
+async def delete_session(
+    session_id: str,
+    user_id: int = Depends(get_current_user_id),
+    _: None = Depends(verify_csrf),
+) -> Response:
+    """删除单个会话（幂等：会话不存在也返回 204）；附件随会话一起清理。"""
     await assistant_service.delete_session(session_id, user_id)
+    delete_session_attachments(user_id, session_id)
     return Response(status_code=204)

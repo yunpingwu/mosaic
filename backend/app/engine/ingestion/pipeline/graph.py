@@ -25,6 +25,7 @@ from app.engine.ingestion.nodes.parsers.pdf import parse_pdf
 from app.engine.ingestion.nodes.parsers.pptx import parse_pptx
 from app.engine.ingestion.nodes.parsers.txt import parse_txt
 from app.engine.ingestion.nodes.parsers.unknown import parse_unknown
+from app.engine.ingestion.nodes.parsers.xlsx import parse_xlsx
 from app.engine.ingestion.nodes.prepare import prepare
 from app.engine.ingestion.pipeline.state import IngestionState
 
@@ -73,9 +74,10 @@ def build_ingestion_graph(checkpointer=None, stop_after: str | None = None):
     builder.add_node("pdf", parse_pdf)
     builder.add_node("docx", parse_docx)
     builder.add_node("pptx", parse_pptx)
+    builder.add_node("xlsx", parse_xlsx)
     builder.add_node("html", parse_html)
     builder.add_node("unknown", parse_unknown)
-    for node_name in ("md", "txt", "pdf", "docx", "pptx", "html", "unknown"):
+    for node_name in ("md", "txt", "pdf", "docx", "pptx", "xlsx", "html", "unknown"):
         builder.add_edge(node_name, "finalize")
 
     builder.add_edge(START, "prepare")

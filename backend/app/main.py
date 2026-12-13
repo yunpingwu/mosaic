@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI):
     from app.web.db import postgres as app_db
     from app.web.services import assistant as assistant_service
     from app.web.services import ingest as ingest_service
+    from app.web.services.attachments import cleanup_expired, recover_stale_parses
 
     await postgres_client.open_pools()
     try:
@@ -67,6 +68,11 @@ async def lifespan(app: FastAPI):
         app_db.init_engine()
         # 进程重启后残留的摄入任务无法继续，启动时统一标失败，等待用户重试
         await ingest_service.recover_interrupted_tasks()
+        # 聊天附件同理：解析任务在进程内，重启后把 parsing 标失败并清理过期附件
+        stale = recover_stale_parses()
+        expired = cleanup_expired()
+        if stale or expired:
+            logger.info(f"附件恢复完成：stale={stale}, expired={expired}")
 
         # AsyncPostgresSaver 构造时要求运行中的事件循环，图只能在 lifespan 内装配；
         # setup() 建表（幂等），必须在接收请求前完成。摄入图目前不挂 checkpointer，
