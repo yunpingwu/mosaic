@@ -95,6 +95,7 @@ def test_tool_rails_are_wired(tool_rails) -> None:
         "template_fill": 3,
         "artifact_export": 5,
         "deck_create": 3,
+        "document_create": 3,
     }
 
     retry = next(m for m in tool_rails if isinstance(m, ToolRetryMiddleware))

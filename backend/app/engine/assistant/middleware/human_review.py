@@ -140,11 +140,34 @@ def describe_deck_create(tool_call: dict, state: Any, runtime: Any) -> str:
     )
 
 
+def describe_document_create(tool_call: dict, state: Any, runtime: Any) -> str:
+    """结构化 DOCX 生成的确认说明：输出名、标题、主题、章节预览。"""
+    args = (tool_call or {}).get("args") or {}
+    document = args.get("document")
+    if hasattr(document, "model_dump"):
+        document = document.model_dump()
+    if not isinstance(document, dict):
+        document = {}
+    sections = document.get("sections") if isinstance(document.get("sections"), list) else []
+    headings = [str(section.get("heading") or "") for section in sections if isinstance(section, dict)]
+    preview = "、".join(heading for heading in headings[:6] if heading)
+    return "\n".join(
+        [
+            f"生成 DOCX：{args.get('output_name') or 'report.docx'}",
+            f"标题：{document.get('title') or '（未指定）'}",
+            f"主题：{document.get('theme') or 'business-blue'}",
+            f"章节数：{len(sections)}",
+            f"章节：{preview or '—'}",
+        ]
+    )
+
+
 __all__ = [
     "DELIVERABLE_DIR",
     "SCRATCH_DIR",
     "describe_artifact_export",
     "describe_deck_create",
+    "describe_document_create",
     "describe_file_write",
     "describe_template_fill",
     "file_write_needs_review",

@@ -112,3 +112,110 @@ class Deck(BaseModel):
         if len(self.slides) > 30:
             raise ValueError(f"slides 最多 30 页，当前 {len(self.slides)} 页")
         return self
+
+
+DocumentBlockType = Literal["paragraph", "bullets", "numbered", "table", "quote", "code", "page_break"]
+
+
+class DocTable(BaseModel):
+    """报告里的表格：比 PPT 表格允许更多行列与更长单元格。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    header: list[str] = Field(description="表头，2-8 列")
+    rows: list[list[str | int | float | None]] = Field(description="数据行，1-30 行，列数与表头一致")
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> DocTable:
+        if not 2 <= len(self.header) <= 8:
+            raise ValueError(f"表格需要 2-8 列，当前 {len(self.header)} 列")
+        if not 1 <= len(self.rows) <= 30:
+            raise ValueError(f"表格需要 1-30 行数据，当前 {len(self.rows)} 行")
+        width = len(self.header)
+        for index, row in enumerate(self.rows, start=1):
+            if len(row) != width:
+                raise ValueError(f"表格第 {index} 行有 {len(row)} 列，表头是 {width} 列，请补齐或删减")
+        for cell in [*self.header, *(cell for row in self.rows for cell in row)]:
+            if len("" if cell is None else str(cell)) > 200:
+                raise ValueError("表格单元格最多 200 字，请精简或在正文展开")
+        return self
+
+
+class DocumentBlock(BaseModel):
+    """报告正文块；type 决定读取哪些字段，其余留空。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    type: DocumentBlockType = Field(description="段落 / 列表 / 表格 / 引用 / 代码 / 分页")
+    text: str = Field(default="", description="段落、引用或代码正文")
+    items: list[str] = Field(default_factory=list, description="bullets/numbered 列表项")
+    table: DocTable | None = Field(default=None, description="table 块的表格数据")
+    language: str = Field(default="", max_length=20, description="代码语言（可选）")
+    caption: str = Field(default="", max_length=80, description="表格标题（可选）")
+
+    @model_validator(mode="after")
+    def _check_type_fields(self) -> DocumentBlock:
+        if self.type in ("paragraph", "quote", "code") and not self.text:
+            raise ValueError(f"{self.type} 块必须有 text")
+        if len(self.text) > 5000 and self.type == "paragraph":
+            raise ValueError("paragraph 最多 5000 字，请拆成多段")
+        if len(self.text) > 1000 and self.type == "quote":
+            raise ValueError("quote 最多 1000 字")
+        if len(self.text) > 3000 and self.type == "code":
+            raise ValueError("code 最多 3000 字")
+        if self.type in ("bullets", "numbered"):
+            if not self.items:
+                raise ValueError(f"{self.type} 至少需要 1 项")
+            if len(self.items) > 12:
+                raise ValueError(f"{self.type} 最多 12 项，当前 {len(self.items)} 项")
+            for item in self.items:
+                if not item:
+                    raise ValueError(f"{self.type} 不能包含空项")
+                if len(item) > 150:
+                    raise ValueError(f"{self.type} 单项最多 150 字：「{item[:12]}…」")
+        if self.type == "table" and self.table is None:
+            raise ValueError("table 块必须提供 table")
+        return self
+
+
+class DocumentSection(BaseModel):
+    """报告一章/一节；heading + level 会进入目录。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    heading: str = Field(max_length=80, description="章节标题")
+    level: int = Field(ge=1, le=3, description="标题层级 1-3")
+    blocks: list[DocumentBlock] = Field(default_factory=list, description="本章内容块，最多 50 个")
+    page_break_before: bool = Field(default=False, description="本章是否另起一页")
+
+    @model_validator(mode="after")
+    def _check_section(self) -> DocumentSection:
+        if not self.heading:
+            raise ValueError("section.heading 不能为空")
+        if len(self.blocks) > 50:
+            raise ValueError(f"单章最多 50 个内容块，当前 {len(self.blocks)} 个")
+        return self
+
+
+class Document(BaseModel):
+    """一份 DOCX 报告：封面 + 目录 + 若干章节。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(max_length=80, description="报告标题（封面）")
+    subtitle: str = Field(default="", max_length=100, description="副标题（封面）")
+    author: str = Field(default="", max_length=40, description="作者/机构（封面）")
+    date: str = Field(default="", max_length=40, description="日期（封面）")
+    theme: ThemeName = Field(default="business-blue", description="主题配色")
+    toc: bool = Field(default=True, description="是否生成目录页")
+    sections: list[DocumentSection] = Field(description="按顺序排列的章节，1-30 章")
+
+    @model_validator(mode="after")
+    def _check_document(self) -> Document:
+        if not self.title:
+            raise ValueError("document.title 不能为空")
+        if not self.sections:
+            raise ValueError("sections 至少需要 1 章")
+        if len(self.sections) > 30:
+            raise ValueError(f"sections 最多 30 章，当前 {len(self.sections)} 章")
+        return self

@@ -86,6 +86,30 @@ def test_artifact_export_description_lists_source_and_format() -> None:
     assert "artifacts/报告.md" in description and "docx" in description
 
 
+def test_document_create_description_lists_title_and_sections() -> None:
+    tool_call = {
+        "name": "document_create",
+        "args": {
+            "output_name": "报告.docx",
+            "document": {
+                "title": "结题报告",
+                "theme": "minimal-gray",
+                "sections": [
+                    {"heading": "背景", "level": 1},
+                    {"heading": "方法", "level": 2},
+                ],
+            },
+        },
+    }
+
+    description = human_review.describe_document_create(tool_call, {}, None)
+
+    assert "报告.docx" in description and "结题报告" in description
+    assert "minimal-gray" in description
+    assert "章节数：2" in description
+    assert "背景" in description and "方法" in description
+
+
 def test_deck_create_description_lists_theme_pages_and_titles() -> None:
     tool_call = {
         "name": "deck_create",

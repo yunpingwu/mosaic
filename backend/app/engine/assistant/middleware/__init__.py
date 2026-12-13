@@ -10,6 +10,7 @@ from app.engine.assistant.middleware.context_editing import ContextEditingMiddle
 from app.engine.assistant.middleware.human_review import (
     describe_artifact_export,
     describe_deck_create,
+    describe_document_create,
     describe_file_write,
     describe_template_fill,
     file_write_needs_review,
@@ -33,6 +34,7 @@ __all__ = [
     "demote_used_tool_results",
     "describe_artifact_export",
     "describe_deck_create",
+    "describe_document_create",
     "describe_file_write",
     "describe_template_fill",
     "file_write_needs_review",

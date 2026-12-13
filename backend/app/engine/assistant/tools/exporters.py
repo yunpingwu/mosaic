@@ -14,7 +14,7 @@ from typing import Annotated
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from app.engine.assistant.exporters import Deck, ExportError, render_deck
+from app.engine.assistant.exporters import Deck, Document, ExportError, render_deck, render_document
 from app.engine.assistant.tools import files as file_tools
 from app.engine.core import logger
 from app.engine.trace import mark_tool
@@ -73,4 +73,52 @@ async def deck_create(
     return content, artifact
 
 
-__all__ = ["deck_create"]
+@tool(response_format="content_and_artifact")
+async def document_create(
+    document: Document,
+    output_name: str = "report.docx",
+    workspace: Annotated[str | None, InjectedState("workspace")] = None,
+    task_id: Annotated[str | None, InjectedState("task_id")] = None,
+) -> tuple[str, dict]:
+    """从结构化文档生成 DOCX（A4 封面/目录/章节/段落/列表/表格/引用/代码/分页）。
+
+    从零写报告优先用本工具；Markdown → artifact_export 只适合快速草稿。
+    document 结构：{title, subtitle?, author?, date?, theme?, toc?, sections:[...]}；
+    每章 heading + level(1-3) + blocks，blocks 支持 paragraph/bullets/numbered/
+    table/quote/code/page_break，字段见参数 schema。
+    """
+    name = output_name.strip() or "report.docx"
+    if not Path(name).suffix:
+        name += ".docx"
+    if Path(name).suffix.lower() != ".docx":
+        return f"（输出文件需以 .docx 结尾：{output_name!r}）", {}
+    try:
+        output = file_tools._resolve(workspace, task_id, name)
+    except ValueError as exc:
+        return f"（输出文件名非法：{exc}）", {}
+
+    try:
+        result = render_document(document, output)
+    except ExportError as exc:
+        return f"（DOCX 生成失败：{exc}）", {}
+
+    rel_path = _rel_path(output, workspace, task_id)
+    content = (
+        f"已生成 DOCX：{rel_path}（{result['sections']} 章，主题 {result['theme']}，"
+        f"{output.stat().st_size} 字节）"
+    )
+    artifact = {
+        "type": "artifact",
+        "path": str(output),
+        "rel_path": rel_path,
+        "filename": output.name,
+        "format": "docx",
+        "sections": result["sections"],
+        "theme": result["theme"],
+    }
+    mark_tool(filename=output.name, sections=result["sections"], theme=result["theme"])
+    logger.info(f"document_create → {rel_path} ({result['sections']} sections, {result['theme']})")
+    return content, artifact
+
+
+__all__ = ["deck_create", "document_create"]

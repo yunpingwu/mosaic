@@ -11,7 +11,6 @@ python-pptx 不能新建 slide master/layout，手写母版 XML 维护成本高�
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from pptx import Presentation
@@ -25,67 +24,12 @@ from pptx.util import Inches, Pt
 
 from app.engine.assistant.exporters.errors import ExportError
 from app.engine.assistant.exporters.models import Deck, Slide, TableData
+from app.engine.assistant.exporters.themes import THEMES, Theme
 
 SLIDE_WIDTH = 13.333
 SLIDE_HEIGHT = 7.5
 _MARGIN = 0.9
 _CONTENT_WIDTH = SLIDE_WIDTH - _MARGIN * 2
-
-
-@dataclass(frozen=True)
-class Theme:
-    primary: str
-    primary_soft: str
-    accent: str
-    text: str
-    muted: str
-    bg: str
-    surface: str
-    on_primary: str
-    on_primary_muted: str
-    line: str
-    font_latin: str = "Arial"
-    font_cn: str = "Microsoft YaHei"
-
-
-_THEMES = {
-    "business-blue": Theme(
-        primary="1F3864",
-        primary_soft="2F5597",
-        accent="C55A11",
-        text="1F2937",
-        muted="6B7280",
-        bg="FFFFFF",
-        surface="F2F5FA",
-        on_primary="FFFFFF",
-        on_primary_muted="D6E4F0",
-        line="D9E2F3",
-    ),
-    "minimal-gray": Theme(
-        primary="111827",
-        primary_soft="374151",
-        accent="2563EB",
-        text="111827",
-        muted="6B7280",
-        bg="FFFFFF",
-        surface="F5F5F5",
-        on_primary="FFFFFF",
-        on_primary_muted="E5E7EB",
-        line="E5E7EB",
-    ),
-    "warm-sand": Theme(
-        primary="7C2D12",
-        primary_soft="9A3412",
-        accent="D97706",
-        text="292524",
-        muted="78716C",
-        bg="FFFBF5",
-        surface="F5EFE6",
-        on_primary="FFFFFF",
-        on_primary_muted="F5E6D3",
-        line="E7D8C9",
-    ),
-}
 
 
 def _rgb(value: str) -> RGBColor:
@@ -352,7 +296,7 @@ def render_deck(deck: Deck, output: Path) -> dict:
     prs.core_properties.author = "Mosaic"
     if deck.subtitle:
         prs.core_properties.subject = deck.subtitle
-    theme = _THEMES[deck.theme]
+    theme = THEMES[deck.theme]
     blank = _blank_layout(prs)
     total = len(deck.slides)
     section_number = 0
