@@ -92,7 +92,7 @@ CREATE TABLE model_configs (
 ## 4. 网关整体结构
 
 ```
-com.gradassist.gateway
+com.mosaic.gateway
 ├── auth/       # 注册/登录、JWT 签发/校验、Security 过滤器
 ├── user/       # users 表 CRUD、/api/auth/me
 ├── model/      # model_configs CRUD、AES-GCM 加解密、本地缓存

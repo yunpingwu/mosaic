@@ -98,9 +98,9 @@ async function handleLogout(): Promise<void> {
 
           <aside v-if="showShell" class="sidebar" :class="{ open: sidebarOpen }" aria-label="工作台导航">
             <router-link class="brand" to="/knowledge">
-              <span class="brand-glyph" aria-hidden="true">G</span>
+              <span class="brand-glyph" aria-hidden="true">M</span>
               <span class="brand-copy">
-                <strong>GradAssist</strong>
+                <strong>Mosaic</strong>
                 <small>知识工作台</small>
               </span>
             </router-link>

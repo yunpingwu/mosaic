@@ -104,7 +104,7 @@ class PostgresSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     uri: str = Field(
-        default="postgresql://postgres:postgres@localhost:5432/grad_assist",
+        default="postgresql://postgres:postgres@localhost:5432/mosaic",
         validation_alias="POSTGRES_URI",
     )
     assistant_schema: str = Field(default="assistant", validation_alias="POSTGRES_ASSISTANT_SCHEMA")
@@ -146,7 +146,7 @@ class AuthSettings(BaseSettings):
         default=60, gt=0, validation_alias="AUTH_SESSION_TOUCH_INTERVAL_SECONDS"
     )
     session_cookie_name: str = Field(
-        default="gradassist_sid", validation_alias="AUTH_SESSION_COOKIE_NAME"
+        default="mosaic_sid", validation_alias="AUTH_SESSION_COOKIE_NAME"
     )
 
     # 本地 http 开发可 cookie_secure=false；生产必须 true。

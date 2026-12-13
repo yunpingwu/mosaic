@@ -12,7 +12,7 @@ from app.engine.trace.entities import RequestMetrics
 from app.engine.trace.llm_usage import attach_handler, current_tool_step, detach_handler
 
 # 请求级指标上下文：存 RequestMetrics 的引用，跨 task 共享累加
-_current: ContextVar[RequestMetrics | None] = ContextVar("grad_assist_req_metrics", default=None)
+_current: ContextVar[RequestMetrics | None] = ContextVar("mosaic_req_metrics", default=None)
 
 
 def start_request(session_id: str, query: str) -> RequestMetrics:

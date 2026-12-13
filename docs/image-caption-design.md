@@ -178,7 +178,7 @@ load_textbook → split_contents → split → parse_to_md → caption_images(�
 **metadata_json**:
 
 ```json
-{"images": [{"path": "images/1.jpg", "object_name": "textbook/C语言程序设计/第3章 栈/images/1.jpg", "url": "http://159.75.220.155:9000/grad-assist/textbook/…", "description": "二叉树中序遍历的示意图:根节点居中,左子树在左、右子树在右,箭头标注访问顺序"}]}
+{"images": [{"path": "images/1.jpg", "object_name": "textbook/C语言程序设计/第3章 栈/images/1.jpg", "url": "http://159.75.220.155:9000/mosaic/textbook/…", "description": "二叉树中序遍历的示意图:根节点居中,左子树在左、右子树在右,箭头标注访问顺序"}]}
 ```
 
 **LLM 回答(可能输出)**:
@@ -186,7 +186,7 @@ load_textbook → split_contents → split → parse_to_md → caption_images(�
 ```markdown
 二叉树的中序遍历顺序为左子树→根→右子树,访问过程如下图所示:
 
-![二叉树中序遍历的示意图:根节点居中,左子树在左、右子树在右,箭头标注访问顺序](http://159.75.220.155:9000/grad-assist/textbook/…/1.jpg)
+![二叉树中序遍历的示意图:根节点居中,左子树在左、右子树在右,箭头标注访问顺序](http://159.75.220.155:9000/mosaic/textbook/…/1.jpg)
 ```
 
 ---

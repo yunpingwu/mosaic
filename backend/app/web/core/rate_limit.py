@@ -29,7 +29,7 @@ limiter = Limiter(
     storage_uri=rate_limit_config.storage_uri,
     enabled=rate_limit_config.enabled,
     headers_enabled=False,
-    key_prefix="gradassist",
+    key_prefix="mosaic",
 )
 
 # web/api 不能直接 import app.engine；限流值在这里转出

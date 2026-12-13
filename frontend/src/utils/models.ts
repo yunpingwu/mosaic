@@ -8,9 +8,9 @@
 import type { ModelConfig } from '../api/types'
 
 /** localStorage 密钥：已保存的模型列表 */
-const MODELS_KEY = 'gradassist_models'
+const MODELS_KEY = 'mosaic_models'
 /** localStorage 密钥：当前选中模型 id（空 = 服务端默认） */
-const ACTIVE_KEY = 'gradassist_active_model_id'
+const ACTIVE_KEY = 'mosaic_active_model_id'
 
 /** 读取全部已保存模型（非法数据兜底为空数组） */
 export function listModels(): ModelConfig[] {

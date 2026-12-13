@@ -34,7 +34,7 @@ def _pool_kwargs(schema: str) -> dict:
         "prepare_threshold": 0,
         "row_factory": dict_row,
         # pg_stat_activity 里能直接看出连接属于哪条流水线
-        "application_name": f"grad_assist_checkpoint_{schema}",
+        "application_name": f"mosaic_checkpoint_{schema}",
         # 每条连接进入目标 schema；public 兜底，避免扩展/函数找不到
         "options": f"-c search_path={schema},public",
     }

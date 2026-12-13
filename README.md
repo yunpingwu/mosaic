@@ -1,8 +1,8 @@
-# 研途智学 · Textbook RAG Assistant
+# Mosaic · Personal Knowledge Workbench
 
-面向复习备考的教材问答与助手系统：将扫描版计算机教材处理为**可追问、可溯源**的知识库，覆盖教材摄入、混合检索、多轮问答与离线评测四大环节。独立完成前后端与服务化联调。
+面向个人知识工作的工作台：把文档、资料与对话整理成**可检索、可计划、可产出、会记住你**的工作空间，覆盖文档摄入、混合检索、多轮助手、文件产物、长期记忆与离线评测。
 
-![CI](https://github.com/yunpingwu/grad_assist/actions/workflows/ci.yml/badge.svg) ![python](https://img.shields.io/badge/Python-3.13-blue) ![framework](https://img.shields.io/badge/Assistant-LangGraph%20%2B%20FastAPI-green)
+![CI](https://github.com/yunpingwu/mosaic/actions/workflows/ci.yml/badge.svg) ![python](https://img.shields.io/badge/Python-3.13-blue) ![framework](https://img.shields.io/badge/Assistant-LangGraph%20%2B%20FastAPI-green)
 
 ## 核心指标
 
@@ -12,7 +12,7 @@
 | 多轮会话评测 | **50 会话 × 200 轮全部通过** | 无会话串扰；检索触发率 88% → 99%，追问轮 hit@5 0.662 → 0.887 |
 | 跨轮缓存命中率 | 49% → **92%** | 13 轮会话逐次调用实测：静态壳 + 尾部本轮指令 + 往轮原文回收让断裂点只随轮首前移（数据口径见 `logs/<日期>/metrics.log` 的 `cached`/`input_digest`） |
 
-评测脚本与指标计算均在 [backend/eval/](backend/eval) 内，可离线复现（评测集与教材 PDF 因体积与版权未随仓库分发，见「评测复现」）。
+评测脚本与指标计算均在 [backend/eval/](backend/eval) 内，可离线复现（评测集与原始 PDF 因体积与版权未随仓库分发，见「评测复现」）。
 
 ## 架构
 
@@ -20,7 +20,7 @@
 
 ```mermaid
 flowchart LR
-  subgraph ingest [教材摄入流水线 ingestion]
+  subgraph ingest [文档摄入流水线 ingestion]
     PDF[扫描版 PDF] --> MinerU[MinerU 解析]
     MinerU --> Enrich[图片/代码语义富化<br/>视觉模型生成描述]
     Enrich --> Store[(Milvus + MinIO<br/>章节溯源元数据)]
@@ -69,7 +69,7 @@ uv sync
 cp .env.example .env   # 填 LLM API Key、MinerU Key；POSTGRES_URI 与 compose 默认值保持一致
 
 # 首次启动前初始化 auth schema（已有库可跳过；脚本幂等）
-docker exec -i postgres-db psql -U postgres -d grad_assist < ../sql/init.sql
+docker exec -i postgres-db psql -U postgres -d mosaic < ../sql/init.sql
 
 # 3. 启动后端（启动时初始化 checkpoint 表并预热 BGE-M3 / Reranker）
 # 必须在 backend 目录用 -m；直接 python app/main.py 会找不到 app 包
@@ -82,14 +82,14 @@ npm ci
 npm run dev                     # http://localhost:5173
 ```
 
-实际部署建议把 compose、`.env` 和数据都放在仓库外（例如 `/home/ypw/docker/grad_assist/`）：
+实际部署建议把 compose、`.env` 和数据都放在仓库外（例如 `/home/ypw/docker/mosaic/`）：
 
 ```bash
-docker compose --env-file /home/ypw/docker/grad_assist/.env \
-  -f /home/ypw/docker/grad_assist/docker-compose.yml up -d
+docker compose --env-file /home/ypw/docker/mosaic/.env \
+  -f /home/ypw/docker/mosaic/docker-compose.yml up -d
 ```
 
-仓库里的 `docker/docker-compose.yml` 只作为参考实例；数据路径默认 `${DATA_ROOT:-./data}`，部署时用外部 `.env` 把 `DATA_ROOT` 指到仓库外目录。
+仓库里的 `docker/docker-compose.yml` 只作为参考实例；数据路径默认 `${DATA_ROOT:-./data}`，部署时用外部 `.env` 把 `DATA_ROOT` 指到仓库外目录。PostgreSQL 使用 `pgvector/pgvector:pg17`（长期记忆语义索引依赖 pgvector）。
 
 若使用本地 compose 的 Milvus / MinIO，`.env` 里 `MILVUS_URI` 用 `http://localhost:19530`、`MINIO_ENDPOINT` 用 `localhost:9000`，MinIO 凭据与 compose 的 `MINIO_ROOT_USER/PASSWORD` 保持一致；继续用远程存储则保留原值。
 
@@ -127,7 +127,7 @@ uv run python -m eval.rag.evals hyb_50
 uv run python -m eval.rag.evals rerank
 ```
 
-> 评测依赖 `eval/rag/datasets/` 下的题集与题集里 `collection` 指向的已入库知识库。教材 PDF
+> 评测依赖 `eval/rag/datasets/` 下的题集与题集里 `collection` 指向的已入库知识库。原始 PDF
 > 与评测集全量数据因版权和体积未上传；如需复现，先用 `/knowledge-bases/{id}/documents`
 > 上传资料，参照 [eval/rag/datasets/README.md](backend/eval/rag/datasets/README.md) 的格式
 > 构造题目。旧的自研消融 `eval/retrieval/` 已删除，评测口径以 `eval/rag/README.md` 为准。
@@ -141,7 +141,7 @@ backend/
 │   ├── web/          # Web 分层 + 按域分包：auth / assistant / ingest（api、services、repo、models、exceptions、schemas）
 │   └── engine/       # 业务运行时
 │       ├── assistant/    # 问答助手：图、中间件、工具、提示词与知识库检索（search/）
-│       ├── ingestion/    # 教材摄入流水线：解析、富化、切分入库
+│       ├── ingestion/    # 文档摄入流水线：解析、富化、切分入库
 │       ├── infra/        # Milvus / PostgreSQL / MinIO / LLM 适配
 │       ├── ml/           # BGE-M3 / Reranker 模型加载与动态攒批
 │       ├── core/         # 横切基础件：日志、提示词加载、安全边界、消息标记
@@ -150,7 +150,7 @@ backend/
 ├── tools/            # 开发期探针（chat_probe 等，不参与服务进程）
 ├── tests/            # pytest 单测（engine/ 镜像运行时包，web/ 镜像 Web 层）
 ├── data/             # 评测集与结果（不入库）
-├── textbooks/        # 教材 PDF 与解析产物（不入库）
+├── textbooks/        # 历史 PDF 与解析产物（不入库）
 ├── assistant/        # 助手产物（不入库）
 └── logs/             # 运行日志（不入库）
 frontend/             # Vue 3 + TypeScript 前端（Vite）

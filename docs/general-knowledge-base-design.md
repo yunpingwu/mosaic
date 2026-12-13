@@ -192,7 +192,7 @@ class CollectionResolver(Protocol):
 
 #### 4.4.1 MVP 已确认布局：一个 database，collection 按 KB
 
-- 所有用户的 KB 共用一个 Milvus database（如 `grad_assist`，由 `MILVUS_DB_NAME` 配置），**不按用户拆 database**。
+- 所有用户的 KB 共用一个 Milvus database（如 `mosaic`，由 `MILVUS_DB_NAME` 配置），**不按用户拆 database**。
 - 一个 KB 一个 collection；一个用户可以有多个 collection（多个 KB）。
 - **检索面是 collection**：`kb_id → collection` 由注册表/resolver 解析，检索只在一个 collection 内进行，默认不做跨 collection 扫描。
 - 客户端只传 `kb_id`，不传 collection 名；服务端先校验 `kb.owner_id == current_user`，再拿 collection 名，防止越权。
@@ -345,7 +345,7 @@ CREATE INDEX idx_sessions_user_id ON auth.sessions(user_id);
 
 #### 4.7.4 会话与 CSRF
 
-- 浏览器 cookie：默认 `gradassist_sid`，固定 `Path=/`、`HttpOnly`；`Secure`/`SameSite` 由 `AUTH_COOKIE_*` 配置。生产建议用 `__Host-gradassist_sid`（要求 Secure、Path=/、无 Domain），启动时校验。
+- 浏览器 cookie：默认 `mosaic_sid`，固定 `Path=/`、`HttpOnly`；`Secure`/`SameSite` 由 `AUTH_COOKIE_*` 配置。生产建议用 `__Host-mosaic_sid`（要求 Secure、Path=/、无 Domain），启动时校验。
 - session 配置：`AUTH_SESSION_IDLE_MINUTES`、`AUTH_SESSION_ABSOLUTE_DAYS`、`AUTH_SESSION_TOUCH_INTERVAL_SECONDS`、`AUTH_SESSION_COOKIE_NAME`。
 - 401 只表示 session 缺失/过期/撤销；不返回 `WWW-Authenticate` 挑战；属主不匹配返回 403。
 - CSRF 用**同步令牌**，不是 cookie 双提交：登录/注册/`GET /auth/session` 响应体返回 `csrf_token`，前端存内存；所有需要会话的写请求（登出、业务 POST/PUT/PATCH/DELETE、SSE 发起）带 `X-CSRF-Token`，服务端和 session 里的值做常量时间比较。令牌不落 cookie，避免子域 cookie 注入。

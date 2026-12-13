@@ -133,7 +133,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-grad_assist}
+      POSTGRES_DB: ${POSTGRES_DB:-mosaic}
     volumes:
       - ${DATA_ROOT:-./data}/postgres:/var/lib/postgresql/data
       # 只在数据目录首次初始化时执行；已有库请手工 psql -f sql/init.sql
@@ -148,7 +148,7 @@ services:
           cpus: '1.0'
           memory: 2048M
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-grad_assist}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-mosaic}"]
       interval: 5s
       timeout: 5s
       retries: 10

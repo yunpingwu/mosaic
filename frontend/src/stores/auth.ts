@@ -55,7 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
       initPromise = (async () => {
         // 旧版本遗留的明文 refresh token：后端已不再接受，清掉避免 XSS 继续读到
         try {
-          sessionStorage.removeItem('gradassist_refresh_token')
+          sessionStorage.removeItem('mosaic_refresh_token')
         } catch {
           // 隐私模式可能禁用 storage；旧值本就不可用，忽略
         }

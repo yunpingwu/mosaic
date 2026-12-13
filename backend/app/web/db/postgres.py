@@ -56,7 +56,7 @@ def init_engine() -> AsyncEngine:
         pool_pre_ping=True,
         pool_recycle=1800,
         echo=False,
-        connect_args={"application_name": "grad_assist_app"},
+        connect_args={"application_name": "mosaic_app"},
     )
     _session_factory = async_sessionmaker(
         _engine,

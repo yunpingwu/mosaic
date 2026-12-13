@@ -1,6 +1,6 @@
 -- 认证库初始化：应用启动不再建表，新环境先执行本文件。
 -- 用法（仓库根目录）：
---   docker exec -i postgres-db psql -U postgres -d grad_assist < sql/init.sql
+--   docker exec -i postgres-db psql -U postgres -d mosaic < sql/init.sql
 -- 或：
 --   psql "$POSTGRES_URI" -f sql/init.sql
 --

@@ -72,9 +72,9 @@ async function submit(): Promise<void> {
   <main class="auth-page">
     <section class="auth-card">
       <div class="auth-brand">
-        <span class="auth-glyph" aria-hidden="true">G</span>
+        <span class="auth-glyph" aria-hidden="true">M</span>
         <div>
-          <h1>{{ mode === 'login' ? '登录 GradAssist' : '注册 GradAssist' }}</h1>
+          <h1>{{ mode === 'login' ? '登录 Mosaic' : '注册 Mosaic' }}</h1>
           <p class="auth-sub">
             {{ mode === 'login' ? '继续你的知识工作与对话' : '创建账号，资料、对话与记忆随账号保存' }}
           </p>

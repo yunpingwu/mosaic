@@ -27,7 +27,7 @@ _MISSING = object()
 # 当前正在执行的工具步：on_tool_start 挂上、on_tool_end/on_tool_error 摘下。
 # 并行工具各在自己的 task 上下文里（run_inline 下 set 发生在触发回调的 task 内），互不串台；
 # 工具内部的 LLM 调用与 mark_tool/mark_stage 都靠它认领归属。
-_current_tool: ContextVar[ToolStep | None] = ContextVar("grad_assist_current_tool", default=None)
+_current_tool: ContextVar[ToolStep | None] = ContextVar("mosaic_current_tool", default=None)
 
 
 class LLMMetricsCallbackHandler(BaseCallbackHandler):
@@ -259,7 +259,7 @@ def mark_tool(**fields: Any) -> None:
 
 
 # 声明并注册 configure hook：模块 import 一次即全局生效；_cb_var 为空时不注入
-_cb_var: ContextVar[LLMMetricsCallbackHandler | None] = ContextVar("grad_assist_llm_metrics", default=None)
+_cb_var: ContextVar[LLMMetricsCallbackHandler | None] = ContextVar("mosaic_llm_metrics", default=None)
 register_configure_hook(_cb_var, inheritable=True)
 
 

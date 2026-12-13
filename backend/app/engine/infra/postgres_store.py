@@ -79,7 +79,7 @@ def _store_context(index_config: dict | None) -> AbstractAsyncContextManager[Asy
             "max_size": postgres_config.pool_max_size,
             "name": "memory-store",
             "kwargs": {
-                "application_name": "grad_assist_memory_store",
+                "application_name": "mosaic_memory_store",
                 "options": f"-c search_path={schema},public",
             },
         },

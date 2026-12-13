@@ -16,20 +16,20 @@ import httpx
 import httpx2
 import trafilatura
 from langchain_core.tools import tool
+from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from app.engine.config import llm_config, web_search_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
 from app.engine.trace import mark_tool
-from mcp import ClientSession
 
 # 单页抓取上限：正文超过 2MB 直接停止，避免大文件把进程/上下文拖垮
 _FETCH_MAX_BYTES = 2_000_000
 # 送给模型的正文上限（字符）；完整网页交给后续工具时再裁
 _FETCH_MAX_CHARS = 20_000
 _FETCH_TIMEOUT = 20.0
-_USER_AGENT = "grad-assist/0.1 (learning assistant)"
+_USER_AGENT = "mosaic/0.1 (personal assistant)"
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost")
 
 
