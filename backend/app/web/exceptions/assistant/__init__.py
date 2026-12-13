@@ -2,8 +2,9 @@
 
 from app.web.exceptions.assistant.errors import (
     ArtifactNotFound,
+    ArtifactPreviewUnavailable,
     AssistantError,
     InvalidArtifactPath,
 )
 
-__all__ = ["ArtifactNotFound", "AssistantError", "InvalidArtifactPath"]
+__all__ = ["ArtifactNotFound", "ArtifactPreviewUnavailable", "AssistantError", "InvalidArtifactPath"]

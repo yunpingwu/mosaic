@@ -25,3 +25,11 @@ class ArtifactNotFound(AppError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
+
+
+class ArtifactPreviewUnavailable(AppError):
+    status_code = 503
+    code = "artifact_preview_unavailable"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)

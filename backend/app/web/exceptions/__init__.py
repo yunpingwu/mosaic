@@ -2,6 +2,7 @@
 
 from app.web.exceptions.assistant import (
     ArtifactNotFound,
+    ArtifactPreviewUnavailable,
     AssistantError,
     InvalidArtifactPath,
 )
@@ -42,6 +43,7 @@ from app.web.exceptions.ingest import (
 __all__ = [
     "AppError",
     "ArtifactNotFound",
+    "ArtifactPreviewUnavailable",
     "AssistantError",
     "AuthError",
     "AuthenticationRequired",

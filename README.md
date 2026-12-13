@@ -106,7 +106,9 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 | POST | `/auth/register` `/auth/login` `/auth/logout` | 服务端 session 认证（HttpOnly cookie + CSRF） |
 | POST | `/assistant/chat` | 统一对话入口，SSE 事件流（tool/thought/token/ask_confirm/ask_clarify/done）；`kb_id` 为空即简单对话 |
 | GET | `/assistant/sessions` `/assistant/history`；DELETE `/assistant/sessions/{id}` | 当前用户的全部会话、历史消息与删除 |
-| GET | `/assistant/files` `/assistant/file` | 会话产物文件列表与内容读取（路径沙箱校验） |
+| GET | `/assistant/files` `/assistant/file` | 会话产物文件列表与文本读取（路径沙箱校验） |
+| GET | `/assistant/file/preview` `/assistant/file/preview.pdf` `/assistant/file/raw` | 产物预览描述、Office→PDF 缓存流、原始文件流（Range/下载） |
+| POST/GET/DELETE | `/assistant/attachments` | 会话附件上传、解析状态轮询与删除 |
 | GET/POST/PATCH/DELETE | `/knowledge-bases...` | 知识库 CRUD 与已入库文档列表 |
 | POST | `/knowledge-bases/{kb_id}/documents` | 上传文档并创建摄入任务（202 + task_id） |
 | DELETE | `/knowledge-bases/{kb_id}/documents/{doc_id}` | 删除单份资料（Milvus 向量、PG 明细与 MinIO 资产） |

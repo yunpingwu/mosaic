@@ -235,6 +235,35 @@ export async function readProductFile(taskId: string, path: string): Promise<str
   return data.content
 }
 
+/** 产物预览描述（GET /assistant/file/preview） */
+export interface SheetPreview {
+  name: string
+  rows: string[][]
+  truncated: boolean
+}
+
+export interface PreviewDescriptor {
+  kind: 'markdown' | 'text' | 'table' | 'image' | 'pdf' | 'sheet' | 'download'
+  content?: string
+  truncated?: boolean
+  rows?: string[][]
+  sheets?: SheetPreview[]
+  url?: string
+  download_url?: string
+  reason?: string
+}
+
+/**
+ * 获取产物预览描述；Office 文件由后端转换/缓存 PDF，xlsx 返回工作表网格。
+ * URL 字段是后端相对路径，前端用 API_BASE_URL 拼成同源地址。
+ */
+export async function previewProductFile(taskId: string, path: string): Promise<PreviewDescriptor> {
+  const { data } = await http.get<PreviewDescriptor>('/assistant/file/preview', {
+    params: { task_id: taskId, path },
+  })
+  return data
+}
+
 /** 会话附件状态（GET /assistant/attachments） */
 export interface AttachmentInfo {
   attachment_id: string

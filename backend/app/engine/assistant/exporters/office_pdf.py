@@ -14,21 +14,38 @@ from pathlib import Path
 from app.engine.assistant.exporters.errors import ExportError
 
 
-def to_pdf(source: Path, output: Path) -> None:
-    """用 headless LibreOffice 把 source 转成 PDF，写到 output。"""
+def to_pdf(
+    source: Path,
+    output: Path,
+    *,
+    profile_dir: Path | None = None,
+    timeout_seconds: int = 120,
+) -> None:
+    """用 headless LibreOffice 把 source 转成 PDF，写到 output。
+
+    ``profile_dir`` 用于并发预览：每次转换给独立 UserInstallation，避免多个
+    soffice 抢同一个 profile 锁。导出工具不传时沿用默认 profile。
+    """
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if not soffice:
         raise ExportError(
             "服务器未安装 LibreOffice，暂不能导出 PDF；可先导出 docx/pptx/xlsx，或在运行环境安装 soffice"
         )
     with tempfile.TemporaryDirectory(prefix="export-pdf-") as tmp:
-        result = subprocess.run(
-            [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmp, str(source)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        command = [soffice, "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nologo"]
+        if profile_dir is not None:
+            command.append(f"-env:UserInstallation={profile_dir.resolve().as_uri()}")
+        command += ["--convert-to", "pdf", "--outdir", tmp, str(source)]
+        try:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ExportError(f"LibreOffice 转 PDF 超时（>{timeout_seconds}s）") from exc
         produced = Path(tmp) / f"{source.stem}.pdf"
         if result.returncode != 0 or not produced.is_file():
             detail = (result.stderr or result.stdout or "").strip()[-300:]
