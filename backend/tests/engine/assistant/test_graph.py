@@ -56,7 +56,7 @@ def test_hitl_auto_approves_scratch_and_confirms_deliverables(monkeypatch) -> No
     assert write_config["when"](scratch) is False, "scratch 中间稿仍会打断用户"
     assert write_config["when"](deliverable) is True, "交付物写盘没有进入人工确认"
 
-    for name in ("template_fill", "artifact_export"):
+    for name in ("template_fill", "artifact_export", "deck_create"):
         assert name in hitl.interrupt_on, f"{name} 缺少人工确认"
         assert "when" not in hitl.interrupt_on[name], f"{name} 应无条件确认（交付物写盘）"
 

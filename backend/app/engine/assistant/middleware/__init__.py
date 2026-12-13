@@ -9,6 +9,7 @@ from app.engine.assistant.middleware.compaction import HistoryCompactionMiddlewa
 from app.engine.assistant.middleware.context_editing import ContextEditingMiddleware
 from app.engine.assistant.middleware.human_review import (
     describe_artifact_export,
+    describe_deck_create,
     describe_file_write,
     describe_template_fill,
     file_write_needs_review,
@@ -31,6 +32,7 @@ __all__ = [
     "assistant_system_prompt",
     "demote_used_tool_results",
     "describe_artifact_export",
+    "describe_deck_create",
     "describe_file_write",
     "describe_template_fill",
     "file_write_needs_review",

@@ -115,10 +115,36 @@ def describe_artifact_export(tool_call: dict, state: Any, runtime: Any) -> str:
     )
 
 
+def describe_deck_create(tool_call: dict, state: Any, runtime: Any) -> str:
+    """结构化 PPT 生成的确认说明：输出名、主题、页数与标题预览。"""
+    args = (tool_call or {}).get("args") or {}
+    deck = args.get("deck")
+    if hasattr(deck, "model_dump"):
+        deck = deck.model_dump()
+    if not isinstance(deck, dict):
+        deck = {}
+    slides = deck.get("slides") if isinstance(deck.get("slides"), list) else []
+    titles = [
+        str(slide.get("title") or slide.get("layout") or "")
+        for slide in slides
+        if isinstance(slide, dict)
+    ]
+    preview = "、".join(title for title in titles[:6] if title)
+    return "\n".join(
+        [
+            f"生成 PPT：{args.get('output_name') or 'deck.pptx'}",
+            f"主题：{deck.get('theme') or 'business-blue'}",
+            f"页数：{len(slides)}",
+            f"页面标题：{preview or '—'}",
+        ]
+    )
+
+
 __all__ = [
     "DELIVERABLE_DIR",
     "SCRATCH_DIR",
     "describe_artifact_export",
+    "describe_deck_create",
     "describe_file_write",
     "describe_template_fill",
     "file_write_needs_review",

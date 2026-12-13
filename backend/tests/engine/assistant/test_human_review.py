@@ -84,3 +84,25 @@ def test_artifact_export_description_lists_source_and_format() -> None:
     description = human_review.describe_artifact_export(tool_call, {}, None)
 
     assert "artifacts/报告.md" in description and "docx" in description
+
+
+def test_deck_create_description_lists_theme_pages_and_titles() -> None:
+    tool_call = {
+        "name": "deck_create",
+        "args": {
+            "output_name": "汇报.pptx",
+            "deck": {
+                "theme": "warm-sand",
+                "slides": [
+                    {"layout": "cover", "title": "封面"},
+                    {"layout": "bullets", "title": "结论"},
+                ],
+            },
+        },
+    }
+
+    description = human_review.describe_deck_create(tool_call, {}, None)
+
+    assert "汇报.pptx" in description and "warm-sand" in description
+    assert "页数：2" in description
+    assert "封面" in description and "结论" in description

@@ -26,6 +26,7 @@ from app.engine.assistant.middleware import (
     assistant_system_prompt,
     demote_used_tool_results,
     describe_artifact_export,
+    describe_deck_create,
     describe_file_write,
     describe_template_fill,
     file_write_needs_review,
@@ -73,6 +74,7 @@ def build_graph(checkpointer=None, store=None):
             ToolCallLimitMiddleware(tool_name="template_inspect", run_limit=5),
             ToolCallLimitMiddleware(tool_name="template_fill", run_limit=3),
             ToolCallLimitMiddleware(tool_name="artifact_export", run_limit=5),
+            ToolCallLimitMiddleware(tool_name="deck_create", run_limit=3),
             # 护栏：工具抛异常 → 先原地重试一次，耗尽后回官方说明文本（模型据此改参数或收尾）
             ToolRetryMiddleware(max_retries=1, on_failure="continue"),
             # 护栏：写盘分级——scratch/ 中间稿自动放行，交付物/覆盖/导出写前人工确认；
@@ -101,6 +103,10 @@ def build_graph(checkpointer=None, store=None):
                     "artifact_export": {
                         "allowed_decisions": ["approve", "reject"],
                         "description": describe_artifact_export,
+                    },
+                    "deck_create": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "description": describe_deck_create,
                     },
                 }
             ),

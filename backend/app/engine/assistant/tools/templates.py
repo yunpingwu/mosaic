@@ -161,10 +161,11 @@ async def artifact_export(
     workspace: Annotated[str | None, InjectedState("workspace")] = None,
     task_id: Annotated[str | None, InjectedState("task_id")] = None,
 ) -> tuple[str, dict]:
-    """把任务目录内的文件导出为 md/docx/pptx/xlsx/pdf。
+    """把任务目录内已有文件导出为 md/docx/pptx/xlsx/pdf。
 
     source 是任务沙箱内的相对路径；format 为 md/docx/pptx/xlsx/pdf。
-    PDF 依赖服务器安装 LibreOffice，缺失时会返回能力提示。
+    从零制作设计型 PPT 请用 ``deck_create``；本工具只做已有文件的格式转换/
+    快速 Markdown 导出。PDF 依赖服务器安装 LibreOffice，缺失时会返回能力提示。
     """
     try:
         source_path = file_tools._resolve(workspace, task_id, source)

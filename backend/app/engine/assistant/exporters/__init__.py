@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 from app.engine.assistant.exporters.convert import export_artifact
+from app.engine.assistant.exporters.deck import render_deck
 from app.engine.assistant.exporters.errors import ExportError
+from app.engine.assistant.exporters.models import Deck
 from app.engine.assistant.exporters.office_pdf import to_pdf
 
-__all__ = ["ExportError", "export_artifact", "to_pdf"]
+__all__ = ["Deck", "ExportError", "export_artifact", "render_deck", "to_pdf"]
