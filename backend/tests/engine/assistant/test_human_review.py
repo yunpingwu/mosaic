@@ -86,6 +86,30 @@ def test_artifact_export_description_lists_source_and_format() -> None:
     assert "artifacts/报告.md" in description and "docx" in description
 
 
+def test_workbook_create_description_lists_sheets_and_rows() -> None:
+    tool_call = {
+        "name": "workbook_create",
+        "args": {
+            "output_name": "指标.xlsx",
+            "workbook": {
+                "title": "月度指标",
+                "theme": "warm-sand",
+                "sheets": [
+                    {"name": "指标", "rows": [["a"], ["b"]]},
+                    {"name": "明细", "rows": [["c"]]},
+                ],
+            },
+        },
+    }
+
+    description = human_review.describe_workbook_create(tool_call, {}, None)
+
+    assert "指标.xlsx" in description and "月度指标" in description
+    assert "warm-sand" in description
+    assert "指标、明细" in description
+    assert "数据行数：3" in description
+
+
 def test_document_create_description_lists_title_and_sections() -> None:
     tool_call = {
         "name": "document_create",

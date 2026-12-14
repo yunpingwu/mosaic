@@ -63,43 +63,52 @@ def parse_xlsx(state: ParserState) -> dict:
 
 
 def _extract_xlsx(path: Path, builder: DocumentBuilder) -> None:
-    workbook = load_workbook(filename=str(path), read_only=True, data_only=True)
+    values = load_workbook(filename=str(path), read_only=True, data_only=True)
+    formulas = load_workbook(filename=str(path), read_only=True, data_only=False)
     try:
-        for sheet in workbook.worksheets:
-            rows, width, truncated = _sheet_rows(sheet)
+        for value_sheet, formula_sheet in zip(values.worksheets, formulas.worksheets, strict=True):
+            rows, width, truncated = _sheet_rows(value_sheet, formula_sheet)
             if not rows:
-                builder.warnings.append(f"xlsx_empty_sheet:{sheet.title}")
+                builder.warnings.append(f"xlsx_empty_sheet:{value_sheet.title}")
                 continue
             if truncated:
-                builder.warnings.append(f"xlsx_truncated_sheet:{sheet.title}")
-            builder.heading(sheet.title, 1)
+                builder.warnings.append(f"xlsx_truncated_sheet:{value_sheet.title}")
+            builder.heading(value_sheet.title, 1)
             builder.table(
                 rows_to_markdown(rows),
                 meta={
                     "format": "markdown",
-                    "sheet": sheet.title,
+                    "sheet": value_sheet.title,
                     "rows": len(rows),
                     "cols": width,
                     "truncated": truncated,
                 },
             )
     finally:
-        workbook.close()
+        values.close()
+        formulas.close()
     if not builder.blocks:
         raise IngestionError(f"XLSX 未解析出内容: {path}")
 
 
-def _sheet_rows(sheet) -> tuple[list[list[str]], int, bool]:
-    """读单表：跳过空行、截断超限行列、裁掉尾部空列。"""
+def _sheet_rows(value_sheet, formula_sheet) -> tuple[list[list[str]], int, bool]:
+    """读单表：有缓存值用值，公式无缓存值时回退公式文本；跳过空行、截断超限。"""
     rows: list[list[str]] = []
     truncated = False
-    for index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+    value_rows = value_sheet.iter_rows(values_only=True)
+    formula_rows = formula_sheet.iter_rows(values_only=True)
+    for index, (value_row, formula_row) in enumerate(zip(value_rows, formula_rows, strict=False), start=1):
         if index > MAX_ROWS:
             truncated = True
             break
-        if len(row) > MAX_COLS:
+        if len(value_row) > MAX_COLS:
             truncated = True
-        values = [_cell_text(value) for value in row[:MAX_COLS]]
+        values: list[str] = []
+        for value, formula in zip(value_row[:MAX_COLS], formula_row[:MAX_COLS], strict=False):
+            if value is None and isinstance(formula, str) and formula.startswith("="):
+                values.append(_cell_text(formula))
+            else:
+                values.append(_cell_text(value))
         if any(values):
             rows.append(values)
     if not rows:

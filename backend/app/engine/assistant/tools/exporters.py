@@ -14,7 +14,15 @@ from typing import Annotated
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from app.engine.assistant.exporters import Deck, Document, ExportError, render_deck, render_document
+from app.engine.assistant.exporters import (
+    Deck,
+    Document,
+    ExportError,
+    Workbook,
+    render_deck,
+    render_document,
+    render_workbook,
+)
 from app.engine.assistant.tools import files as file_tools
 from app.engine.core import logger
 from app.engine.trace import mark_tool
@@ -121,4 +129,54 @@ async def document_create(
     return content, artifact
 
 
-__all__ = ["deck_create", "document_create"]
+@tool(response_format="content_and_artifact")
+async def workbook_create(
+    workbook: Workbook,
+    output_name: str = "workbook.xlsx",
+    workspace: Annotated[str | None, InjectedState("workspace")] = None,
+    task_id: Annotated[str | None, InjectedState("task_id")] = None,
+) -> tuple[str, dict]:
+    """从结构化工作簿生成 XLSX（多 sheet、列类型、数字格式、公式、汇总、冻结、筛选）。
+
+    从零做表格优先用本工具；Markdown → artifact_export 只适合快速草稿。
+    workbook 结构：{title?, theme?, sheets:[{name, columns:[...], rows, footer_rows?}]}；
+    columns 的 type 取 text/integer/number/currency/percent/date；以 ``=`` 开头的
+    字符串按公式写入，由 Excel/LibreOffice 打开时计算。
+    """
+    name = output_name.strip() or "workbook.xlsx"
+    if not Path(name).suffix:
+        name += ".xlsx"
+    if Path(name).suffix.lower() != ".xlsx":
+        return f"（输出文件需以 .xlsx 结尾：{output_name!r}）", {}
+    try:
+        output = file_tools._resolve(workspace, task_id, name)
+    except ValueError as exc:
+        return f"（输出文件名非法：{exc}）", {}
+
+    try:
+        result = render_workbook(workbook, output)
+    except ExportError as exc:
+        return f"（XLSX 生成失败：{exc}）", {}
+
+    rel_path = _rel_path(output, workspace, task_id)
+    content = (
+        f"已生成 XLSX：{rel_path}（{result['sheets']} 个工作表，{result['rows']} 行数据，"
+        f"主题 {result['theme']}，{output.stat().st_size} 字节）"
+    )
+    if result["warnings"]:
+        content += "\n" + "\n".join(f"- {warning}" for warning in result["warnings"])
+    artifact = {
+        "type": "artifact",
+        "path": str(output),
+        "rel_path": rel_path,
+        "filename": output.name,
+        "format": "xlsx",
+        "sheets": result["sheets"],
+        "theme": result["theme"],
+    }
+    mark_tool(filename=output.name, sheets=result["sheets"], theme=result["theme"])
+    logger.info(f"workbook_create → {rel_path} ({result['sheets']} sheets, {result['rows']} rows)")
+    return content, artifact
+
+
+__all__ = ["deck_create", "document_create", "workbook_create"]

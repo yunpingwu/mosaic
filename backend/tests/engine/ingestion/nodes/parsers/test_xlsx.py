@@ -43,6 +43,22 @@ def test_xlsx_extracts_sheets_and_tables(upload_dir, work_dir, parser_state) -> 
     assert "第二页" in tables[1].text
 
 
+def test_xlsx_formula_without_cache_is_visible(upload_dir, work_dir, parser_state) -> None:
+    path = upload_dir / "formula.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "公式"
+    sheet.append(["名称", "结果"])
+    sheet.append(["测试", "=1+1"])
+    workbook.save(path)
+
+    out = parse_xlsx(parser_state(upload_dir, work_dir, [path]))
+
+    document = load_ir(Path(out["ir_paths"][0]))
+    table = next(block for block in document.blocks if block.block_type == "table")
+    assert "=1+1" in table.text
+
+
 def test_empty_xlsx_fails(upload_dir, work_dir, parser_state) -> None:
     path = upload_dir / "empty.xlsx"
     Workbook().save(path)

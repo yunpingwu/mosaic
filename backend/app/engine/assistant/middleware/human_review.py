@@ -162,6 +162,28 @@ def describe_document_create(tool_call: dict, state: Any, runtime: Any) -> str:
     )
 
 
+def describe_workbook_create(tool_call: dict, state: Any, runtime: Any) -> str:
+    """结构化 XLSX 生成的确认说明：输出名、标题、工作表与数据行数。"""
+    args = (tool_call or {}).get("args") or {}
+    workbook = args.get("workbook")
+    if hasattr(workbook, "model_dump"):
+        workbook = workbook.model_dump()
+    if not isinstance(workbook, dict):
+        workbook = {}
+    sheets = workbook.get("sheets") if isinstance(workbook.get("sheets"), list) else []
+    names = [str(sheet.get("name") or "") for sheet in sheets if isinstance(sheet, dict)]
+    rows = sum(len(sheet.get("rows") or []) for sheet in sheets if isinstance(sheet, dict))
+    return "\n".join(
+        [
+            f"生成 XLSX：{args.get('output_name') or 'workbook.xlsx'}",
+            f"标题：{workbook.get('title') or '（未指定）'}",
+            f"主题：{workbook.get('theme') or 'business-blue'}",
+            f"工作表：{'、'.join(name for name in names if name) or '—'}",
+            f"数据行数：{rows}",
+        ]
+    )
+
+
 __all__ = [
     "DELIVERABLE_DIR",
     "SCRATCH_DIR",
@@ -170,6 +192,7 @@ __all__ = [
     "describe_document_create",
     "describe_file_write",
     "describe_template_fill",
+    "describe_workbook_create",
     "file_write_needs_review",
     "is_scratch_path",
 ]

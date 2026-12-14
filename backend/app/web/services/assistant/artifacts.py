@@ -16,6 +16,7 @@ import mimetypes
 import os
 import shutil
 import tempfile
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -169,20 +170,37 @@ def _csv_rows(source: Path) -> tuple[list[list[str]], bool]:
 def _cell_text(value: object) -> str:
     if value is None:
         return ""
-    text = str(value).replace("\r\n", " ").replace("\n", " ").strip()
+    if isinstance(value, datetime):
+        text = value.strftime("%Y-%m-%d %H:%M") if (value.hour or value.minute) else value.strftime("%Y-%m-%d")
+    elif isinstance(value, date):
+        text = value.strftime("%Y-%m-%d")
+    else:
+        text = str(value).replace("\r\n", " ").replace("\n", " ").strip()
     return text[:_CELL_CHARS] + ("…" if len(text) > _CELL_CHARS else "")
 
 
-def _sheet_rows(sheet) -> tuple[list[list[str]], bool]:
+def _sheet_rows(value_sheet, formula_sheet) -> tuple[list[list[str]], bool]:
+    """合并 value/formula 两个视图：有缓存值用值，公式无缓存值时显示公式文本。
+
+    生成的 XLSX 公式没有缓存值（openpyxl 不计算），只用 data_only=True 会看到空白；
+    这里同时保留公式视图，让预览至少能显示 ``=SUM(...)``。
+    """
     rows: list[list[str]] = []
     truncated = False
-    for index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+    value_rows = value_sheet.iter_rows(values_only=True)
+    formula_rows = formula_sheet.iter_rows(values_only=True)
+    for index, (value_row, formula_row) in enumerate(zip(value_rows, formula_rows, strict=False), start=1):
         if index > _SHEET_ROWS:
             truncated = True
             break
-        if len(row) > _SHEET_COLS:
+        if len(value_row) > _SHEET_COLS:
             truncated = True
-        values = [_cell_text(value) for value in row[:_SHEET_COLS]]
+        values: list[str] = []
+        for value, formula in zip(value_row[:_SHEET_COLS], formula_row[:_SHEET_COLS], strict=False):
+            if value is None and isinstance(formula, str) and formula.startswith("="):
+                values.append(_cell_text(formula))
+            else:
+                values.append(_cell_text(value))
         if any(values):
             rows.append(values)
     if not rows:
@@ -196,16 +214,18 @@ def _sheet_rows(sheet) -> tuple[list[list[str]], bool]:
 
 
 def _read_sheets(source: Path) -> list[dict]:
-    workbook = load_workbook(filename=str(source), read_only=True, data_only=True)
+    values = load_workbook(filename=str(source), read_only=True, data_only=True)
+    formulas = load_workbook(filename=str(source), read_only=True, data_only=False)
     try:
         sheets: list[dict] = []
-        for sheet in workbook.worksheets:
-            rows, truncated = _sheet_rows(sheet)
+        for value_sheet, formula_sheet in zip(values.worksheets, formulas.worksheets, strict=True):
+            rows, truncated = _sheet_rows(value_sheet, formula_sheet)
             if rows:
-                sheets.append({"name": sheet.title, "rows": rows, "truncated": truncated})
+                sheets.append({"name": value_sheet.title, "rows": rows, "truncated": truncated})
         return sheets
     finally:
-        workbook.close()
+        values.close()
+        formulas.close()
 
 
 async def _ensure_pdf(task_id: str, user_id: int, source: Path, version: str) -> Path:

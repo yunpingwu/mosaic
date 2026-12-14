@@ -6,7 +6,7 @@ from app.engine.assistant.tools.attachments import (
     attachment_read,
 )
 from app.engine.assistant.tools.clarify import ask_clarification
-from app.engine.assistant.tools.exporters import deck_create, document_create
+from app.engine.assistant.tools.exporters import deck_create, document_create, workbook_create
 from app.engine.assistant.tools.files import (
     append_file,
     edit_file,
@@ -44,6 +44,7 @@ ASSISTANT_TOOLS = [
     artifact_export,
     deck_create,
     document_create,
+    workbook_create,
     ask_clarification,
     write_file,
     append_file,
@@ -71,6 +72,7 @@ __all__ = [
     "artifact_export",
     "deck_create",
     "document_create",
+    "workbook_create",
     "ask_clarification",
     "write_file",
     "append_file",

@@ -30,6 +30,7 @@ from app.engine.assistant.middleware import (
     describe_document_create,
     describe_file_write,
     describe_template_fill,
+    describe_workbook_create,
     file_write_needs_review,
     record_turn_instruction,
 )
@@ -77,6 +78,7 @@ def build_graph(checkpointer=None, store=None):
             ToolCallLimitMiddleware(tool_name="artifact_export", run_limit=5),
             ToolCallLimitMiddleware(tool_name="deck_create", run_limit=3),
             ToolCallLimitMiddleware(tool_name="document_create", run_limit=3),
+            ToolCallLimitMiddleware(tool_name="workbook_create", run_limit=3),
             # 护栏：工具抛异常 → 先原地重试一次，耗尽后回官方说明文本（模型据此改参数或收尾）
             ToolRetryMiddleware(max_retries=1, on_failure="continue"),
             # 护栏：写盘分级——scratch/ 中间稿自动放行，交付物/覆盖/导出写前人工确认；
@@ -113,6 +115,10 @@ def build_graph(checkpointer=None, store=None):
                     "document_create": {
                         "allowed_decisions": ["approve", "reject"],
                         "description": describe_document_create,
+                    },
+                    "workbook_create": {
+                        "allowed_decisions": ["approve", "reject"],
+                        "description": describe_workbook_create,
                     },
                 }
             ),

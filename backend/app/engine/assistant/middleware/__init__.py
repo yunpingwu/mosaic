@@ -13,6 +13,7 @@ from app.engine.assistant.middleware.human_review import (
     describe_document_create,
     describe_file_write,
     describe_template_fill,
+    describe_workbook_create,
     file_write_needs_review,
 )
 from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
@@ -37,6 +38,7 @@ __all__ = [
     "describe_document_create",
     "describe_file_write",
     "describe_template_fill",
+    "describe_workbook_create",
     "file_write_needs_review",
     "record_turn_instruction",
 ]

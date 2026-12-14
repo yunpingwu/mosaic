@@ -3,9 +3,11 @@
 import asyncio
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook as ExcelWorkbook
 
 from app.engine.assistant.exporters.errors import ExportError
+from app.engine.assistant.exporters.models import Workbook
+from app.engine.assistant.exporters.workbook import render_workbook
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 from app.web.services.assistant import artifacts
 
@@ -53,7 +55,7 @@ def test_preview_text_markdown_and_csv(tmp_path, monkeypatch) -> None:
 
 def test_preview_xlsx_sheets(tmp_path, monkeypatch) -> None:
     root = _task_root(tmp_path, monkeypatch)
-    workbook = Workbook()
+    workbook = ExcelWorkbook()
     workbook.active.title = "数据"
     workbook.active.append(["名称", "数量"])
     workbook.active.append(["苹果", 3])
@@ -65,6 +67,27 @@ def test_preview_xlsx_sheets(tmp_path, monkeypatch) -> None:
     assert descriptor["kind"] == "sheet"
     assert [sheet["name"] for sheet in descriptor["sheets"]] == ["数据", "备注"]
     assert descriptor["sheets"][0]["rows"][1] == ["苹果", "3"]
+
+
+def test_preview_generated_xlsx_shows_formula_without_cache(tmp_path, monkeypatch) -> None:
+    root = _task_root(tmp_path, monkeypatch)
+    workbook = Workbook.model_validate(
+        {
+            "sheets": [
+                {
+                    "name": "数据",
+                    "columns": [{"header": "名称"}, {"header": "数量", "type": "integer"}],
+                    "rows": [["苹果", 3], ["香蕉", 5]],
+                    "footer_rows": [["合计", "=SUM(B2:B3)"]],
+                }
+            ]
+        }
+    )
+    render_workbook(workbook, root / "a.xlsx")
+
+    descriptor = asyncio.run(artifacts.preview_file("t1", 1, "a.xlsx"))
+
+    assert descriptor["sheets"][0]["rows"][-1] == ["合计", "=SUM(B2:B3)"]
 
 
 def test_preview_office_falls_back_to_download(tmp_path, monkeypatch) -> None:

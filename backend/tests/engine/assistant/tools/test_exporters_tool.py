@@ -2,7 +2,7 @@
 
 import asyncio
 
-from app.engine.assistant.exporters.models import Deck, Document
+from app.engine.assistant.exporters.models import Deck, Document, Workbook
 from app.engine.assistant.tools import exporters as exporter_tools
 from app.engine.assistant.tools import files as file_tools
 
@@ -26,6 +26,21 @@ def _document() -> Document:
             "author": "测试",
             "sections": [
                 {"heading": "背景", "level": 1, "blocks": [{"type": "paragraph", "text": "正文。"}]},
+            ],
+        }
+    )
+
+
+def _workbook() -> Workbook:
+    return Workbook.model_validate(
+        {
+            "title": "测试表格",
+            "sheets": [
+                {
+                    "name": "数据",
+                    "columns": [{"header": "名称"}, {"header": "数量", "type": "integer"}],
+                    "rows": [["苹果", 3]],
+                }
             ],
         }
     )
@@ -141,4 +156,43 @@ def test_document_create_rejects_escape_path(tmp_path, monkeypatch) -> None:
     )
 
     assert "非法" in content
+    assert artifact == {}
+
+
+def test_workbook_create_writes_xlsx(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    (tmp_path / "u1" / "t1").mkdir(parents=True)
+
+    content, artifact = asyncio.run(
+        exporter_tools.workbook_create.coroutine(
+            workbook=_workbook(),
+            output_name="表格",
+            workspace="u1",
+            task_id="t1",
+        )
+    )
+
+    output = tmp_path / "u1" / "t1" / "表格.xlsx"
+    assert output.is_file()
+    assert "表格.xlsx" in content and "1 个工作表" in content
+    assert artifact["type"] == "artifact"
+    assert artifact["format"] == "xlsx"
+    assert artifact["sheets"] == 1
+    assert artifact["rel_path"] == "表格.xlsx"
+
+
+def test_workbook_create_rejects_wrong_suffix(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    (tmp_path / "u1" / "t1").mkdir(parents=True)
+
+    content, artifact = asyncio.run(
+        exporter_tools.workbook_create.coroutine(
+            workbook=_workbook(),
+            output_name="表格.docx",
+            workspace="u1",
+            task_id="t1",
+        )
+    )
+
+    assert "xlsx" in content
     assert artifact == {}

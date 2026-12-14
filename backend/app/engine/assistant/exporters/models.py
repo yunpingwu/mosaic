@@ -219,3 +219,89 @@ class Document(BaseModel):
         if len(self.sections) > 30:
             raise ValueError(f"sections 最多 30 章，当前 {len(self.sections)} 章")
         return self
+
+
+SheetCell = str | int | float | bool | None
+ColumnType = Literal["text", "integer", "number", "currency", "percent", "date"]
+_INVALID_SHEET_CHARS = set("[]:*?/\\")
+
+
+class SheetColumn(BaseModel):
+    """工作表的一列：表头 + 数据类型 + 可选宽度/数字格式。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    header: str = Field(max_length=40, description="列标题")
+    type: ColumnType = Field(default="text", description="text/integer/number/currency/percent/date")
+    format: str = Field(default="", max_length=30, description="自定义 Excel 数字格式（可选）")
+    width: float | None = Field(default=None, ge=5, le=60, description="列宽 5-60（可选，缺省自动）")
+
+    @model_validator(mode="after")
+    def _check_column(self) -> SheetColumn:
+        if not self.header:
+            raise ValueError("column.header 不能为空")
+        return self
+
+
+class Sheet(BaseModel):
+    """一个工作表：首行表头 + 数据行 + 可选汇总行。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(max_length=31, description="工作表名（Excel 限 31 字符）")
+    columns: list[SheetColumn] = Field(description="列定义，1-20 列")
+    rows: list[list[SheetCell]] = Field(default_factory=list, description="数据行，0-500 行")
+    freeze_header: bool = Field(default=True, description="冻结首行")
+    auto_filter: bool = Field(default=True, description="表头自动筛选")
+    footer_rows: list[list[SheetCell]] = Field(default_factory=list, description="汇总行，0-5 行，列数与表头一致")
+
+    @model_validator(mode="after")
+    def _check_sheet(self) -> Sheet:
+        if not self.name:
+            raise ValueError("sheet.name 不能为空")
+        bad = [char for char in self.name if char in _INVALID_SHEET_CHARS]
+        if bad:
+            raise ValueError(f"sheet.name 不能包含 {''.join(bad)!r}")
+        if self.name.startswith("'") or self.name.endswith("'"):
+            raise ValueError("sheet.name 不能以单引号开头或结尾")
+        if not 1 <= len(self.columns) <= 20:
+            raise ValueError(f"工作表需要 1-20 列，当前 {len(self.columns)} 列")
+        headers = [column.header for column in self.columns]
+        duplicates = {header for header in headers if headers.count(header) > 1}
+        if duplicates:
+            raise ValueError(f"列标题重复：{'、'.join(sorted(duplicates))}")
+        if len(self.rows) > 500:
+            raise ValueError(f"单表最多 500 行数据，当前 {len(self.rows)} 行")
+        width = len(self.columns)
+        for index, row in enumerate(self.rows, start=1):
+            if len(row) != width:
+                raise ValueError(f"第 {index} 行有 {len(row)} 列，表头是 {width} 列，请补齐或删减")
+            for cell in row:
+                if isinstance(cell, str) and len(cell) > 500:
+                    raise ValueError(f"第 {index} 行有单元格超过 500 字，请拆分")
+        if len(self.footer_rows) > 5:
+            raise ValueError(f"汇总行最多 5 行，当前 {len(self.footer_rows)} 行")
+        for index, row in enumerate(self.footer_rows, start=1):
+            if len(row) != width:
+                raise ValueError(f"汇总第 {index} 行有 {len(row)} 列，表头是 {width} 列")
+        return self
+
+
+class Workbook(BaseModel):
+    """一份 XLSX：一个或多个工作表。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(default="", max_length=80, description="工作簿标题（元数据）")
+    theme: ThemeName = Field(default="business-blue", description="主题配色")
+    sheets: list[Sheet] = Field(description="工作表，1-10 个")
+
+    @model_validator(mode="after")
+    def _check_workbook(self) -> Workbook:
+        if not 1 <= len(self.sheets) <= 10:
+            raise ValueError(f"工作表需要 1-10 个，当前 {len(self.sheets)} 个")
+        names = [sheet.name.lower() for sheet in self.sheets]
+        duplicates = {name for name in names if names.count(name) > 1}
+        if duplicates:
+            raise ValueError(f"工作表名重复：{'、'.join(sorted(duplicates))}")
+        return self
