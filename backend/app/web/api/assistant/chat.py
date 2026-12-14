@@ -57,7 +57,6 @@ async def chat(
         user_profile=memory_snapshot["profile"],
         memory_enabled=not req.temporary,
         query=req.query,
-        deep=req.deep,
         decision=req.decision,
         clarify_answers=(
             [a.model_dump() for a in req.clarify_answers] if req.clarify_answers is not None else None

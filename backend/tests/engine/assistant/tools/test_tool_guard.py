@@ -28,6 +28,16 @@ class _FakeLLM:
         return self
 
 
+@pytest.fixture(autouse=True)
+def _stub_rerank(monkeypatch) -> None:
+    """检索工具现在总会接精排；单测桩掉模型打分，避免加载本地 reranker。"""
+
+    async def _passthrough(query: str, hits: list[dict], top_k: int) -> list[dict]:
+        return [{**hit, "rerank_score": 1.0} for hit in hits[:top_k]]
+
+    monkeypatch.setattr(knowledge_mod, "arerank_hits", _passthrough)
+
+
 @pytest.fixture
 def tool_rails(monkeypatch) -> list:
     """从 build_graph 抓生产装配，只留工具相关的护栏——测的就是线上那几件。"""

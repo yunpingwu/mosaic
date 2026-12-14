@@ -170,8 +170,8 @@ def hybrid_search(
     reqs = create_hybrid_search_requests(
         dense_vector=dense_vector,
         sparse_vector=sparse_vector,
-        # 底层单路召回数至少覆盖融合返回数：快速路径 limit=5 时维持 10 条（原状），
-        # 深度路径评测扩候选池（limit≥10）时按池子大小扩容，精排才有候选空间
+        # 底层单路召回数至少覆盖融合返回数：候选池（limit≥10）时按池子大小扩容，
+        # 精排才有候选空间
         limit=max(limit, 10),
         expr=expr,
     )

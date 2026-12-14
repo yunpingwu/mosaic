@@ -1,7 +1,7 @@
 """会话成本预算护栏：按 trace 的加权口径累计会话用量，超限后降级。
 
-降级动作：禁深度检索、停澄清反问、追加一条转瞬即逝的收尾说明；预算标记随
-checkpoint 持久到会话结束。四个钩子的分工见类内方法。
+降级动作：停澄清反问、追加一条转瞬即逝的收尾说明；预算标记随 checkpoint
+持久到会话结束。四个钩子的分工见类内方法。
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _tool_name(tool: Any) -> str:
 
 
 class SessionBudgetMiddleware(AgentMiddleware[AssistantState]):
-    """per-session 加权 token 预算：越线后禁深度检索、停澄清并收尾。
+    """per-session 加权 token 预算：越线后停澄清并收尾。
 
     Args:
         cost_fn: 当前请求成本的读取函数（测试注入用）；缺省读 trace 计数器。
@@ -86,7 +86,7 @@ class SessionBudgetMiddleware(AgentMiddleware[AssistantState]):
     # ── 降级（超限即持续生效）────────────────────────────
 
     async def abefore_model(self, state: AssistantState, runtime: Any) -> dict[str, Any] | None:
-        """越线时写 ``deep=False`` 与 ``budget_exhausted``（仅状态变化时返回，避免无谓写盘）。"""
+        """越线时写 ``budget_exhausted``（仅状态变化时返回，避免无谓写盘）。"""
         live = self._live_cost(state)
         if live < budget_config.limit:
             return None
@@ -98,10 +98,8 @@ class SessionBudgetMiddleware(AgentMiddleware[AssistantState]):
             updates["budget_exhausted"] = True
             logger.warning(
                 f"会话成本已用完（≈{live:.0f} >= {budget_config.limit:.0f}），"
-                "降级：禁 deep / 停追问 / 收尾说明"
+                "降级：停追问 / 收尾说明"
             )
-        if state.get("deep"):
-            updates["deep"] = False
         return updates or None
 
     async def awrap_model_call(

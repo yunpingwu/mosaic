@@ -134,7 +134,7 @@ def _request(state: dict, tools: list) -> ModelRequest:
 def test_under_limit_keeps_everything_intact() -> None:
     """未越线：before_model 不写 state，wrap_model_call 原样放行（工具表与消息都不动）。"""
     mw = SessionBudgetMiddleware(cost_fn=lambda: 0.0)
-    state = {"session_cost": 100.0, "deep": True}
+    state = {"session_cost": 100.0}
     assert asyncio.run(mw.abefore_model(state, None)) is None
 
     seen: dict = {}
@@ -150,16 +150,16 @@ def test_under_limit_keeps_everything_intact() -> None:
     assert seen["messages"] == [HumanMessage(content="问题")]
 
 
-def test_over_limit_sets_flag_and_disables_deep(monkeypatch) -> None:
-    """越线：写 budget_exhausted 与 deep=False（knowledge_search 经 InjectedState 读取）。"""
+def test_over_limit_sets_budget_exhausted(monkeypatch) -> None:
+    """越线：只写 budget_exhausted（停澄清 / 收尾说明由中间件接管）。"""
     monkeypatch.setattr(budget_config, "limit", 100.0)
     mw = SessionBudgetMiddleware(cost_fn=lambda: 0.0)
-    state = {"session_cost": 150.0, "deep": True}
+    state = {"session_cost": 150.0}
 
-    assert asyncio.run(mw.abefore_model(state, None)) == {"budget_exhausted": True, "deep": False}
+    assert asyncio.run(mw.abefore_model(state, None)) == {"budget_exhausted": True}
 
     # 已降级后不重复返回（避免每次模型调用都产生无谓的 checkpoint 写入）
-    state.update({"budget_exhausted": True, "deep": False})
+    state.update({"budget_exhausted": True})
     assert asyncio.run(mw.abefore_model(state, None)) is None
 
 

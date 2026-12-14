@@ -59,8 +59,6 @@ class AssistantState(TypedDict):
     workspace: NotRequired[str]
     # 用户本轮的要求（原话，渲染进尾部「本轮指令」）
     requirement: str
-    # 本轮深度检索档（前端「深度检索」开关传入，per-turn 覆盖）；knowledge_search 经 InjectedState 读取
-    deep: NotRequired[bool]
     # 用户画像/长期记忆注入文本（Web 每轮按 Store 刷新，M2 选择后 ≤2k 字符）
     user_profile: NotRequired[str]
     # 临时会话：False 时记忆工具不写入、轮首不注入（Web 按请求设置并随 checkpoint 锁定）
@@ -80,7 +78,7 @@ class AssistantState(TypedDict):
     # 上次折叠时当轮 trace 读数 / 所属请求 id（trace 计数器请求级，跨请求按 request_id 重新基线）
     cost_fold_mark: NotRequired[Annotated[float, PrivateStateAttr]]
     cost_fold_req: NotRequired[Annotated[str, PrivateStateAttr]]
-    # 已触发成本降级（禁 deep / 停追问 / 收尾说明），会话内持续生效
+    # 已触发成本降级（停追问 / 收尾说明），会话内持续生效
     budget_exhausted: NotRequired[bool]
 
     # —— 会话压缩（视图层，见 assistant/middleware/compaction.py）——

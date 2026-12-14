@@ -125,7 +125,7 @@ class ToolStep:
     args: dict[str, Any] | None = None
     # {"chars", "sha1", "preview", "truncated"}；成功/失败只看步级 status，不重复记
     result: dict[str, Any] | None = None
-    # 工具自定义观测的唯一入口（mark_tool 写入）：检索的 query/deep/recall/kept/chunk_ids、
+    # 工具自定义观测的唯一入口（mark_tool 写入）：检索的 query/recall/kept/chunk_ids、
     # 内部阶段 meta["phases"] 等
     meta: dict[str, Any] = field(default_factory=dict)
     status: str = "started"

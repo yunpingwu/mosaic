@@ -29,7 +29,6 @@ def _prepare(monkeypatch, values: dict, kb: dict | None, catalog: list[dict] | N
             kb=kb,
             kb_catalog=catalog,
             query="问题",
-            deep=False,
         )
     )
 

@@ -1,4 +1,4 @@
-"""rerank 精排测试：桩掉异步打分器，验证加权融合、排序、截断与空输入守卫。"""
+"""rerank 精排测试：桩掉异步打分器，验证纯精排排序、截断、空输入守卫与历史加权融合。"""
 
 import asyncio
 
@@ -9,6 +9,33 @@ from app.engine.assistant.search import rerank
 
 def _hit(doc_id: str, text: str) -> dict:
     return {"id": doc_id, "distance": 0.5, "entity": {"text": text}}
+
+
+def test_pure_rerank_orders_by_score_and_truncates(monkeypatch) -> None:
+    """线上链路：纯精排按分数降序取 top_k，首阶段顺序只影响候选集合。"""
+
+    async def _fake_scores(query: str, texts: list[str]) -> list[float]:
+        return [0.1, 0.9]
+
+    monkeypatch.setattr(rerank, "arerank_scores", _fake_scores)
+    hits = [_hit("doc_a", "指针是C语言核心概念。"), _hit("doc_b", "数组是相同类型元素集合。")]
+
+    top = asyncio.run(rerank.arerank_hits("什么是指针？", hits, top_k=1))
+
+    assert [h["id"] for h in top] == ["doc_b"]
+    assert top[0]["rerank_score"] == 0.9
+    assert "rrf_score" not in top[0] and "fusion_score" not in top[0]
+
+
+def test_pure_rerank_rejects_empty(monkeypatch) -> None:
+    async def _fake_scores(query: str, texts: list[str]) -> list[float]:
+        return []
+
+    monkeypatch.setattr(rerank, "arerank_scores", _fake_scores)
+    with pytest.raises(ValueError, match="无候选片段可精排"):
+        asyncio.run(rerank.arerank_hits("什么是指针？", [], top_k=2))
+    with pytest.raises(ValueError, match="精排查询为空"):
+        asyncio.run(rerank.arerank_hits("", [_hit("a", "x")], top_k=2))
 
 
 def _merged() -> list[dict]:

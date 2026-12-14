@@ -1,7 +1,7 @@
 /* ============================================================
    API 层：助手对话接口封装
    /assistant/chat 为 SSE 流式对话：token 答案增量 / done 收尾(含 session_id) / error 异常
-   助手按上下文自主决定是否联网/检索/写文件；检索快慢档（深度检索）是唯一由用户定的开关。
+   助手按上下文自主决定是否联网/检索/写文件。
    普通 JSON 请求走共享 axios 实例（http），SSE 流式走 fetch（axios 无法读流式 body）。
    ============================================================ */
 
@@ -132,7 +132,6 @@ async function consumeSSE(resp: Response, handlers: StreamHandlers): Promise<voi
  * @param decision 可选：'approve'|'reject'，回应上一轮停在写盘确认的会话（一次性放行/拒绝）
  * @param model 可选：自定义模型配置；缺省走服务端默认模型
  * @param clarifyAnswers 可选：回应上一轮停在澄清反问的会话，每个问题一条作答
- * @param deep 可选：本轮走深度检索档（HyDE + 精排，每次检索多约 5s）；无知识库时不生效
  * @param temporary 可选：临时会话，不读也不写长期记忆；首轮后由 thread 锁定
  * @param signal 可选：切换会话/卸载时中止当前 SSE 流
  */
@@ -144,7 +143,6 @@ export async function streamChat(
   decision?: 'approve' | 'reject',
   model?: ModelConfig,
   clarifyAnswers?: ClarifyAnswer[],
-  deep?: boolean,
   temporary?: boolean,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -158,7 +156,6 @@ export async function streamChat(
       session_id: sessionId,
       ...(decision ? { decision } : {}),
       ...(clarifyAnswers ? { clarify_answers: clarifyAnswers } : {}),
-      ...(deep ? { deep: true } : {}),
       ...(temporary ? { temporary: true } : {}),
       ...(model ? { model: model.model, base_url: model.base_url, api_key: model.api_key } : {}),
     }),

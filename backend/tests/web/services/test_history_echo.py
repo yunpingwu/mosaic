@@ -39,7 +39,7 @@ def test_history_shows_original_text_from_artifact() -> None:
             content=_STUBBED,
             tool_call_id="call_1",
             name="search_textbook",
-            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", False, _HITS, _ORIGINAL),
+            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
         ),
         AIMessage(content="指针用于间接访问……"),
     ]
@@ -58,7 +58,7 @@ def test_history_attaches_citations_to_assistant_message() -> None:
             content=_STUBBED,
             tool_call_id="call_1",
             name="knowledge_search",
-            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", False, _HITS, _ORIGINAL),
+            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
         ),
         AIMessage(content="指针用于间接访问……"),
     ]

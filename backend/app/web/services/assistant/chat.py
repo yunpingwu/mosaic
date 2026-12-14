@@ -35,7 +35,6 @@ async def prepare_chat(
     user_profile: str | None = None,
     memory_enabled: bool = True,
     query: str,
-    deep: bool,
     decision: str | None = None,
     clarify_answers: list[dict] | None = None,
 ) -> tuple[dict | Command, dict, str]:
@@ -100,7 +99,6 @@ async def prepare_chat(
         "memory_enabled": effective_memory,
         "workspace": workspace,
         "requirement": query,
-        "deep": deep,
         "messages": [HumanMessage(content=query)],
     }
 

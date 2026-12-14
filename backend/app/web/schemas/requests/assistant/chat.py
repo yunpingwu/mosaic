@@ -31,10 +31,6 @@ class ChatRequest(BaseModel):
         max_length=2000,
         description="用户问题或资料生成要求；仅在回应写盘确认/澄清反问时可留空",
     )
-    deep: bool = Field(
-        default=False,
-        description="本轮检索是否走深度档（HyDE + 精排）；由前端「深度检索」开关传入，整轮所有检索共用",
-    )
     temporary: bool = Field(
         default=False,
         description="临时会话：不注入长期记忆、不写入记忆；首轮后随 thread checkpoint 锁定",

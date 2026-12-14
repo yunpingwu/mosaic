@@ -1,8 +1,9 @@
 """知识库工具：目录、章节大纲与检索。
 
 检索工具只认逻辑 ``kb_id`` / ``default_kb_id``，物理 collection 由 Web 注入的
-``kb_catalog`` 解析；支持单库快检索、单库深度检索（HyDE + 精排）与显式跨库
-（``kb_id=\"all\"``，快速召回后 RRF 合并）。模型永远看不到 collection 名。
+``kb_catalog`` 解析；统一走「dense + sparse 混合召回 → 交叉编码精排」：
+单库召回 20 条精排取 5 条；跨库（``kb_id=\"all\"``）每库召回 10 条，RRF 合并后
+取前 20 条送精排取 5 条。模型永远看不到 collection 名。
 """
 
 from __future__ import annotations
@@ -17,11 +18,8 @@ from langgraph.prebuilt import InjectedState
 from app.engine.assistant.search.dense import (
     heading_path_expr,
     search_by_query_in_collection,
-    search_by_vectors_in_collection,
 )
-from app.engine.assistant.search.fusion import rrf_merge
-from app.engine.assistant.search.hyde import hyde_doc_generate
-from app.engine.assistant.search.rerank import arerank_chunks_weighted
+from app.engine.assistant.search.rerank import arerank_hits
 from app.engine.assistant.search.store import (
     KB_SEARCH_OUTPUT_FIELDS,
     query_heading_codes,
@@ -32,8 +30,10 @@ from app.engine.assistant.search.store import (
 from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
-from app.engine.ml import agenerate_embeddings
 from app.engine.trace import astage, mark_tool
+
+# 跨库时每个库的混合召回条数；合并后仍按 candidate_pool 截断再精排
+_CROSS_KB_PER_KB_LIMIT = 10
 
 # 正文内嵌的图片标记：切块时图片行被替换为「【图: 简介】」，此处按简介回绑 url
 _FIGURE_MARK_PATTERN = re.compile(r"【图: (.*?)】")
@@ -168,7 +168,6 @@ def _build_artifact(
     kb_id: str | None,
     kb_name: str | None,
     query: str,
-    deep: bool,
     chunks: list[dict],
     content: str,
     *,
@@ -224,7 +223,6 @@ def _build_artifact(
         "kb_id": kb_id,
         "kb_name": kb_name,
         "query": query,
-        "deep": bool(deep),
         "chunks": records,
         "citations": citations,
         "content": content,
@@ -383,7 +381,6 @@ async def knowledge_search(
     query: str | None = None,
     kb_id: str | None = None,
     chapter: str | None = None,
-    deep: Annotated[bool, InjectedState("deep")] = False,
     kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
     default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
     requirement: Annotated[str | None, InjectedState("requirement")] = None,
@@ -391,7 +388,7 @@ async def knowledge_search(
     """检索当前用户的知识库，取回答/整理资料所需的片段。
 
     query 必须自包含（把「它」「这一章」结合上文补全），缺省回退本轮原问题。
-    kb_id 缺省用默认库；传 "all" 跨库检索（最多 5 个库，先快速召回再 RRF 合并）。
+    kb_id 缺省用默认库；传 "all" 跨库检索（最多 5 个库，先各自召回再 RRF 合并）。
     chapter 传 knowledge_outline 返回的章名，按 heading_path 前缀过滤。
     返回带知识库名、章节位置与 chunk id 的片段；没有结果时换更具体的问法，不要原样重投。
     """
@@ -415,57 +412,19 @@ async def knowledge_search(
     kb_ids = [entry["kb_id"] for entry in scopes]
     kb_names = [entry["name"] for entry in scopes]
     cross_kb = len(scopes) > 1
-    mark_tool(kb_ids=kb_ids, query=search_query, deep=bool(deep), cross_kb=cross_kb)
-    logger.info(
-        f"knowledge_search({','.join(kb_names)}, {search_query!r}, deep={deep}, cross={cross_kb})"
-    )
+    mark_tool(kb_ids=kb_ids, query=search_query, cross_kb=cross_kb)
+    logger.info(f"knowledge_search({','.join(kb_names)}, {search_query!r}, cross={cross_kb})")
 
     try:
-        if deep and not cross_kb:
-            entry = scopes[0]
-            collection_name = entry["collection_name"]
-            # 深度路径：两路召回（混合 + HyDE，各扩候选池）→ RRF 融合 → 精排 TOP-K
-            async with astage("hyde_ms"):
-                hyde_doc = await hyde_doc_generate(search_query)
-            # 一次批量：query 与 hyde_doc 的向量合并计算，省一次模型前向（embedding_ms 只累加一次）
-            embeddings = await agenerate_embeddings([search_query, hyde_doc + search_query])
-            embedding_chunks = await search_by_vectors_in_collection(
-                collection_name,
-                embeddings["dense"][0],
-                embeddings["sparse"][0],
-                expr=heading_path_expr(chapter),
-                output_fields=KB_SEARCH_OUTPUT_FIELDS,
-                limit=rerank_config.candidate_pool,
-            )
-            hyde_chunks = await search_by_vectors_in_collection(
-                collection_name,
-                embeddings["dense"][1],
-                embeddings["sparse"][1],
-                output_fields=KB_SEARCH_OUTPUT_FIELDS,
-                limit=rerank_config.candidate_pool,
-            )
-            merged = await rrf_merge(embedding_chunks, hyde_chunks)
-            mark_tool(recall=len(merged))
-            try:
-                async with astage("rerank_ms"):
-                    # 交叉编码打分后与 RRF 分数加权融合（精排微调而非覆盖），只对返回结果截断
-                    hits = await arerank_chunks_weighted(
-                        search_query, merged, rerank_config.top_k, rerank_config.fusion_alpha
-                    )
-            except Exception as exc:  # 精排降级：回退 RRF 融合结果，不阻断
-                logger.warning(f"deep 检索精排失败，回退 RRF：{exc}")
-                hits = [item["hit"] for item in merged][: rerank_config.top_k]
-            # 正文命中后按节补拉代码块；补拉结果也要带来源库，供多库引用
-            hits = _enrich_hits_with_section_codes(collection_name, hits)
-            hits = [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in hits]
-        else:
+        if cross_kb:
+            # 跨库：每库混合召回 10 条 → 节内代码补拉 → RRF 合并 → 截断到候选池送精排
             scope_hits: list[tuple[dict, list[dict]]] = []
             for entry in scopes:
                 collection_name = entry["collection_name"]
                 chunks = await search_by_query_in_collection(
                     collection_name,
                     search_query,
-                    limit=10 if cross_kb else 5,
+                    limit=_CROSS_KB_PER_KB_LIMIT,
                     expr=heading_path_expr(chapter),
                     output_fields=KB_SEARCH_OUTPUT_FIELDS,
                 )
@@ -474,21 +433,37 @@ async def knowledge_search(
                     (entry, [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in chunks])
                 )
             merged = _rrf_merge_multi(scope_hits)
-            mark_tool(recall=len(merged))
-            picked = merged[: rerank_config.top_k]
-            if deep and cross_kb:
-                try:
-                    async with astage("rerank_ms"):
-                        hits = await arerank_chunks_weighted(
-                            search_query, picked, rerank_config.top_k, rerank_config.fusion_alpha
-                        )
-                except Exception as exc:
-                    logger.warning(f"跨库精排失败，回退 RRF：{exc}")
-                    hits = [item["hit"] for item in picked]
-            else:
-                hits = [item["hit"] for item in picked]
+            candidates = [item["hit"] for item in merged[: rerank_config.candidate_pool]]
+        else:
+            # 单库：dense + sparse 混合召回候选池（20 条）→ 精排取 top_k（5 条）→ 节内代码补拉
+            entry = scopes[0]
+            collection_name = entry["collection_name"]
+            chunks = await search_by_query_in_collection(
+                collection_name,
+                search_query,
+                limit=rerank_config.candidate_pool,
+                expr=heading_path_expr(chapter),
+                output_fields=KB_SEARCH_OUTPUT_FIELDS,
+            )
+            candidates = [
+                {**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in chunks
+            ]
+
+        mark_tool(recall=len(candidates))
+        if candidates:
+            try:
+                async with astage("rerank_ms"):
+                    hits = await arerank_hits(search_query, candidates, rerank_config.top_k)
+            except Exception as exc:  # 精排降级：回退首阶段顺序，不阻断检索
+                logger.warning(f"检索精排失败，回退首阶段 TOP{rerank_config.top_k}：{exc}")
+                hits = candidates[: rerank_config.top_k]
+        else:
+            hits = []
+        if not cross_kb:
+            hits = _enrich_hits_with_section_codes(collection_name, hits)
+            hits = [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in hits]
     except Exception as exc:
-        logger.warning(f"knowledge_search({query!r}, deep={deep}) 失败: {exc}")
+        logger.warning(f"knowledge_search({query!r}, cross={cross_kb}) 失败: {exc}")
         # 交给图上的官方 ToolRetryMiddleware：先原地重试一次，耗尽后由它把说明文本回给模型
         raise RuntimeError(f"知识库检索失败: {type(exc).__name__}: {exc}") from exc
 
@@ -504,7 +479,6 @@ async def knowledge_search(
         scopes[0]["kb_id"] if single else None,
         scopes[0]["name"] if single else None,
         search_query,
-        deep,
         hits,
         content,
         kb_ids=kb_ids,

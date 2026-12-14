@@ -33,8 +33,8 @@ async def _warmup_embedding_model() -> None:
     """预热本地 embedding 单例，把冷启动延迟消化在启动阶段。
 
     模型是懒加载单例，若不预热，首个检索请求会背数秒~十几秒的权重加载与首次前向
-    开销。预热失败仅告警降级，不阻断启动（回退到首个请求懒加载）。Reranker 只在
-    深度检索时用到，保持懒加载，不占启动时间。
+    开销。预热失败仅告警降级，不阻断启动（回退到首个请求懒加载）。Reranker 首次
+    精排时才懒加载，不占启动时间。
     """
     # 延迟导入：仅预热阶段加载模型模块，保持启动装配轻量
     from app.engine.ml.embedding import agenerate_embeddings

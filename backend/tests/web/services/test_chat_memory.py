@@ -26,7 +26,6 @@ def test_temporary_thread_clears_profile_even_if_request_omits_flag(monkeypatch)
             kb=None,
             user_profile="不该注入的记忆",
             query="继续",
-            deep=False,
         )
     )
 

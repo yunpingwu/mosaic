@@ -64,8 +64,6 @@ interface ChatMsg {
 const messages = ref<ChatMsg[]>([])
 const isPending = ref(false)
 const draft = ref('')
-/** 深度检索档：本轮请求传给后端，整轮检索共用（后端 deep 默认 false） */
-const deepSearch = ref(false)
 /** 临时会话：不读/不写长期记忆；首轮后与知识库一样锁定 */
 const temporarySession = ref(false)
 /** 写盘确认（助手要写文件生成资料时弹出） */
@@ -499,7 +497,6 @@ function startNewSession(preselect: KnowledgeBase | null = null): void {
   scopeMenuOpen.value = false
   scopeQuery.value = ''
   temporarySession.value = false
-  if (!selectedKb.value) deepSearch.value = false
   void scrollToBottom()
   inputEl.value?.focus()
 }
@@ -529,7 +526,6 @@ async function openSession(sessionId: string): Promise<void> {
     const history = await fetchHistory(sessionId)
     selectedKb.value = fallbackKb(history.kb_id, history.kb_name)
     temporarySession.value = history.memory_enabled === false
-    if (!selectedKb.value) deepSearch.value = false
     // 后端已限制 50 轮，前端再切片兜底；历史无欢迎语；assistant 消息预渲染 markdown
     messages.value = history.messages
       .slice(-100)
@@ -605,7 +601,6 @@ function clearKb(): void {
   selectedKb.value = null
   scopeMenuOpen.value = false
   scopeQuery.value = ''
-  deepSearch.value = false
   // 清掉入口带来的 ?kb=，否则下一次新建会话又会把它预选回来
   if (route.query.kb) {
     const query = { ...route.query }
@@ -746,7 +741,6 @@ async function send(): Promise<void> {
       undefined,
       currentModel(),
       undefined,
-      selectedKb.value ? deepSearch.value : false,
       temporarySession.value,
       turn.controller.signal,
     )
@@ -783,7 +777,6 @@ async function submitClarify(): Promise<void> {
       undefined,
       currentModel(),
       answers,
-      undefined,
       temporarySession.value,
       turn.controller.signal,
     )
@@ -814,7 +807,6 @@ async function resumeTurn(approved: boolean): Promise<void> {
       turn.handlers,
       approved ? 'approve' : 'reject',
       currentModel(),
-      undefined,
       undefined,
       temporarySession.value,
       turn.controller.signal,
@@ -1199,20 +1191,6 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-
-            <!-- 深度检索档：选了知识库才有效；本轮所有检索走 HyDE+精排，每次检索多 ~5s -->
-            <button
-              v-if="selectedKb"
-              class="deep-toggle"
-              type="button"
-              :class="{ 'is-on': deepSearch }"
-              :disabled="isPending"
-              :title="deepSearch ? '本轮检索走深度档（更准，每次检索多约 5 秒），点击切回快检索' : '本轮检索走快档，点击开启深度档（更准，每次检索多约 5 秒）'"
-              @click="deepSearch = !deepSearch"
-            >
-              <span class="deep-dot" aria-hidden="true" />
-              <span>深度检索</span>
-            </button>
 
             <!-- 临时会话：不读也不写长期记忆；首轮后锁定 -->
             <button

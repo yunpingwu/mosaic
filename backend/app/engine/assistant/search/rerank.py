@@ -1,4 +1,9 @@
-"""精排：对 RRF 融合后的候选做交叉编码打分，并与 RRF 分数加权融合取 TOP-K。"""
+"""精排：对首阶段混合召回候选做交叉编码打分并取 TOP-K。
+
+当前线上链路是「单路 hybrid 召回 20 条 → 纯精排 → 5 条」：首阶段只负责找全候选，
+精排分独立决定最终顺序（不再与 RRF/首阶段分数加权）。``arerank_chunks_weighted``
+保留给 eval/rag 历史配置复现旧结果。
+"""
 
 from __future__ import annotations
 
@@ -13,6 +18,32 @@ def _extract_texts(chunks: list[dict]) -> list[str]:
         entity = hit.get("entity") or hit
         texts.append((entity.get("text") or "").strip())
     return texts
+
+
+def _rank_and_truncate(chunks: list[dict], rerank_scores: list[float], top_k: int) -> list[dict]:
+    """按精排分降序（稳定排序）截取 TOP-K，并挂上 rerank_score。"""
+    ranked = []
+    for hit, score in zip(chunks, rerank_scores, strict=True):
+        item = dict(hit)
+        item["rerank_score"] = float(score)
+        ranked.append(item)
+    ranked.sort(key=lambda h: h["rerank_score"], reverse=True)
+    return ranked[:top_k]
+
+
+async def arerank_hits(query: str, hits: list[dict], top_k: int) -> list[dict]:
+    """纯精排：对首阶段召回候选打分并返回 TOP-K（首阶段分数只用于候选截断）。"""
+    if not hits:
+        raise ValueError("无候选片段可精排")
+    if not query:
+        raise ValueError("精排查询为空")
+    texts = _extract_texts(hits)
+    rerank_scores = await arerank_scores(query, texts)
+    logger.info(
+        f"精排完成：{len(hits)} 条候选 → TOP{top_k}，"
+        f"rerank {min(rerank_scores):.3f}~{max(rerank_scores):.3f}"
+    )
+    return _rank_and_truncate(hits, rerank_scores, top_k)
 
 
 def _fuse_and_truncate(

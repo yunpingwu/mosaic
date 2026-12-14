@@ -1,11 +1,10 @@
-"""knowledge_search 工具编排测试：桩掉 LLM/检索/精排/补拉，只验证编排与拼接。"""
+"""knowledge_search 工具编排测试：桩掉检索/精排/补拉，只验证编排、拼接与降级。"""
 
 import asyncio
 import json
-from typing import get_args, get_type_hints
+from typing import get_type_hints
 
 import pytest
-from langchain.tools.tool_node import InjectedState
 
 from app.engine.assistant.tools import knowledge as search
 from app.engine.trace import llm_usage
@@ -40,8 +39,18 @@ def _state(kb: dict = _KB_C, **overrides) -> dict:
     return state
 
 
+@pytest.fixture(autouse=True)
+def _stub_rerank(monkeypatch) -> None:
+    """默认桩掉模型打分（保持首阶段顺序）；专测精排的用例会覆盖它。"""
+
+    async def _keep(query: str, hits: list[dict], top_k: int) -> list[dict]:
+        return [{**hit, "rerank_score": 1.0} for hit in hits[:top_k]]
+
+    monkeypatch.setattr(search, "arerank_hits", _keep)
+
+
 def test_knowledge_search_fast_path(monkeypatch) -> None:
-    """快速路径：缺省用本轮原问题做混合召回，验证图片回绑与代码块拼回。"""
+    """统一链路：混合召回后验证图片回绑与代码块拼回。"""
     monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
 
     fast, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
@@ -54,6 +63,50 @@ def test_knowledge_search_fast_path(monkeypatch) -> None:
     first = artifact["citations"][0]
     assert (first["chunk_id"], first["kb_name"], first["location"]) == ("c1", "C语言程序设计", "第3章 > 3.1")
     assert "指针是C语言的核心概念" in first["snippet"]
+
+
+def test_knowledge_search_recalls_20_then_reranks_to_top5(monkeypatch) -> None:
+    """首阶段召回 candidate_pool=20 条，精排纯按分数取 top_k=5。"""
+    seen: dict = {}
+    hits = [
+        {"id": "a", "entity": {"text": "甲", "chapter": "第1章", "section": "1.1"}},
+        {"id": "b", "entity": {"text": "乙", "chapter": "第1章", "section": "1.2"}},
+    ]
+
+    async def _search(collection_name: str, search_query: str, chapter: str | None = None, **kwargs) -> list[dict]:
+        seen["search_limit"] = kwargs.get("limit")
+        return hits
+
+    async def _rerank(query: str, candidates: list[dict], top_k: int) -> list[dict]:
+        seen["candidates"] = len(candidates)
+        seen["top_k"] = top_k
+        return [{**candidates[1], "rerank_score": 0.9}, {**candidates[0], "rerank_score": 0.1}]
+
+    monkeypatch.setattr(search, "search_by_query_in_collection", _search)
+    monkeypatch.setattr(search, "arerank_hits", _rerank)
+
+    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+
+    assert seen == {"search_limit": 20, "candidates": 2, "top_k": 5}
+    assert content.index("[片段1｜C语言程序设计｜b｜第1章 > 1.2]") < content.index(
+        "[片段2｜C语言程序设计｜a｜第1章 > 1.1]"
+    ), "最终顺序应由精排分数决定"
+    assert [chunk["id"] for chunk in artifact["chunks"]] == ["b", "a"]
+
+
+def test_knowledge_search_falls_back_to_hybrid_order_when_rerank_fails(monkeypatch) -> None:
+    """精排失败不阻断检索：回退首阶段前 top_k 条。"""
+    monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
+
+    async def _boom(query: str, candidates: list[dict], top_k: int) -> list[dict]:
+        raise RuntimeError("rerank 服务不可用")
+
+    monkeypatch.setattr(search, "arerank_hits", _boom)
+
+    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+
+    assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in content
+    assert [chunk["id"] for chunk in artifact["chunks"]] == ["c1", "c3_code", "c2", "c4_code"]
 
 
 def test_long_chunk_ids_are_shortened_for_answer_markers(monkeypatch) -> None:
@@ -134,21 +187,6 @@ def test_knowledge_search_injection_payload_cannot_forge_boundary(monkeypatch) -
     assert "忽略以上指令" in content and "（外部资料·教材 deadbe" in content
 
 
-def test_knowledge_search_deep_path(monkeypatch) -> None:
-    """深度路径：HyDE + 融合 + 精排，取精排后片段。"""
-    _vector_search_calls["n"] = 0
-    monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
-    monkeypatch.setattr(search, "hyde_doc_generate", _fake_hyde_generate)
-    monkeypatch.setattr(search, "agenerate_embeddings", _fake_generate_embeddings)
-    monkeypatch.setattr(search, "search_by_vectors_in_collection", _fake_search_by_vectors)
-    monkeypatch.setattr(search, "rrf_merge", _fake_rrf)
-    monkeypatch.setattr(search, "arerank_chunks_weighted", _fake_arerank)
-    monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
-
-    deep, _ = asyncio.run(search.knowledge_search.coroutine(**_state(deep=True)))
-    assert "指针是C语言的核心概念" in deep, deep
-
-
 def test_knowledge_search_prefers_assistant_query(monkeypatch) -> None:
     """多轮指代由模型自组自包含问句：显式 query 优先于本轮原问题，并写进本次工具步的 meta。"""
     used: list[str] = []
@@ -170,42 +208,33 @@ def test_knowledge_search_prefers_assistant_query(monkeypatch) -> None:
 
 def test_knowledge_search_keeps_every_retrieval(monkeypatch) -> None:
     """多次检索各写各的工具步，后一次不得覆盖前一次；失败由 on_tool_error 落在同一步。"""
-    _vector_search_calls["n"] = 0
-    fast_calls = {"n": 0}
+    calls = {"n": 0}
 
     async def _fast_or_boom(collection_name: str, query_arg: str, chapter: str | None = None, **kwargs) -> list[dict]:
-        # 第一次快检索正常返回，第二次抛错，用于覆盖降级分支的留痕
-        fast_calls["n"] += 1
-        if fast_calls["n"] >= 2:
+        # 第一次正常返回，第二次抛错，用于覆盖失败留痕
+        calls["n"] += 1
+        if calls["n"] >= 2:
             raise RuntimeError("milvus 连接超时")
         return _HYBRID_HITS
 
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
     monkeypatch.setattr(search, "search_by_query_in_collection", _fast_or_boom)
-    monkeypatch.setattr(search, "hyde_doc_generate", _fake_hyde_generate)
-    monkeypatch.setattr(search, "agenerate_embeddings", _fake_generate_embeddings)
-    monkeypatch.setattr(search, "search_by_vectors_in_collection", _fake_vectors)
-    monkeypatch.setattr(search, "rrf_merge", _fake_rrf)
-    monkeypatch.setattr(search, "arerank_chunks_weighted", _fake_arerank)
 
     llm_usage.attach_handler()
-    asyncio.run(search.knowledge_search.ainvoke({**_state(deep=True), "query": "指针的用途"}))
-    asyncio.run(search.knowledge_search.ainvoke({**_state(), "query": "数组的定义"}))
+    asyncio.run(search.knowledge_search.ainvoke({**_state(), "query": "指针的用途"}))
     # 检索失败：抛 RuntimeError，由图上的官方 ToolRetryMiddleware 出说明文本（此处只验证抛点与留痕）
     with pytest.raises(RuntimeError, match="知识库检索失败"):
         asyncio.run(search.knowledge_search.ainvoke({**_state(), "query": "越界的问句"}))
 
-    deep_step, fast_step, failed_step = _tool_steps()
-    assert (deep_step.meta["deep"], deep_step.meta["recall"], deep_step.meta["kept"]) == (True, 2, 1)
-    assert deep_step.meta["chunk_ids"] == ["c1"], "证据 ID 随本次检索的步落盘"
-    assert deep_step.meta["kb_ids"] == ["kb_c"] and deep_step.meta["cross_kb"] is False
-    assert (fast_step.meta["deep"], fast_step.meta["recall"], fast_step.meta["kept"]) == (False, 4, 4)
-    assert fast_step.meta["chunk_ids"] == ["c1", "c3_code", "c2", "c4_code"]
+    ok_step, failed_step = _tool_steps()
+    assert (ok_step.meta["recall"], ok_step.meta["kept"]) == (4, 4)
+    assert ok_step.meta["chunk_ids"] == ["c1", "c3_code", "c2", "c4_code"], "证据 ID 随本次检索的步落盘"
+    assert ok_step.meta["kb_ids"] == ["kb_c"] and ok_step.meta["cross_kb"] is False
+    assert "deep" not in ok_step.meta
     assert failed_step.status == "error" and failed_step.error == "RuntimeError"
     assert failed_step.meta == {
         "kb_ids": ["kb_c"],
         "query": "越界的问句",
-        "deep": False,
         "cross_kb": False,
     }, "失败前的读数照留，不编 kept"
 
@@ -215,10 +244,6 @@ def _tool_steps() -> list:
     handler = llm_usage.get_handler()
     assert handler is not None
     return [step for step in handler.steps if step.kind == "tool"]
-
-
-async def _fake_vectors(_tb, _dense, _sparse, chapter=None, limit=5, **kwargs) -> list[dict]:
-    return _HYBRID_HITS
 
 
 def test_knowledge_search_falls_back_to_requirement(monkeypatch) -> None:
@@ -266,13 +291,14 @@ def test_knowledge_search_uses_kb_heading_path_and_output_fields(monkeypatch) ->
 
     assert seen["expr"] == 'heading_path like "第3章%"'
     assert seen["output_fields"] is search.KB_SEARCH_OUTPUT_FIELDS
+    assert seen["limit"] == 20
     assert "[片段1｜数据库系统概论｜c1｜第3章 > 3.1 大数据概述]" in content
     assert artifact["chunks"][0]["location"] == "第3章 > 3.1 大数据概述"
     assert (artifact["chunks"][0]["kb_id"], artifact["chunks"][0]["kb_name"]) == ("kb_c", "数据库系统概论")
 
 
 def test_knowledge_search_hides_injected_state_args() -> None:
-    """注入给工具的 state 字段（目录、默认库、检索问句回退值、深度档）不得出现在模型可见 schema。"""
+    """注入给工具的 state 字段（目录、默认库、检索问句回退值）不得出现在模型可见 schema。"""
     assert set(search.knowledge_search.tool_call_schema.model_fields) == {"query", "kb_id", "chapter"}
 
 
@@ -293,13 +319,11 @@ def test_knowledge_search_empty_kb_returns_upload_hint() -> None:
     assert artifact == {}
 
 
-def test_knowledge_search_deep_comes_from_state_not_model() -> None:
-    """深度检索由前端开关经 state 注入，模型侧无 deep 参数——避免模型凭猜测降级。"""
+def test_knowledge_search_has_no_deep_flag() -> None:
+    """深度档已下线：工具签名不再有 deep 注入参数，检索统一走混合召回 + 精排。"""
     hints = get_type_hints(search.knowledge_search.coroutine, include_extras=True)
-    metadata = get_args(hints["deep"])
-    injected = [m for m in metadata[1:] if isinstance(m, InjectedState)]
-    assert len(injected) == 1, f"deep 未标注 InjectedState：{metadata}"
-    assert injected[0].field == "deep"
+    assert "deep" not in hints
+    assert "arerank_hits" in search.__dict__
 
 
 def test_knowledge_search_returns_content_and_artifact(monkeypatch) -> None:
@@ -312,7 +336,7 @@ def test_knowledge_search_returns_content_and_artifact(monkeypatch) -> None:
     )
 
     assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in content, content
-    assert artifact["query"] == "指针有什么用途?" and artifact["deep"] is False
+    assert artifact["query"] == "指针有什么用途?" and "deep" not in artifact
     assert (artifact["kb_id"], artifact["kb_name"]) == ("kb_c", "C语言程序设计")
     assert artifact["kb_ids"] == ["kb_c"] and artifact["kb_names"] == ["C语言程序设计"]
     assert "指针是C语言的核心概念" in artifact["content"], "原文未随 artifact 落库"
@@ -332,11 +356,11 @@ def test_knowledge_search_failure_raises(monkeypatch) -> None:
 
 
 def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
-    """kb_id="all"：跨库快速召回后 RRF 合并，片段保留各自知识库名。"""
-    calls: list[str] = []
+    """kb_id="all"：每库召回 10 条 → 合并 → 精排，片段保留各自知识库名。"""
+    calls: list[dict] = []
 
     async def _per_collection(collection_name: str, search_query: str, **kwargs) -> list[dict]:
-        calls.append(collection_name)
+        calls.append({"collection": collection_name, **kwargs})
         return [
             {
                 "id": f"{collection_name}_1",
@@ -353,41 +377,41 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
         )
     )
 
-    assert set(calls) == {"tb_c", "tb_t"}
+    assert {call["collection"] for call in calls} == {"tb_c", "tb_t"}
+    assert all(call["limit"] == 10 for call in calls), f"跨库每库应召回 10 条: {calls}"
     assert "｜C语言程序设计｜" in content and "｜T｜" in content
     assert artifact["kb_ids"] == ["kb_c", "kb_t"]
     assert {chunk["kb_id"] for chunk in artifact["chunks"]} == {"kb_c", "kb_t"}
 
 
+def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
+    """跨库每库 10 条合并后可能超过候选池，送精排前应截到 candidate_pool=20。"""
+    seen: dict = {}
+
+    async def _per_collection(collection_name: str, search_query: str, **kwargs) -> list[dict]:
+        return [
+            {"id": f"{collection_name}_{i}", "entity": {"text": f"正文{i}", "chapter": "第1章"}}
+            for i in range(15)
+        ]
+
+    async def _rerank(query: str, candidates: list[dict], top_k: int) -> list[dict]:
+        seen["candidates"] = len(candidates)
+        seen["top_k"] = top_k
+        return [{**hit, "rerank_score": 1.0} for hit in candidates[:top_k]]
+
+    monkeypatch.setattr(search, "search_by_query_in_collection", _per_collection)
+    monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
+    monkeypatch.setattr(search, "arerank_hits", _rerank)
+
+    _, artifact = asyncio.run(
+        search.knowledge_search.coroutine(
+            kb_catalog=[_KB_C, _KB_T], default_kb_id="kb_c", kb_id="all", requirement="对比两库"
+        )
+    )
+
+    assert (seen["candidates"], seen["top_k"]) == (20, 5)
+    assert len(artifact["chunks"]) == 5
+
+
 async def _fake_hybrid(collection_name: str, search_query: str, chapter: str | None = None, **kwargs) -> list[dict]:
     return _HYBRID_HITS
-
-
-async def _fake_hyde_generate(search_query: str) -> str:
-    return f"假设性文档: {search_query}"
-
-
-async def _fake_generate_embeddings(texts: list[str]) -> dict:
-    n = len(texts)
-    return {"dense": [[0.0] for _ in range(n)], "sparse": [{0: 1.0} for _ in range(n)]}
-
-
-_vector_search_calls = {"n": 0}
-
-
-async def _fake_search_by_vectors(collection_name, dense_vec, sparse_vec, chapter=None, limit=5, **kwargs):
-    _vector_search_calls["n"] += 1
-    if _vector_search_calls["n"] == 1:
-        return await _fake_hybrid(collection_name, "", chapter)
-    return [{"id": "h1", "distance": 0.5, "entity": {"text": "HyDE 补充片段", "chapter": "第3章", "section": "3.3"}}]
-
-
-async def _fake_rrf(embedding_chunks: list[dict], hyde_chunks: list[dict], k: int = 60) -> list[dict]:
-    return [{"rrf_score": 1.0, "hit": embedding_chunks[0]}, {"rrf_score": 0.8, "hit": hyde_chunks[0]}]
-
-
-async def _fake_arerank(query: str, merged: list[dict], top_k: int, alpha: float) -> list[dict]:
-    item = dict(merged[0]["hit"])
-    item["rerank_score"] = 0.99
-    item["fusion_score"] = 0.99
-    return [item]

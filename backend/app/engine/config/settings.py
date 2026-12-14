@@ -270,10 +270,9 @@ class RerankSettings(BaseSettings):
     model_name: str = Field(default="BAAI/bge-reranker-large", validation_alias="RERANKER_MODEL")
     device: str = Field(default="cpu", validation_alias="RERANKER_DEVICE")
     top_k: int = Field(default=5, validation_alias="RERANKER_TOP_K")
-    # 深度路径每路召回的候选条数（RRF 融合前），给融合/精排更大候选空间
+    # 首阶段混合召回送到精排的候选条数（单库 20；跨库合并后同样截到 20）
     candidate_pool: int = Field(default=20, validation_alias="RERANKER_CANDIDATE_POOL")
-    # 加权融合中精排分的权重：final = alpha*rerank + (1-alpha)*minmax(rrf)
-    # alpha=1 等价纯精排；alpha=0 等价 RRF 融合序（不实际调用精排）
+    # 旧 RRF+精排加权融合权重：仅 eval/rag 历史配置复现旧结果使用，生产链路已改为纯精排排序
     fusion_alpha: float = Field(default=0.6, validation_alias="RERANKER_FUSION_ALPHA")
 
 
@@ -284,7 +283,7 @@ class BudgetSettings(BaseSettings):
 
     enabled: bool = Field(default=True, validation_alias="BUDGET_ENABLED")
     # 会话累计加权 token 上限；默认 100w：≈30 个中位轮、≈¥2-3 量级——护栏兜的是失控会话，
-    # 且超限只是降级（禁 deep/停追问/收尾说明）不是中断。标定口径见 logs/<日期>/metrics.log 的 turn_cost
+    # 且超限只是降级（停追问/收尾说明）不是中断。标定口径见 logs/<日期>/metrics.log 的 turn_cost
     limit: float = Field(default=1_000_000, validation_alias="BUDGET_LIMIT")
     # 缓存命中 token 的折扣权重（与 tool_history「命中按 20% 计费折算」的既有口径一致）
     cache_weight: float = Field(default=0.2, validation_alias="BUDGET_CACHE_WEIGHT")
