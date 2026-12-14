@@ -17,7 +17,7 @@ description: 用于文献调研与综述：界定问题、检索/筛选文献、
 3. **外部补充**：用 `web_search` 找近年工作；命中后需要细读时 `web_fetch`。
 4. **筛选**：按「相关性、方法、数据、结论、局限」建表；不确定的标记，不要编造。
 5. **对比**：按方法族/问题设定分组；指出共识、分歧、空白。引用带知识库名/章节或网页链接。
-6. **产出**：先写提纲，再写正文；综述用 `document_create` 生成结构化 DOCX（sections + 对比表格 + 引用），需要 PDF 再用 `artifact_export`；用户有模板时用 `template_fill`。
+6. **产出**：先写提纲，再写正文；综述用 `document_create` 生成结构化 DOCX（sections + 对比表格 + 图片块 + 引用）；插图先用 `image_import` 导入 KB 或附件图片，需要 PDF 再用 `artifact_export`；用户有模板时用 `template_fill`。
 
 ## 质量检查
 

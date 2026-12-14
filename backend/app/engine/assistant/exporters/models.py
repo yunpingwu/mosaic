@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SlideLayout = Literal["cover", "section", "bullets", "two_col", "table", "quote", "closing"]
+SlideLayout = Literal["cover", "section", "bullets", "two_col", "table", "quote", "image", "image_text", "closing"]
 ThemeName = Literal["business-blue", "minimal-gray", "warm-sand"]
 
 
@@ -46,7 +46,10 @@ class Slide(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     layout: SlideLayout = Field(
-        description="版式：cover 封面 / section 章节 / bullets 要点 / two_col 两栏 / table 表格 / quote 引用 / closing 结尾"
+        description=(
+            "版式：cover 封面 / section 章节 / bullets 要点 / two_col 两栏 / table 表格 / quote 引用 / "
+            "image 整图 / image_text 左文右图 / closing 结尾"
+        )
     )
     title: str = Field(default="", max_length=40, description="页面标题；内容页 ≤30 字，章节页 ≤20 字")
     subtitle: str = Field(default="", max_length=60, description="副标题或来源/日期")
@@ -57,11 +60,13 @@ class Slide(BaseModel):
     right: list[str] = Field(default_factory=list, description="two_col 右栏要点，≤4 条")
     table: TableData | None = Field(default=None, description="table 页的表格数据")
     quote: str = Field(default="", max_length=220, description="quote 页的引用正文")
+    image: str = Field(default="", max_length=200, description="image/image_text 页的图片相对路径")
+    image_caption: str = Field(default="", max_length=60, description="图片说明（可选）")
     speaker_notes: str = Field(default="", max_length=500, description="演讲者备注，写进 PPT notes")
 
     @model_validator(mode="after")
     def _check_layout_fields(self) -> Slide:
-        if self.layout in ("cover", "section", "bullets", "two_col", "table", "closing") and not self.title:
+        if self.layout in ("cover", "section", "bullets", "two_col", "table", "image", "image_text", "closing") and not self.title:
             raise ValueError(f"{self.layout} 页必须有 title")
         title_limit = {"cover": 40, "section": 20, "closing": 16}.get(self.layout, 30)
         if len(self.title) > title_limit:
@@ -70,14 +75,18 @@ class Slide(BaseModel):
             raise ValueError(f"bullets 最多 6 条，当前 {len(self.bullets)} 条")
         if len(self.left) > 4 or len(self.right) > 4:
             raise ValueError("two_col 每栏最多 4 条")
-        if self.layout == "bullets":
+        if self.layout in ("image", "image_text") and not self.image:
+            raise ValueError(f"{self.layout} 页必须提供 image（先用 image_import 导入）")
+        if self.layout in ("bullets", "image_text"):
             if not self.bullets:
-                raise ValueError("bullets 页至少需要 1 条 bullets")
+                raise ValueError(f"{self.layout} 页至少需要 1 条 bullets")
+            if self.layout == "image_text" and len(self.bullets) > 4:
+                raise ValueError(f"image_text 最多 4 条 bullets，当前 {len(self.bullets)} 条")
             for item in self.bullets:
                 if not item:
-                    raise ValueError("bullets 不能包含空条目")
+                    raise ValueError(f"{self.layout} 不能包含空条目")
                 if len(item) > 60:
-                    raise ValueError(f"bullets 单条最多 60 字：「{item[:12]}…」有 {len(item)} 字")
+                    raise ValueError(f"{self.layout} 单条最多 60 字：「{item[:12]}…」有 {len(item)} 字")
         if self.layout == "two_col":
             if not self.left and not self.right:
                 raise ValueError("two_col 页至少需要 left 或 right 内容")
@@ -114,7 +123,7 @@ class Deck(BaseModel):
         return self
 
 
-DocumentBlockType = Literal["paragraph", "bullets", "numbered", "table", "quote", "code", "page_break"]
+DocumentBlockType = Literal["paragraph", "bullets", "numbered", "table", "quote", "code", "image", "page_break"]
 
 
 class DocTable(BaseModel):
@@ -146,12 +155,14 @@ class DocumentBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    type: DocumentBlockType = Field(description="段落 / 列表 / 表格 / 引用 / 代码 / 分页")
+    type: DocumentBlockType = Field(description="段落 / 列表 / 表格 / 引用 / 代码 / 图片 / 分页")
     text: str = Field(default="", description="段落、引用或代码正文")
     items: list[str] = Field(default_factory=list, description="bullets/numbered 列表项")
     table: DocTable | None = Field(default=None, description="table 块的表格数据")
     language: str = Field(default="", max_length=20, description="代码语言（可选）")
-    caption: str = Field(default="", max_length=80, description="表格标题（可选）")
+    caption: str = Field(default="", max_length=80, description="表格/图片标题（可选）")
+    image: str = Field(default="", max_length=200, description="image 块的图片相对路径")
+    width_cm: float | None = Field(default=None, ge=4, le=16, description="image 块图片宽度 4-16cm（可选，按比例约束）")
 
     @model_validator(mode="after")
     def _check_type_fields(self) -> DocumentBlock:
@@ -175,6 +186,8 @@ class DocumentBlock(BaseModel):
                     raise ValueError(f"{self.type} 单项最多 150 字：「{item[:12]}…」")
         if self.type == "table" and self.table is None:
             raise ValueError("table 块必须提供 table")
+        if self.type == "image" and not self.image:
+            raise ValueError("image 块必须提供 image（先用 image_import 导入）")
         return self
 
 

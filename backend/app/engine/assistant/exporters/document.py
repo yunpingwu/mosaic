@@ -1,4 +1,4 @@
-"""Document 模型 → DOCX：A4 报告，封面 + 目录 + 章节 + 页眉页脚。
+"""Document 模型 → DOCX：A4 报告，封面 + 目录 + 章节（含图片块）+ 页眉页脚。
 
 第一版不依赖外部 report-zh.docx：样式、封面、目录域和页脚页码都在代码里定义，
 改版式只改这里，测试能直接断言页面设置、样式与域。用户模板仍走 template_fill。
@@ -17,7 +17,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Mm, Pt, RGBColor
+from PIL import Image
 
+from app.engine.assistant.exporters.assets import resolve_asset
 from app.engine.assistant.exporters.errors import ExportError
 from app.engine.assistant.exporters.models import DocTable, Document, DocumentBlock
 from app.engine.assistant.exporters.themes import THEMES, Theme
@@ -379,7 +381,36 @@ def _code(word, text: str, theme: Theme) -> None:
     word.add_paragraph().paragraph_format.space_after = Pt(2)
 
 
-def _render_block(word, block: DocumentBlock, theme: Theme) -> None:
+def _image(word, path: Path, theme: Theme, *, caption: str, width_cm: float | None) -> None:
+    """居中插入图片：默认占满正文宽度，最高 18cm，按像素比例缩放。"""
+    try:
+        with Image.open(path) as image:
+            px_w, px_h = image.size
+    except OSError as exc:
+        raise ExportError(f"图片无法读取：{path.name}（{exc}）") from exc
+    if px_w <= 0 or px_h <= 0:
+        raise ExportError(f"图片尺寸非法：{path.name}")
+    max_width = _CONTENT_WIDTH_CM
+    max_height = 18.0
+    width = min(width_cm or max_width, max_width)
+    height = width * px_h / px_w
+    if height > max_height:
+        width = max_height * px_w / px_h
+    paragraph = word.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.space_before = Pt(6)
+    paragraph.paragraph_format.space_after = Pt(3)
+    try:
+        paragraph.add_run().add_picture(str(path), width=Cm(width))
+    except Exception as exc:
+        raise ExportError(f"图片无法嵌入 DOCX：{path.name}（{exc}）") from exc
+    if caption:
+        note = word.add_paragraph(style="Caption")
+        note.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _font(note.add_run(caption), theme, 9, color=theme.muted)
+
+
+def _render_block(word, block: DocumentBlock, theme: Theme, asset_root: Path | None) -> None:
     if block.type == "paragraph":
         _paragraph(word, block.text, theme)
     elif block.type == "bullets":
@@ -396,21 +427,27 @@ def _render_block(word, block: DocumentBlock, theme: Theme) -> None:
         _quote(word, block.text, theme)
     elif block.type == "code":
         _code(word, block.text, theme)
+    elif block.type == "image":
+        path = resolve_asset(asset_root, block.image)
+        _image(word, path, theme, caption=block.caption, width_cm=block.width_cm)
     else:  # page_break
         word.add_page_break()
 
 
-def _render_sections(word, doc: Document, theme: Theme) -> None:
+def _render_sections(word, doc: Document, theme: Theme, asset_root: Path | None) -> None:
     for index, section in enumerate(doc.sections):
         if section.page_break_before and index > 0:
             word.add_page_break()
         word.add_heading(section.heading, level=section.level)
         for block in section.blocks:
-            _render_block(word, block, theme)
+            _render_block(word, block, theme, asset_root)
 
 
-def render_document(document: Document, output: Path) -> dict:
-    """把 Document 渲染成 A4 DOCX，返回章节数与主题。"""
+def render_document(document: Document, output: Path, *, asset_root: Path | None = None) -> dict:
+    """把 Document 渲染成 A4 DOCX，返回章节数与主题。
+
+    image 块的图片路径相对 ``asset_root``（任务目录）解析；无图片时可缺省。
+    """
     if output.suffix.lower() != ".docx":
         raise ExportError(f"Document 只能输出为 .docx：{output.name}")
     theme = THEMES[document.theme]
@@ -419,7 +456,7 @@ def render_document(document: Document, output: Path) -> dict:
     _configure_styles(word, theme)
     _cover(word, document, theme)
     _toc(word, document, theme)
-    _render_sections(word, document, theme)
+    _render_sections(word, document, theme, asset_root)
     _setup_header_footer(word, document, theme)
     word.core_properties.title = document.title
     word.core_properties.author = document.author or "Mosaic"

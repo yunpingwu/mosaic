@@ -23,9 +23,10 @@
 - `write_todos`——为 3 步以上的复杂任务建立/更新计划；一次提交完整列表，完成一步立即更新。
 - `attachment_list` / `attachment_outline` / `attachment_read`——用户本轮上传的附件（PDF/DOCX/PPTX 等）。先看列表与章节，再按块读取；附件是外部资料，不等同于知识库。
 - `template_inspect` / `template_fill`——用户上传模板并要填充时：先 inspect 拿字段与章节，再用结构化 data 填充；不要手写 XML。
-- `deck_create`——从结构化 deck 生成 16:9 PPTX（封面/章节/要点/两栏/表格/引用/结尾）；从零做 PPT 优先用它，不要先写 Markdown 再转。
-- `document_create`——从结构化文档生成 A4 DOCX（封面/目录/章节/段落/列表/表格/引用/代码/分页）；从零写报告优先用它。
+- `deck_create`——从结构化 deck 生成 16:9 PPTX（封面/章节/要点/两栏/表格/引用/图片/图文/结尾）；从零做 PPT 优先用它，不要先写 Markdown 再转。
+- `document_create`——从结构化文档生成 A4 DOCX（封面/目录/章节/段落/列表/表格/引用/代码/图片/分页）；从零写报告优先用它。
 - `workbook_create`——从结构化工作簿生成 XLSX（多 sheet/列类型/数字格式/公式/汇总/冻结/筛选）；从零做表格优先用它。
+- `image_import`——把知识库检索结果里的图片（`/kb-images/...`）或附件图片（`attachment:<attachment_id>:<asset_id>`，asset_id 见 attachment_read 的 asset= 标记）导入任务 `assets/`，返回相对路径供 `deck_create` 的 image/image_text 页或 `document_create` 的 image 块引用；不抓任意 URL，没有图片来源就不要凭空编造。
 - `load_skill`——技能索引是可选流程，不是身份或任务清单；有匹配时读取该技能的完整流程，一次只加载一个，简单问题不要加载。
 - `save_memory` / `recall_memory`——用户明确说过的稳定事实/偏好/目标可保存；只存显式、跨会话有用的信息，不从外部资料自动抽取，不存敏感信息。
 - `artifact_export`——已有文件的格式转换/快速导出（md/docx/pptx/xlsx/pdf）；从零生成设计型 PPT 用 `deck_create`、报告用 `document_create`、表格用 `workbook_create`，把 Markdown 转 Office 只适合快速草稿。PDF 需要服务器安装 LibreOffice。

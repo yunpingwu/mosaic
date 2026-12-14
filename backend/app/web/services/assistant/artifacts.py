@@ -27,8 +27,9 @@ from app.engine.assistant.exporters.office_pdf import to_pdf
 from app.engine.core.paths import MATERIAL_ROOT
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 
-# 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存
-_INTERNAL_DIRS = {"scratch", "tool_results"}
+# 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存，
+# assets 是 image_import 导入后被产物引用的中间图片
+_INTERNAL_DIRS = {"scratch", "tool_results", "assets"}
 _PREVIEW_DIR = ".previews"
 _TEXT_LIMIT = 512_000
 _TABLE_ROWS = 500

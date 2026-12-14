@@ -1,7 +1,8 @@
-"""Deck 渲染：七种版式、16:9、备注、表格与模型约束。"""
+"""Deck 渲染：九种版式（含图片/图文）、16:9、备注、表格与模型约束。"""
 
 
 import pytest
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
 from pydantic import ValidationError
@@ -88,6 +89,47 @@ def test_render_respects_theme_and_rejects_other_suffix(tmp_path) -> None:
         render_deck(deck, tmp_path / "deck.pdf")
 
 
+def test_render_image_and_image_text_layouts(tmp_path) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    Image.new("RGB", (400, 300), "steelblue").save(assets / "a.png")
+    deck = Deck.model_validate(
+        {
+            "title": "配图汇报",
+            "slides": [
+                {"layout": "image", "title": "架构图", "image": "assets/a.png", "image_caption": "图 1 系统架构"},
+                {
+                    "layout": "image_text",
+                    "title": "检索流程",
+                    "bullets": ["混合召回", "精排重排"],
+                    "image": "assets/a.png",
+                    "image_caption": "流程图",
+                },
+            ],
+        }
+    )
+    output = tmp_path / "deck.pptx"
+
+    result = render_deck(deck, output, asset_root=tmp_path)
+
+    assert result == {"slides": 2, "theme": "business-blue"}
+    prs = Presentation(str(output))
+    for slide, caption in zip(prs.slides, ("图 1 系统架构", "流程图"), strict=True):
+        pictures = [shape for shape in slide.shapes if getattr(shape, "image", None) is not None]
+        assert len(pictures) == 1, "图片页应嵌入一张图片"
+        assert pictures[0].width / pictures[0].height == pytest.approx(400 / 300, rel=0.01)
+        assert caption in _texts(slide)
+    assert "混合召回" in _texts(prs.slides[1])
+
+
+def test_render_image_requires_valid_asset(tmp_path) -> None:
+    deck = Deck.model_validate(
+        {"title": "T", "slides": [{"layout": "image", "title": "图", "image": "assets/missing.png"}]}
+    )
+    with pytest.raises(ExportError, match="图片不存在"):
+        render_deck(deck, tmp_path / "deck.pptx", asset_root=tmp_path)
+
+
 def test_validation_rejects_bad_layout_content() -> None:
     cases = [
         (
@@ -110,6 +152,12 @@ def test_validation_rejects_bad_layout_content() -> None:
         ),
         ({"layout": "two_col", "title": "页"}, "至少需要 left 或 right"),
         ({"layout": "section", "title": "标" * 21}, "标题最多 20 字"),
+        ({"layout": "image", "title": "页"}, "必须提供 image"),
+        ({"layout": "image_text", "title": "页", "image": "assets/a.png"}, "至少需要 1 条 bullets"),
+        (
+            {"layout": "image_text", "title": "页", "image": "assets/a.png", "bullets": [str(i) for i in range(5)]},
+            "最多 4 条 bullets",
+        ),
     ]
     for slide, message in cases:
         with pytest.raises(ValidationError, match=message):

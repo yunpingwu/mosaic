@@ -23,9 +23,11 @@ def test_files_hides_internal_workspaces(tmp_path, monkeypatch) -> None:
     root = tmp_path / "u1" / "t1"
     (root / "scratch").mkdir(parents=True)
     (root / "tool_results").mkdir()
+    (root / "assets").mkdir()
     (root / "artifacts").mkdir()
     (root / "scratch" / "笔记.md").write_text("中间稿", encoding="utf-8")
     (root / "tool_results" / "call_1.md").write_text("外溢缓存", encoding="utf-8")
+    (root / "assets" / "img_x.png").write_bytes(b"png")
     (root / "artifacts" / "报告.md").write_text("成品", encoding="utf-8")
     (root / "结题报告.docx").write_bytes(b"docx")
     monkeypatch.setattr(artifacts, "MATERIAL_ROOT", tmp_path)

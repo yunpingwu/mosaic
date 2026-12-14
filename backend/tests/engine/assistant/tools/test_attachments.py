@@ -78,6 +78,7 @@ def test_attachment_read_renders_blocks_with_pages(tmp_path) -> None:
     assert "这是第一章正文" in out
     assert "| 方法 | 优点 |" in out
     assert "[图片: 示意图]" in out
+    assert "asset=img_" in out, "图片块应带上 asset_id 供 image_import 使用"
     assert "p1" in out and "p2" in out
 
 

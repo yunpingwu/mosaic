@@ -14,6 +14,7 @@ from app.engine.assistant.tools.files import (
     read_file,
     write_file,
 )
+from app.engine.assistant.tools.images import image_import
 from app.engine.assistant.tools.knowledge import (
     knowledge_list,
     knowledge_outline,
@@ -45,6 +46,7 @@ ASSISTANT_TOOLS = [
     deck_create,
     document_create,
     workbook_create,
+    image_import,
     ask_clarification,
     write_file,
     append_file,
@@ -73,6 +75,7 @@ __all__ = [
     "deck_create",
     "document_create",
     "workbook_create",
+    "image_import",
     "ask_clarification",
     "write_file",
     "append_file",

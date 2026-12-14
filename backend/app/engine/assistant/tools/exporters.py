@@ -43,11 +43,12 @@ async def deck_create(
     workspace: Annotated[str | None, InjectedState("workspace")] = None,
     task_id: Annotated[str | None, InjectedState("task_id")] = None,
 ) -> tuple[str, dict]:
-    """从结构化 deck 生成 PPTX（封面/章节/要点/两栏/表格/引用/结尾）。
+    """从结构化 deck 生成 PPTX（封面/章节/要点/两栏/表格/引用/图片/图文/结尾）。
 
     从零制作演示文稿优先用本工具；Markdown → artifact_export 只适合快速草稿。
     deck 结构：{title, subtitle?, theme?, slides:[...]}；每页 layout 取
-    cover/section/bullets/two_col/table/quote/closing，字段见参数 schema。
+    cover/section/bullets/two_col/table/quote/image/image_text/closing，字段见参数 schema。
+    image/image_text 页的 image 填 image_import 返回的相对路径。
     单页内容超限会返回可修正的提示，按提示拆页/精简后重试。
     """
     name = output_name.strip() or "deck.pptx"
@@ -57,11 +58,12 @@ async def deck_create(
         return f"（输出文件需以 .pptx 结尾：{output_name!r}）", {}
     try:
         output = file_tools._resolve(workspace, task_id, name)
+        asset_root = file_tools._sandbox_root(workspace, task_id)
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
 
     try:
-        result = render_deck(deck, output)
+        result = render_deck(deck, output, asset_root=asset_root)
     except ExportError as exc:
         return f"（PPT 生成失败：{exc}）", {}
 
@@ -88,12 +90,13 @@ async def document_create(
     workspace: Annotated[str | None, InjectedState("workspace")] = None,
     task_id: Annotated[str | None, InjectedState("task_id")] = None,
 ) -> tuple[str, dict]:
-    """从结构化文档生成 DOCX（A4 封面/目录/章节/段落/列表/表格/引用/代码/分页）。
+    """从结构化文档生成 DOCX（A4 封面/目录/章节/段落/列表/表格/引用/代码/图片/分页）。
 
     从零写报告优先用本工具；Markdown → artifact_export 只适合快速草稿。
     document 结构：{title, subtitle?, author?, date?, theme?, toc?, sections:[...]}；
     每章 heading + level(1-3) + blocks，blocks 支持 paragraph/bullets/numbered/
-    table/quote/code/page_break，字段见参数 schema。
+    table/quote/code/image/page_break；image 块填 image_import 返回的相对路径，
+    可选 caption 与 width_cm(4-16)。
     """
     name = output_name.strip() or "report.docx"
     if not Path(name).suffix:
@@ -102,11 +105,12 @@ async def document_create(
         return f"（输出文件需以 .docx 结尾：{output_name!r}）", {}
     try:
         output = file_tools._resolve(workspace, task_id, name)
+        asset_root = file_tools._sandbox_root(workspace, task_id)
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
 
     try:
-        result = render_document(document, output)
+        result = render_document(document, output, asset_root=asset_root)
     except ExportError as exc:
         return f"（DOCX 生成失败：{exc}）", {}
 

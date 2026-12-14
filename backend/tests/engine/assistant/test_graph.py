@@ -59,6 +59,7 @@ def test_hitl_auto_approves_scratch_and_confirms_deliverables(monkeypatch) -> No
     for name in ("template_fill", "artifact_export", "deck_create", "document_create", "workbook_create"):
         assert name in hitl.interrupt_on, f"{name} 缺少人工确认"
         assert "when" not in hitl.interrupt_on[name], f"{name} 应无条件确认（交付物写盘）"
+    assert "image_import" not in hitl.interrupt_on, "图片导入只写中间资产 assets/，不应每次打断用户"
 
 
 def test_intent_node_is_gone(monkeypatch) -> None:

@@ -17,7 +17,7 @@ description: 用于报告/论文/方案/文档写作：搭结构、填模板、�
 2. **找证据**：`knowledge_list` / `knowledge_search` 取用户资料；外部事实用 `web_search`，需要细读用 `web_fetch`。
 3. **搭结构**：按模板章节或通用结构（背景 → 相关工作 → 方法 → 实验/分析 → 结论）写提纲；多步时 `write_todos`。
 4. **写正文**：先写每节要点，再扩写；引用带来源。内容整理成 `document_create` 的结构化章节，而不是只写 Markdown。
-5. **从零成稿**：用 `document_create` 生成 A4 DOCX。结构：`{title, subtitle?, author?, date?, toc?, sections:[{heading, level, blocks}]}`；blocks 支持 paragraph / bullets / numbered / table / quote / code / page_break。目录与页码是 Word 域，打开时自动更新。
+5. **从零成稿**：用 `document_create` 生成 A4 DOCX。结构：`{title, subtitle?, author?, date?, toc?, sections:[{heading, level, blocks}]}`；blocks 支持 paragraph / bullets / numbered / table / quote / code / image / page_break。目录与页码是 Word 域，打开时自动更新。需要插图时先用 `image_import` 导入知识库检索结果里的图片（`/kb-images/...`）或附件图片（`attachment:{attachment_id}:{asset_id}`），再在 image 块里填返回的相对路径（可选 `caption`、`width_cm` 4-16）。
 6. **模板与转换**：用户有模板时用 `template_inspect` + `template_fill`；需要 PDF 时先 `document_create` 出 docx，再 `artifact_export` 转 pdf（需服务器有 LibreOffice）。
 
 ## 写作原则

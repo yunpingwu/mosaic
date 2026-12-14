@@ -21,6 +21,7 @@ MAX_READ_BLOCKS = 200
 DEFAULT_READ_BLOCKS = 60
 # 单次返回的字符上限（兜底，防止超长表格/代码块）
 MAX_READ_CHARS = 30_000
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 
 
 def _refs(attachments: list[dict] | None) -> list[dict]:
@@ -62,6 +63,43 @@ def resolve_attachment(
 ) -> tuple[dict | None, str | None]:
     """供模板工具复用的附件解析（未就绪/失败/缺失都返回可自愈提示）。"""
     return _resolve(attachment_id, attachments)
+
+
+def resolve_attachment_asset(
+    attachment_id: str,
+    asset_id: str,
+    attachments: list[dict] | None,
+) -> tuple[Path | None, str | None]:
+    """解析附件 IR 里登记的图片资源路径；不可用返回可自愈提示。
+
+    uri 相对 IR 所在目录（如 ``assets/x.png``），仍按沙箱策略校验，拒绝绝对路径、
+    ``..`` 与越出 IR 目录的 symlink，避免异常 IR 读取任意文件。
+    """
+    ref, error = _resolve(attachment_id, attachments)
+    if error:
+        return None, error
+    document = _load(ref)
+    asset = (document.get("assets") or {}).get(asset_id)
+    if not isinstance(asset, dict):
+        return None, f"（附件《{ref.get('filename', '')}》里没有图片资源 {asset_id}；可用 asset 见 attachment_read 输出的 asset=...）"
+    if asset.get("kind") not in (None, "image"):
+        return None, f"（{asset_id} 不是图片资源）"
+    uri = str(asset.get("uri") or "")
+    if not uri or "\x00" in uri or Path(uri).is_absolute():
+        return None, f"（图片资源 {asset_id} 的路径非法）"
+    base = Path(ref["ir_path"]).resolve().parent
+    target = base
+    for part in Path(uri).parts:
+        if part in ("", ".", ".."):
+            return None, f"（图片资源 {asset_id} 的路径非法：{uri!r}）"
+        target = (target / part).resolve(strict=False)
+        if target != base and not target.is_relative_to(base):
+            return None, f"（图片资源 {asset_id} 越出附件目录：{uri!r}）"
+    if target.suffix.lower() not in _IMAGE_SUFFIXES:
+        return None, f"（图片资源 {asset_id} 不是支持的图片格式：{uri!r}）"
+    if not target.is_file():
+        return None, f"（图片资源 {asset_id} 的文件不存在：{uri!r}）"
+    return target, None
 
 
 @tool
@@ -123,7 +161,9 @@ def _render_block(block: dict, heading_path: str) -> str:
     if kind == "code":
         return prefix + f"```\n{text}\n```"
     if kind == "image":
-        return prefix + f"[图片: {text or '无说明'}]"
+        refs = block.get("asset_refs") or []
+        hint = f"（asset={refs[0]}）" if refs else ""
+        return prefix + f"[图片: {text or '无说明'}]{hint}"
     if kind == "equation":
         return prefix + f"$$\n{text}\n$$"
     if kind == "table":
@@ -184,4 +224,5 @@ __all__ = [
     "attachment_outline",
     "attachment_read",
     "resolve_attachment",
+    "resolve_attachment_asset",
 ]

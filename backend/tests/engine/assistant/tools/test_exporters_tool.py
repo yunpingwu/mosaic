@@ -2,6 +2,8 @@
 
 import asyncio
 
+from PIL import Image
+
 from app.engine.assistant.exporters.models import Deck, Document, Workbook
 from app.engine.assistant.tools import exporters as exporter_tools
 from app.engine.assistant.tools import files as file_tools
@@ -67,6 +69,57 @@ def test_deck_create_writes_pptx(tmp_path, monkeypatch) -> None:
     assert artifact["slides"] == 2
     assert artifact["rel_path"] == "汇报.pptx"
     assert artifact["filename"] == "汇报.pptx"
+
+
+def test_deck_create_resolves_image_assets_from_task_root(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    root = tmp_path / "u1" / "t1"
+    (root / "assets").mkdir(parents=True)
+    Image.new("RGB", (200, 100), "steelblue").save(root / "assets" / "a.png")
+    deck = Deck.model_validate(
+        {
+            "title": "配图汇报",
+            "slides": [
+                {"layout": "cover", "title": "配图汇报"},
+                {"layout": "image", "title": "架构", "image": "assets/a.png", "image_caption": "图 1"},
+            ],
+        }
+    )
+
+    content, artifact = asyncio.run(
+        exporter_tools.deck_create.coroutine(
+            deck=deck,
+            output_name="汇报.pptx",
+            workspace="u1",
+            task_id="t1",
+        )
+    )
+
+    assert (root / "汇报.pptx").is_file()
+    assert "2 页" in content and artifact["slides"] == 2
+
+
+def test_deck_create_returns_hint_when_image_missing(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    (tmp_path / "u1" / "t1").mkdir(parents=True)
+    deck = Deck.model_validate(
+        {
+            "title": "配图汇报",
+            "slides": [{"layout": "image", "title": "架构", "image": "assets/missing.png"}],
+        }
+    )
+
+    content, artifact = asyncio.run(
+        exporter_tools.deck_create.coroutine(
+            deck=deck,
+            output_name="汇报.pptx",
+            workspace="u1",
+            task_id="t1",
+        )
+    )
+
+    assert "图片不存在" in content and "image_import" in content
+    assert artifact == {}
 
 
 def test_deck_create_returns_hint_for_wrong_suffix(tmp_path, monkeypatch) -> None:

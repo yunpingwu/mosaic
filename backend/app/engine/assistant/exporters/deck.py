@@ -2,8 +2,8 @@
 
 为什么第一版用代码画版式、不依赖 assets/deck-zh.pptx：
 python-pptx 不能新建 slide master/layout，手写母版 XML 维护成本高；先用
-「空白页 + 明确坐标/字号/配色」把封面、章节、要点、两栏、表格、引用、结尾
-跑通，改版式只改这里，测试也能直接断言页数与内容。以后接品牌模板，再把
+「空白页 + 明确坐标/字号/配色」把封面、章节、要点、两栏、表格、引用、图片、
+图文、结尾跑通，改版式只改这里，测试也能直接断言页数与内容。以后接品牌模板，再把
 每个 layout 换成模板 placeholder 即可。
 
 这里只负责渲染，不做业务校验；字段约束在 models.py，违规数据到不了这里。
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.lang import MSO_LANGUAGE_ID
@@ -22,6 +23,7 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
+from app.engine.assistant.exporters.assets import resolve_asset
 from app.engine.assistant.exporters.errors import ExportError
 from app.engine.assistant.exporters.models import Deck, Slide, TableData
 from app.engine.assistant.exporters.themes import THEMES, Theme
@@ -151,6 +153,28 @@ def _cell_text(cell, theme: Theme, text: str, *, size: float, color: str, bold: 
     _run(paragraph, theme, text, size=size, color=color, bold=bold)
 
 
+def _picture(slide, theme: Theme, path: Path, *, x: float, y: float, w: float, h: float):
+    """等比缩放图片并居中放进 (x, y, w, h) 框，加细描边避免白底图融进背景。"""
+    try:
+        with Image.open(path) as image:
+            px_w, px_h = image.size
+    except OSError as exc:
+        raise ExportError(f"图片无法读取：{path.name}（{exc}）") from exc
+    if px_w <= 0 or px_h <= 0:
+        raise ExportError(f"图片尺寸非法：{path.name}")
+    scale = min(w / px_w, h / px_h)
+    draw_w, draw_h = px_w * scale, px_h * scale
+    left = x + (w - draw_w) / 2
+    top = y + (h - draw_h) / 2
+    try:
+        picture = slide.shapes.add_picture(str(path), Inches(left), Inches(top), Inches(draw_w), Inches(draw_h))
+    except Exception as exc:
+        raise ExportError(f"图片无法嵌入 PPT：{path.name}（{exc}）") from exc
+    picture.line.color.rgb = _rgb(theme.line)
+    picture.line.width = Pt(0.75)
+    return picture
+
+
 def _table(slide, theme: Theme, table: TableData, *, x: float, y: float, width: float) -> None:
     total_rows = len(table.rows) + 1
     columns = len(table.header)
@@ -277,6 +301,53 @@ def _quote_slide(slide, item: Slide, theme: Theme) -> None:
         _text(slide, theme, 1.75, 4.55, 9.0, 0.4, f"— {item.subtitle}", size=14, color=theme.muted)
 
 
+def _image_slide(slide, item: Slide, theme: Theme, asset_root: Path | None) -> None:
+    _background(slide, theme.bg)
+    _heading(slide, theme, item.title, item.subtitle)
+    path = resolve_asset(asset_root, item.image)
+    box_h = 4.45 if item.image_caption else 4.95
+    _picture(slide, theme, path, x=_MARGIN, y=1.76, w=_CONTENT_WIDTH, h=box_h)
+    if item.image_caption:
+        _text(
+            slide,
+            theme,
+            _MARGIN,
+            6.3,
+            _CONTENT_WIDTH,
+            0.32,
+            item.image_caption,
+            size=11,
+            color=theme.muted,
+            align=PP_ALIGN.CENTER,
+        )
+
+
+def _image_text_slide(slide, item: Slide, theme: Theme, asset_root: Path | None) -> None:
+    _background(slide, theme.bg)
+    _heading(slide, theme, item.title, item.subtitle)
+    size = 18 if len(item.bullets) <= 2 else 17 if len(item.bullets) == 3 else 16
+    _bullets(slide, theme, _MARGIN, 1.85, 4.85, 4.7, item.bullets, size=size)
+    _rect(slide, theme, 5.95, 1.8, 0.012, 4.7, theme.line)
+    image_x = 6.2
+    image_w = SLIDE_WIDTH - _MARGIN - image_x
+    path = resolve_asset(asset_root, item.image)
+    box_h = 4.4 if item.image_caption else 4.7
+    _picture(slide, theme, path, x=image_x, y=1.8, w=image_w, h=box_h)
+    if item.image_caption:
+        _text(
+            slide,
+            theme,
+            image_x,
+            6.3,
+            image_w,
+            0.32,
+            item.image_caption,
+            size=10,
+            color=theme.muted,
+            align=PP_ALIGN.CENTER,
+        )
+
+
 def _closing(slide, item: Slide, theme: Theme) -> None:
     _background(slide, theme.primary)
     _rect(slide, theme, _MARGIN, 2.55, 1.4, 0.08, theme.accent)
@@ -285,8 +356,12 @@ def _closing(slide, item: Slide, theme: Theme) -> None:
         _text(slide, theme, _MARGIN, 3.95, SLIDE_WIDTH - _MARGIN * 2, 0.5, item.subtitle, size=18, color=theme.on_primary_muted)
 
 
-def render_deck(deck: Deck, output: Path) -> dict:
-    """把 Deck 渲染成 16:9 PPTX，返回页数与主题。"""
+def render_deck(deck: Deck, output: Path, *, asset_root: Path | None = None) -> dict:
+    """把 Deck 渲染成 16:9 PPTX，返回页数与主题。
+
+    image / image_text 页的图片路径相对 ``asset_root``（任务目录）解析；
+    其余版式不读磁盘，``asset_root`` 可缺省。
+    """
     if output.suffix.lower() != ".pptx":
         raise ExportError(f"Deck 只能输出为 .pptx：{output.name}")
     prs = Presentation()
@@ -320,6 +395,12 @@ def render_deck(deck: Deck, output: Path) -> dict:
             _footer(slide, theme, deck.title, index + 1, total)
         elif item.layout == "quote":
             _quote_slide(slide, item, theme)
+            _footer(slide, theme, deck.title, index + 1, total)
+        elif item.layout == "image":
+            _image_slide(slide, item, theme, asset_root)
+            _footer(slide, theme, deck.title, index + 1, total)
+        elif item.layout == "image_text":
+            _image_text_slide(slide, item, theme, asset_root)
             _footer(slide, theme, deck.title, index + 1, total)
         else:  # closing
             _closing(slide, item, theme)

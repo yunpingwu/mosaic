@@ -3,7 +3,8 @@
 import pytest
 from docx import Document as WordDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt, RGBColor
+from docx.shared import Cm, Pt, RGBColor
+from PIL import Image
 from pydantic import ValidationError
 
 from app.engine.assistant.exporters.document import render_document
@@ -105,6 +106,49 @@ def test_render_document_without_toc_and_theme(tmp_path) -> None:
     assert word.styles["Heading 1"].font.color.rgb == RGBColor.from_string("7C2D12")
 
 
+def test_render_document_image_block(tmp_path) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    Image.new("RGB", (800, 400), "steelblue").save(assets / "fig.png")
+    spec = {
+        "title": "带图报告",
+        "sections": [
+            {
+                "heading": "结果",
+                "level": 1,
+                "blocks": [
+                    {"type": "paragraph", "text": "如下图。"},
+                    {
+                        "type": "image",
+                        "image": "assets/fig.png",
+                        "caption": "图 1 实验结果",
+                        "width_cm": 8,
+                    },
+                ],
+            }
+        ],
+    }
+    document = Document.model_validate(spec)
+    output = tmp_path / "report.docx"
+
+    render_document(document, output, asset_root=tmp_path)
+
+    word = WordDocument(str(output))
+    assert len(word.inline_shapes) == 1
+    shape = word.inline_shapes[0]
+    assert shape.width == pytest.approx(Cm(8), abs=5000)
+    assert shape.height / shape.width == pytest.approx(0.5, rel=0.01)
+    assert "图 1 实验结果" in _texts(word)
+
+
+def test_render_document_image_requires_valid_asset(tmp_path) -> None:
+    document = Document.model_validate(
+        {"title": "T", "sections": [{"heading": "章", "level": 1, "blocks": [{"type": "image", "image": "assets/missing.png"}]}]}
+    )
+    with pytest.raises(ExportError, match="图片不存在"):
+        render_document(document, tmp_path / "report.docx", asset_root=tmp_path)
+
+
 def test_render_document_rejects_other_suffix(tmp_path) -> None:
     document = Document.model_validate(_spec())
     with pytest.raises(ExportError, match="docx"):
@@ -117,6 +161,7 @@ def test_validation_rejects_bad_blocks() -> None:
         ({"type": "bullets", "items": [str(i) for i in range(13)]}, "最多 12 项"),
         ({"type": "table"}, "table 块必须提供 table"),
         ({"type": "quote", "text": "字" * 1001}, "quote 最多 1000 字"),
+        ({"type": "image"}, "必须提供 image"),
     ]
     for block, message in cases:
         with pytest.raises(ValidationError, match=message):
