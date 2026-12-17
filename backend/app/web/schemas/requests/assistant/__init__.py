@@ -7,12 +7,22 @@ from app.web.schemas.requests.assistant.memory import (
     MemoryStatus,
     MemoryUpdateRequest,
 )
+from app.web.schemas.requests.assistant.sessions import (
+    ForkRequest,
+    TrimRequest,
+    TruncateRequest,
+)
+from app.web.schemas.requests.assistant.share import ShareCreateRequest
 
 __all__ = [
     "ChatRequest",
     "ClarifyAnswerRequest",
+    "ForkRequest",
     "MemoryCreateRequest",
     "MemoryKind",
     "MemoryStatus",
     "MemoryUpdateRequest",
+    "ShareCreateRequest",
+    "TrimRequest",
+    "TruncateRequest",
 ]

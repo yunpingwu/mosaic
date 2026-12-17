@@ -109,7 +109,61 @@ def test_history_does_not_leak_steps_across_user_boundary() -> None:
 
     items = svc.build_history(messages)
 
-    assert items[-1] == {"role": "assistant", "content": "第二答", "steps": [], "citations": []}
+    assert items[-1] == {
+        "role": "assistant",
+        "content": "第二答",
+        "steps": [],
+        "citations": [],
+        "artifacts": [],
+    }
+
+
+def test_history_attaches_turn_artifacts_to_assistant_message() -> None:
+    """本轮产物引用随最终回答回显：写文件工具取 tool_calls 路径，内部目录不算产物。"""
+    messages = [
+        HumanMessage(content="生成报告"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "write_file", "args": {"filename": "artifacts/报告.md"}, "id": "w1"},
+                {"name": "write_file", "args": {"filename": "scratch/笔记.md"}, "id": "w2"},
+                {"name": "document_create", "args": {}, "id": "d1"},
+            ],
+        ),
+        ToolMessage(content="已写入", tool_call_id="w1", name="write_file"),
+        ToolMessage(content="已写入", tool_call_id="w2", name="write_file"),
+        ToolMessage(
+            content="已生成 DOCX",
+            tool_call_id="d1",
+            name="document_create",
+            artifact={"type": "artifact", "rel_path": "报告.docx", "filename": "报告.docx", "format": "docx"},
+        ),
+        AIMessage(content="做好了"),
+    ]
+
+    items = svc.build_history(messages)
+
+    assert items[-1]["artifacts"] == [
+        {"filename": "报告.md", "rel_path": "artifacts/报告.md", "format": "md"},
+        {"filename": "报告.docx", "rel_path": "报告.docx", "format": "docx"},
+    ]
+
+
+def test_history_artifacts_do_not_leak_across_turns() -> None:
+    """上一轮的产物不能挂到本轮回答上：遇到新用户消息就清空待挂列表。"""
+    messages = [
+        HumanMessage(content="第一问"),
+        AIMessage(content="", tool_calls=[{"name": "write_file", "args": {"filename": "旧.md"}, "id": "w1"}]),
+        ToolMessage(content="已写入", tool_call_id="w1", name="write_file"),
+        AIMessage(content="第一答"),
+        HumanMessage(content="第二问"),
+        AIMessage(content="第二答"),
+    ]
+
+    items = svc.build_history(messages)
+
+    assert items[1]["artifacts"] == [{"filename": "旧.md", "rel_path": "旧.md", "format": "md"}]
+    assert items[3]["artifacts"] == []
 
 
 def test_history_falls_back_to_content_without_artifact() -> None:

@@ -58,11 +58,6 @@ body {
   min-height: 100vh;
 }
 
-::selection {
-  background: var(--accent);
-  color: #fff;
-}
-
 button {
   font-family: inherit;
   cursor: pointer;

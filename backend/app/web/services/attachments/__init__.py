@@ -3,6 +3,7 @@
 from app.web.services.attachments.service import (
     AttachmentError,
     cleanup_expired,
+    clone_session_attachments,
     create_attachment,
     delete_attachment,
     delete_session_attachments,
@@ -13,6 +14,7 @@ from app.web.services.attachments.service import (
 __all__ = [
     "AttachmentError",
     "cleanup_expired",
+    "clone_session_attachments",
     "create_attachment",
     "delete_attachment",
     "delete_session_attachments",

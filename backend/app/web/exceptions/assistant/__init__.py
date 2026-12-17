@@ -5,6 +5,23 @@ from app.web.exceptions.assistant.errors import (
     ArtifactPreviewUnavailable,
     AssistantError,
     InvalidArtifactPath,
+    InvalidForkTarget,
+    InvalidShareSelection,
+    InvalidTrimSelection,
+    SessionBusy,
+    SessionNotFound,
+    ShareNotFound,
 )
 
-__all__ = ["ArtifactNotFound", "ArtifactPreviewUnavailable", "AssistantError", "InvalidArtifactPath"]
+__all__ = [
+    "ArtifactNotFound",
+    "ArtifactPreviewUnavailable",
+    "AssistantError",
+    "InvalidArtifactPath",
+    "InvalidForkTarget",
+    "InvalidShareSelection",
+    "InvalidTrimSelection",
+    "SessionBusy",
+    "SessionNotFound",
+    "ShareNotFound",
+]

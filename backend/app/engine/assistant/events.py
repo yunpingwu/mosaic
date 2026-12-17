@@ -14,6 +14,7 @@ from typing import Any
 
 from langgraph.types import Command
 
+from app.engine.assistant.turn_artifacts import collect_artifacts, current_turn_messages
 from app.engine.core import logger
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
@@ -144,9 +145,11 @@ async def stream_assistant(
     else:
         metrics = get_metrics()
         done_event = {"type": "done", "session_id": session_id}
-        # 引用卡片从本轮工具 artifact 取：确认中断后续跑时旧工具消息不会重放，
-        # 只有回溯 checkpoint 的本轮消息才能带全确认前的检索证据。
-        done_event["citations"] = _turn_citations((snapshot.values or {}).get("messages") or [])
+        # 引用卡片与产物都从 checkpoint 的本轮消息回溯：确认中断后续跑时旧工具消息不会重放，
+        # 只看流里的增量会漏掉确认前的检索证据与写文件结果。
+        messages = (snapshot.values or {}).get("messages") or []
+        done_event["citations"] = _turn_citations(messages)
+        done_event["artifacts"] = collect_artifacts(current_turn_messages(messages))
         if metrics is not None:
             # 附带观测字段便于评测脚本与客户端直接关联回答和检索证据；
             # 同一份数据随后仍会由 flush_metrics 写入 metrics.log。

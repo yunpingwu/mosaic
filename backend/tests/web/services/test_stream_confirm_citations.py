@@ -69,6 +69,43 @@ def test_done_collects_citations_from_turn_tool_artifacts(monkeypatch) -> None:
     assert [citation["id"] for citation in done["citations"]] == ["ch_new"]
 
 
+def test_done_collects_artifacts_from_turn_tools(monkeypatch) -> None:
+    """done 事件带本轮产物：写文件工具看 tool_calls 参数，内部目录与上一轮产物不算。"""
+    messages = [
+        HumanMessage(content="上一轮"),
+        AIMessage(content="", tool_calls=[{"name": "write_file", "args": {"filename": "旧.md"}, "id": "old"}]),
+        ToolMessage(content="旧写入", tool_call_id="old", name="write_file"),
+        AIMessage(content="上一轮回答"),
+        HumanMessage(content="这一轮"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "write_file", "args": {"filename": "artifacts/总结.md"}, "id": "w1"},
+                {"name": "append_file", "args": {"filename": "scratch/草稿.md"}, "id": "w2"},
+                {"name": "deck_create", "args": {}, "id": "d1"},
+            ],
+        ),
+        ToolMessage(content="已写入", tool_call_id="w1", name="write_file"),
+        ToolMessage(content="已追加", tool_call_id="w2", name="append_file"),
+        ToolMessage(
+            content="已生成 PPT",
+            tool_call_id="d1",
+            name="deck_create",
+            artifact={"type": "artifact", "rel_path": "汇报.pptx", "filename": "汇报.pptx", "format": "pptx"},
+        ),
+        AIMessage(content="这一轮回答"),
+    ]
+    snapshot = SimpleNamespace(values={"messages": messages}, tasks=(), next=None)
+
+    events = _run(monkeypatch, snapshot)
+
+    done = next(event for event in events if event["type"] == "done")
+    assert done["artifacts"] == [
+        {"filename": "总结.md", "rel_path": "artifacts/总结.md", "format": "md"},
+        {"filename": "汇报.pptx", "rel_path": "汇报.pptx", "format": "pptx"},
+    ]
+
+
 def test_ask_confirm_carries_action_cards_without_full_content(monkeypatch) -> None:
     """ask_confirm 带 name/description/收窄后的 args；完整正文不推给前端，卡片只靠预览。"""
     value = {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.engine.assistant.turn_artifacts import artifact_ref_from_tool
 from app.engine.core import thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
@@ -66,21 +67,28 @@ def build_history(messages: list) -> list[dict]:
     """把线程消息整成前端回显结构：用户 + 最终回答，思考与工具结果折进 steps。
 
     工具步骤优先取 ``artifact`` 原文；压缩回顾跳过，被压掉的历史仍照常回显。
-    引用卡片同理从本轮工具 artifact 收集，挂到最终回答上，刷新后不丢来源。
+    引用卡片同理从本轮工具 artifact 收集，产物引用从工具 artifact/写文件调用收集，
+    一起挂到最终回答上，刷新后不丢来源与本轮产物。
     """
     items: list[dict] = []
     pending_steps: list[dict] = []
     pending_citations: list[dict] = []
     seen_citations: set[str] = set()
+    pending_artifacts: list[dict] = []
+    seen_artifacts: set[str] = set()
+    tool_calls: dict[str, dict] = {}
     for m in messages:
         if is_summary_message(m):
             continue
         if m.type == "human":
             items.append({"role": "user", "content": str(m.content)})
-            # 新一轮开始：上一轮若停在中断（没有最终回答），其步骤/引用不能串到本轮回答上
+            # 新一轮开始：上一轮若停在中断（没有最终回答），其步骤/引用/产物不能串到本轮回答上
             pending_steps = []
             pending_citations = []
             seen_citations = set()
+            pending_artifacts = []
+            seen_artifacts = set()
+            tool_calls = {}
         elif m.type == "ai":
             reasoning = getattr(m, "reasoning_content", None)
             if not reasoning:
@@ -88,7 +96,11 @@ def build_history(messages: list) -> list[dict]:
             # 带 tool_calls 的中间回合：推理也进时间线（穿插在工具结果之前）
             if reasoning:
                 pending_steps.append({"type": "thought", "content": str(reasoning)})
-            if getattr(m, "tool_calls", None):
+            calls = getattr(m, "tool_calls", None)
+            for call in calls or []:
+                if isinstance(call, dict) and call.get("id"):
+                    tool_calls[str(call["id"])] = call
+            if calls:
                 continue  # 中间的工具调用回合，不单独展示
             items.append(
                 {
@@ -96,11 +108,15 @@ def build_history(messages: list) -> list[dict]:
                     "content": str(m.content),
                     "steps": pending_steps[:],
                     "citations": pending_citations[:],
+                    "artifacts": pending_artifacts[:],
                 }
             )
             pending_steps = []
             pending_citations = []
             seen_citations = set()
+            pending_artifacts = []
+            seen_artifacts = set()
+            tool_calls = {}
         elif m.type == "tool":
             tm_name = getattr(m, "name", None)
             if tm_name:
@@ -122,6 +138,10 @@ def build_history(messages: list) -> list[dict]:
                         continue
                     seen_citations.add(cid)
                     pending_citations.append(citation)
+                ref = artifact_ref_from_tool(m, tool_calls.get(str(getattr(m, "tool_call_id", "") or "")))
+                if ref and ref["rel_path"] not in seen_artifacts:
+                    seen_artifacts.add(ref["rel_path"])
+                    pending_artifacts.append(ref)
     return items
 
 

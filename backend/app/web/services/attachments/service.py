@@ -198,6 +198,45 @@ def delete_session_attachments(user_id: int, session_id: str) -> None:
     shutil.rmtree(session_root, ignore_errors=True)
 
 
+def clone_session_attachments(
+    user_id: int,
+    source_session_id: str,
+    target_session_id: str,
+) -> list[dict[str, Any]]:
+    """分叉会话时把源会话附件复制到新会话，并改写 meta 里的绝对路径。
+
+    不复制进行中的解析任务：目录照搬，状态保留；meta 的 source_path/ir_path 指向
+    新会话副本，删掉源会话后新会话仍能继续用这些附件。
+    """
+    try:
+        source = _session_dir(user_id, source_session_id)
+        target = _session_dir(user_id, target_session_id)
+    except AttachmentError:
+        return []
+    if not source.is_dir():
+        return []
+    target.mkdir(parents=True, exist_ok=True)
+    old_prefix = str(source)
+    new_prefix = str(target)
+    for child in source.iterdir():
+        if not child.is_dir() or not _ATTACHMENT_RE.fullmatch(child.name):
+            continue
+        dest = target / child.name
+        if dest.exists():
+            continue
+        shutil.copytree(child, dest)
+        meta = _read_meta(dest)
+        if meta is None:
+            continue
+        for key in ("source_path", "ir_path"):
+            value = meta.get(key)
+            if isinstance(value, str):
+                meta[key] = value.replace(old_prefix, new_prefix)
+        meta["session_id"] = target_session_id
+        _write_meta(dest, meta)
+    return list_attachments(user_id, target_session_id)
+
+
 def _meta_time(meta: dict[str, Any]) -> datetime | None:
     raw = meta.get("created_at")
     if not isinstance(raw, str):

@@ -118,6 +118,28 @@ export interface HistoryResponse {
   memory_enabled?: boolean
 }
 
+/** 公开分享页中的一轮问答（一问一答为最小快照单元） */
+export interface ShareTurn {
+  question: string
+  answer: string
+  citations?: Citation[]
+}
+
+/** POST /assistant/shares 创建结果 */
+export interface CreateShareResponse {
+  share_id: string
+  title: string
+  created_at: string
+}
+
+/** GET /shares/{share_id} 公开分享内容 */
+export interface ShareResponse {
+  share_id: string
+  title: string
+  created_at: string
+  turns: ShareTurn[]
+}
+
 /** 长期记忆类型/状态（与后端 memory_schema 对齐） */
 export type MemoryKind = 'fact' | 'preference' | 'goal' | 'project' | 'procedure' | 'progress'
 export type MemoryStatus = 'active' | 'candidate' | 'superseded' | 'archived'
@@ -154,6 +176,13 @@ export interface MemoryEpisode {
   updated_at: string
 }
 
+/** 本轮产物引用（done 事件与 /history 回显带回），用于回答末尾的产物卡片 */
+export interface TurnArtifact {
+  filename: string
+  rel_path: string
+  format: string
+}
+
 /** GET /assistant/history 消息条目 */
 export interface HistoryMessage {
   role: 'user' | 'assistant'
@@ -162,6 +191,8 @@ export interface HistoryMessage {
   steps?: StepItem[]
   /** 本轮知识库来源卡片（历史回显与实时 done 事件同构） */
   citations?: Citation[]
+  /** 本轮产物（历史回显与实时 done 事件同构） */
+  artifacts?: TurnArtifact[]
 }
 
 /** 对话模型配置（用户本地偏好）：切换/新增模型用，随 /assistant/chat 请求传给后端 */

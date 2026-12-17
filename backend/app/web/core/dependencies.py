@@ -21,9 +21,11 @@ from app.web.exceptions.auth import (
     InvalidSession,
 )
 from app.web.models.auth import User
+from app.web.repo.assistant import ShareRepository
 from app.web.repo.auth import AuthRepository
 from app.web.repo.ingest import IngestionTaskRepository, KnowledgeRepository
 from app.web.services.assistant.memory import MemoryService
+from app.web.services.assistant.shares import ShareService
 from app.web.services.auth import AuthService, SessionContext
 from app.web.services.ingest import IngestService, KnowledgeService
 
@@ -79,6 +81,13 @@ def get_ingest_service(
 def get_memory_service() -> MemoryService:
     """长期记忆依赖：Store 是进程级单例，不绑定请求会话。"""
     return MemoryService(get_store())
+
+
+def get_share_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ShareService:
+    """对话分享依赖；公开读取接口同样注入，不依赖登录态。"""
+    return ShareService(ShareRepository(session))
 
 
 def verify_csrf(

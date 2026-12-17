@@ -13,7 +13,7 @@ const route = useRoute()
 const router = useRouter()
 const sidebarOpen = ref(false)
 
-const showShell = computed(() => route.name !== 'login' && auth.isAuthenticated)
+const showShell = computed(() => route.name !== 'login' && route.name !== 'share' && auth.isAuthenticated)
 
 const userInitial = computed(() => {
   const name = auth.displayName.trim()

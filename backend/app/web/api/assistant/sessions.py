@@ -1,9 +1,11 @@
-"""助手会话路由：会话列表、历史回显与删除（只读/删除 checkpoint）。"""
+"""助手会话路由：会话列表、历史回显、删除与对话分叉。"""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from starlette.responses import Response
 
 from app.web.core.dependencies import get_current_user_id, verify_csrf
+from app.web.core.rate_limit import MUTATION_LIMIT, limiter
+from app.web.schemas.requests.assistant import ForkRequest, TrimRequest, TruncateRequest
 from app.web.services import assistant as assistant_service
 from app.web.services.attachments import delete_session_attachments
 
@@ -31,6 +33,57 @@ async def sessions(
 async def history(session_id: str, user_id: int = Depends(get_current_user_id)) -> dict:
     """获取某会话的结构化消息列表。"""
     return await assistant_service.history(session_id, user_id)
+
+
+@router.post(
+    "/assistant/sessions/{session_id}/fork",
+    summary="对话分叉",
+    description="从指定 AI 回答处创建新会话：保留截至该回答的上下文、附件与任务产物",
+)
+@limiter.limit(MUTATION_LIMIT)
+async def fork_session(
+    request: Request,
+    session_id: str,
+    req: ForkRequest,
+    user_id: int = Depends(get_current_user_id),
+    _: None = Depends(verify_csrf),
+) -> dict:
+    """分叉当前会话，返回新会话 ID（前端随后按新 session_id 打开）。"""
+    return await assistant_service.fork_session(session_id, user_id, req.turn_index)
+
+
+@router.post(
+    "/assistant/sessions/{session_id}/trim",
+    summary="裁剪另存为新对话",
+    description="选择若干完整问答轮次保留到新会话；原会话保持不变",
+)
+@limiter.limit(MUTATION_LIMIT)
+async def trim_session(
+    request: Request,
+    session_id: str,
+    req: TrimRequest,
+    user_id: int = Depends(get_current_user_id),
+    _: None = Depends(verify_csrf),
+) -> dict:
+    """按所选轮次创建新会话，返回新 session_id。"""
+    return await assistant_service.trim_session(session_id, user_id, req.turn_indexes)
+
+
+@router.post(
+    "/assistant/sessions/{session_id}/truncate",
+    summary="原地截断对话尾部",
+    description="只保留前 keep_turns 轮完整问答，删除后续对话并原地保存",
+)
+@limiter.limit(MUTATION_LIMIT)
+async def truncate_session(
+    request: Request,
+    session_id: str,
+    req: TruncateRequest,
+    user_id: int = Depends(get_current_user_id),
+    _: None = Depends(verify_csrf),
+) -> dict:
+    """重写当前会话状态，只保留前 keep_turns 轮。"""
+    return await assistant_service.truncate_session(session_id, user_id, req.keep_turns)
 
 
 @router.delete(

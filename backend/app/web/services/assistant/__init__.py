@@ -20,16 +20,26 @@ from app.web.services.assistant.read_models import (
     history,
     sessions,
 )
+from app.web.services.assistant.session_edit import (
+    fork_session,
+    split_turns,
+    trim_session,
+    truncate_session,
+)
+from app.web.services.assistant.shares import ShareService, pair_turns
 
 __all__ = [
+    "ShareService",
     "build_history",
     "chat_events",
     "delete_session",
     "files",
+    "fork_session",
     "get_checkpointer",
     "get_graph",
     "history",
     "init_graph",
+    "pair_turns",
     "prepare_chat",
     "preview_file",
     "preview_pdf",
@@ -37,5 +47,8 @@ __all__ = [
     "read_file",
     "sessions",
     "setup_checkpointer",
+    "split_turns",
     "stream_assistant",
+    "trim_session",
+    "truncate_session",
 ]

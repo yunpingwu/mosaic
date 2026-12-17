@@ -5,8 +5,16 @@
    普通 JSON 请求走共享 axios 实例（http），SSE 流式走 fetch（axios 无法读流式 body）。
    ============================================================ */
 
-import type { Citation, HistoryResponse, ModelConfig, SessionInfo } from './types'
-import { API_BASE_URL, fetchWithSession, http } from './http'
+import type {
+  Citation,
+  CreateShareResponse,
+  HistoryResponse,
+  ModelConfig,
+  SessionInfo,
+  ShareResponse,
+  TurnArtifact,
+} from './types'
+import { API_BASE_URL, fetchWithSession, http, rawHttp } from './http'
 
 /** 澄清问题的建议选项：label 展示给用户，method 为选中后回灌模型的解决方法正文 */
 export interface ClarifyOption {
@@ -39,7 +47,7 @@ export interface ConfirmAction {
 /** 流式对话事件回调 */
 export interface StreamHandlers {
   onToken?: (content: string) => void
-  onDone?: (sessionId: string, citations?: Citation[]) => void
+  onDone?: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[]) => void
   onError?: (message: string) => void
   /** 写盘确认请求（助手要写文件生成资料时），actions 为待批准操作明细 */
   onNeedConfirm?: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => void
@@ -62,7 +70,11 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
         handlers.onToken?.((ev.content as string) ?? '')
         break
       case 'done':
-        handlers.onDone?.((ev.session_id as string) ?? '', (ev.citations as Citation[]) ?? [])
+        handlers.onDone?.(
+          (ev.session_id as string) ?? '',
+          (ev.citations as Citation[]) ?? [],
+          (ev.artifacts as TurnArtifact[]) ?? [],
+        )
         break
       case 'ask_confirm':
         handlers.onNeedConfirm?.({
@@ -199,6 +211,79 @@ export async function deleteSession(sessionId: string): Promise<void> {
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 404) return
     throw err
+  }
+}
+
+/**
+ * 对话分叉：保留截至指定 AI 回答的上下文、附件与产物，创建新会话。
+ * @param sessionId 源会话 ID
+ * @param turnIndex 分叉点的问答对下标（从 0 开始）
+ */
+export async function forkSession(
+  sessionId: string,
+  turnIndex: number,
+): Promise<{ session_id: string }> {
+  const { data } = await http.post<{ session_id: string }>(
+    `/assistant/sessions/${encodeURIComponent(sessionId)}/fork`,
+    { turn_index: turnIndex },
+  )
+  return data
+}
+
+/**
+ * 选择若干完整问答轮次，另存为新对话（原会话不变）。
+ */
+export async function trimSession(
+  sessionId: string,
+  turnIndexes: number[],
+): Promise<{ session_id: string }> {
+  const { data } = await http.post<{ session_id: string }>(
+    `/assistant/sessions/${encodeURIComponent(sessionId)}/trim`,
+    { turn_indexes: turnIndexes },
+  )
+  return data
+}
+
+/**
+ * 原地截断尾部：只保留前 keepTurns 轮完整问答，删除后续对话。
+ */
+export async function truncateSession(
+  sessionId: string,
+  keepTurns: number,
+): Promise<{ session_id: string; kept_turns: number }> {
+  const { data } = await http.post<{ session_id: string; kept_turns: number }>(
+    `/assistant/sessions/${encodeURIComponent(sessionId)}/truncate`,
+    { keep_turns: keepTurns },
+  )
+  return data
+}
+
+/**
+ * 选择若干整轮问答生成公开分享链接。
+ * @param sessionId 当前会话 ID
+ * @param turnIndexes 选中的问答对下标（一问一答为最小单元）
+ */
+export async function createShare(
+  sessionId: string,
+  turnIndexes: number[],
+): Promise<CreateShareResponse> {
+  const { data } = await http.post<CreateShareResponse>('/assistant/shares', {
+    session_id: sessionId,
+    turn_indexes: turnIndexes,
+  })
+  return data
+}
+
+/**
+ * 公开读取分享快照；不出示登录态，失败也不触发 401 跳登录。
+ */
+export async function fetchShare(shareId: string): Promise<ShareResponse> {
+  try {
+    const { data } = await rawHttp.get<ShareResponse>(`/shares/${encodeURIComponent(shareId)}`)
+    return data
+  } catch (err) {
+    const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    throw new Error(detail || '分享内容加载失败')
   }
 }
 

@@ -21,7 +21,7 @@ from app.engine.assistant.state import AssistantState
 from app.engine.core import logger
 from app.engine.core.safety import detect_prompt_leak
 from app.engine.trace import end_request, flush_metrics, mark_stage, start_request
-from app.web.services.assistant.lifecycle import get_graph
+from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
 from app.web.utils.sse import format_sse
 
 
@@ -148,11 +148,14 @@ async def chat_events(
     session_id: str,
     query: str,
 ) -> AsyncIterator[str]:
-    """把一轮对话编码成 SSE 帧，并负责请求级 metrics 的收尾。"""
+    """把一轮对话编码成 SSE 帧，并负责请求级 metrics 与 checkpoint 清理的收尾。"""
     metrics = start_request(session_id, query)
     t_start = time.perf_counter()
+    turn_completed = False
     try:
         async for ev in stream_assistant(assistant_input, config, session_id):
+            if ev.get("type") == "done":
+                turn_completed = True
             yield format_sse(ev)
     except ValueError as exc:
         # 知识库未登记等业务错误
@@ -172,6 +175,23 @@ async def chat_events(
             logger.warning(f"回答疑似泄露系统提示词/敏感形态（session {session_id}）")
         flush_metrics()
         end_request()
+        # 只有完整收尾（收到 done）才清理：ask_confirm/ask_clarify 是中途暂停，续跑还要用挂起状态
+        if turn_completed:
+            thread_id = str((config.get("configurable") or {}).get("thread_id") or session_id)
+            await _prune_turn_checkpoints(thread_id)
+
+
+async def _prune_turn_checkpoints(thread_id: str) -> None:
+    """一轮完整结束后只留最新 checkpoint，避免旧 checkpoint/writes/blob 无限累积。
+
+    ``aprune(keep_latest)`` 保留最新 checkpoint 及其上的 pending writes（挂起续跑不受影响），
+    回收更早的 checkpoint、对应 writes 和不再被引用的 blobs。清理是存储优化，失败只告警，
+    不能让已被前端收到的回答变成异常。
+    """
+    try:
+        await get_checkpointer().aprune([thread_id], strategy="keep_latest")
+    except Exception as exc:
+        logger.warning(f"checkpoint 清理失败（thread {thread_id}）：{exc}")
 
 
 async def stream_assistant(

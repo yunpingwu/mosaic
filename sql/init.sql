@@ -89,3 +89,18 @@ CREATE TABLE IF NOT EXISTS knowledge.ingestion_tasks (
 CREATE INDEX IF NOT EXISTS idx_ingestion_tasks_kb_id ON knowledge.ingestion_tasks (kb_id);
 CREATE INDEX IF NOT EXISTS idx_ingestion_tasks_owner_id ON knowledge.ingestion_tasks (owner_id);
 CREATE INDEX IF NOT EXISTS idx_ingestion_tasks_status ON knowledge.ingestion_tasks (status);
+
+-- 对话分享快照：公开只读链接。保存创建时选中的问答快照（一问一答为一组），
+-- 后续会话继续对话或删除都不影响已生成的分享页。
+CREATE SCHEMA IF NOT EXISTS assistant;
+
+CREATE TABLE IF NOT EXISTS assistant.shares (
+    share_id   VARCHAR(32) PRIMARY KEY,
+    owner_id   BIGINT NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    session_id VARCHAR(64) NOT NULL,
+    title      VARCHAR(255) NOT NULL DEFAULT '',
+    payload    JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_shares_owner_id ON assistant.shares (owner_id);

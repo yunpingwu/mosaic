@@ -9,17 +9,21 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import {
+  createShare,
   deleteAttachment,
   fetchHistory,
+  forkSession,
   listAttachments,
   listFiles,
   previewProductFile,
   streamChat,
+  trimSession,
+  truncateSession,
   uploadAttachment,
 } from '../api/chat'
 import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, PreviewDescriptor, ProductFile } from '../api/chat'
 import { API_BASE_URL } from '../api/http'
-import type { Citation, HistoryMessage, StepItem } from '../api/types'
+import type { Citation, HistoryMessage, StepItem, TurnArtifact } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
 import { useAssistantStore } from '../stores/assistant'
 import { useAuthStore } from '../stores/auth'
@@ -60,8 +64,14 @@ interface ChatMsg {
   steps?: StepItem[]
   /** 本轮知识库引用来源：回答里的 [短 id] 标记映射到卡片编号 */
   citations?: Citation[]
+  /** 本轮产物（点击在右侧抽屉预览） */
+  artifacts?: TurnArtifact[]
+  /** 空会话欢迎语：不是真实回答，不参与分叉/分享/操作行 */
+  welcome?: boolean
 }
 const messages = ref<ChatMsg[]>([])
+/** 历史很长时前端只渲染最近 100 条消息；记录被裁掉的完整问答轮数，分享/分叉下标要加回偏移 */
+const turnOffset = ref(0)
 const isPending = ref(false)
 const draft = ref('')
 /** 临时会话：不读/不写长期记忆；首轮后与知识库一样锁定 */
@@ -124,12 +134,17 @@ function flushRender(pending: ChatMsg): void {
   pending.html = renderAnswer(pending.content, pending.citations)
 }
 
-/** 最左产物文件列：当前对话生成的资料文件（GET /assistant/files） */
+/** 产物预览目标：列表项与会话末尾产物卡片都只需文件名 + 相对路径 */
+type PreviewTarget = Pick<ProductFile, 'filename' | 'rel_path'>
+/** 右侧产物抽屉：null 关闭；list 产物列表；preview 文件预览。默认不展示，点击按钮才查询 */
+const drawerMode = ref<'list' | 'preview' | null>(null)
+const drawerOpen = computed(() => drawerMode.value !== null)
+/** 当前对话生成的资料文件（GET /assistant/files，仅打开列表/刷新时请求） */
 const products = ref<ProductFile[]>([])
 const isProductsLoading = ref(false)
 const productsError = ref('')
-/** 产物预览：文件、后端描述与加载状态（弹窗） */
-const previewFile = ref<ProductFile | null>(null)
+/** 产物预览：文件、后端描述与加载状态（右侧抽屉内展示） */
+const previewFile = ref<PreviewTarget | null>(null)
 const previewData = ref<PreviewDescriptor | null>(null)
 const previewLoading = ref(false)
 const previewError = ref('')
@@ -161,10 +176,6 @@ const fallbackDownload = computed(() => {
 })
 const downloadHref = computed(() => downloadSrc.value || fallbackDownload.value)
 const activeSheet = computed(() => previewData.value?.sheets?.[previewSheet.value] ?? null)
-/** 产物列是否折叠 */
-const productsCollapsed = ref(false)
-/** 自动刷新定时器（产物在流式生成中逐步产出，需定时拉取最新列表） */
-let productsPollingTimer: number | undefined
 
 /** 会话附件：上传后由后端后台解析，parsing 期间禁止发送 */
 const attachments = ref<AttachmentInfo[]>([])
@@ -214,8 +225,314 @@ function currentModel(): import('../api/types').ModelConfig | undefined {
 }
 
 /** 消息区 / 输入框引用 */
+const messageStage = ref<HTMLElement | null>(null)
 const messageBody = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
+
+/** 左侧提问定位条：鼠标悬停预览（内容过长时由 CSS 截断） */
+const railHover = ref<{ index: number; content: string; top: number } | null>(null)
+const activeQuestionIndex = ref<number | null>(null)
+
+/** 消息区左侧每个用户提问的位置标记 */
+const questionMarkers = computed(() =>
+  messages.value
+    .map((msg, index) => ({ msg, index }))
+    .filter(({ msg }) => msg.role === 'user'),
+)
+
+interface TurnPair {
+  userIndex: number
+  assistantIndex: number
+  question: string
+  answer: string
+}
+
+/** 统计一组消息里的完整问答对数（与后端配对口径一致） */
+function countMessageTurns(list: ChatMsg[]): number {
+  let count = 0
+  let pendingUser = false
+  for (const msg of list) {
+    if (msg.role === 'user') {
+      pendingUser = true
+    } else if (msg.role === 'assistant' && !msg.welcome && !msg.error && pendingUser) {
+      count += 1
+      pendingUser = false
+    }
+  }
+  return count
+}
+
+/**
+ * 已完成问答对（一问一答为一轮）：与后端分享/分叉的 turn_index 同口径。
+ * 欢迎语与错误气泡不算回答；末尾未完成的提问不参与配对。
+ */
+const messageTurns = computed<TurnPair[]>(() => {
+  const pairs: TurnPair[] = []
+  let pendingUser: number | null = null
+  messages.value.forEach((msg, index) => {
+    if (msg.role === 'user') {
+      pendingUser = index
+      return
+    }
+    if (msg.role === 'assistant' && !msg.welcome && !msg.error && pendingUser !== null) {
+      const userIndex = pendingUser
+      pairs.push({
+        userIndex,
+        assistantIndex: index,
+        question: messages.value[userIndex].content,
+        answer: msg.content,
+      })
+      pendingUser = null
+    }
+  })
+  return pairs
+})
+
+/** 分叉/分享操作状态 */
+const isForking = ref(false)
+const shareDialogOpen = ref(false)
+const shareSelected = ref<boolean[]>([])
+const shareCreating = ref(false)
+const shareError = ref('')
+const shareLink = ref('')
+const allTurnsSelected = computed(
+  () =>
+    messageTurns.value.length > 0 &&
+    shareSelected.value.length === messageTurns.value.length &&
+    shareSelected.value.every(Boolean),
+)
+const selectedTurnCount = computed(() => shareSelected.value.filter(Boolean).length)
+
+function turnIndexOfMessage(messageIndex: number): number {
+  return messageTurns.value.findIndex((turn) => turn.assistantIndex === messageIndex)
+}
+
+/** 欢迎语/错误气泡不展示操作行；AI 还在流式输出且没有正文时也先不出现 */
+function hasMessageActions(msg: ChatMsg): boolean {
+  if (msg.error || msg.welcome) return false
+  if (msg.role === 'user') return true
+  return !!msg.content
+}
+
+/** 点击左侧横杠：滚到对应提问并高亮（只滚消息容器，不动整页） */
+function scrollToQuestion(index: number): void {
+  const container = messageBody.value
+  const target = container?.querySelector<HTMLElement>(`[data-msg-index="${index}"]`)
+  if (!container || !target) return
+  const delta = target.getBoundingClientRect().top - container.getBoundingClientRect().top
+  container.scrollTo({ top: container.scrollTop + delta - 12, behavior: 'smooth' })
+  activeQuestionIndex.value = index
+}
+
+function showRailPreview(event: Event, marker: { index: number; msg: ChatMsg }): void {
+  const stage = messageStage.value?.getBoundingClientRect()
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  railHover.value = {
+    index: marker.index,
+    content: marker.msg.content.trim() || '（空提问）',
+    top: stage ? rect.top - stage.top + rect.height / 2 : 0,
+  }
+}
+
+function hideRailPreview(): void {
+  railHover.value = null
+}
+
+/** 复制文本（clipboard 不可用时退回流式 textarea） */
+async function copyText(text: string): Promise<void> {
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    textarea.remove()
+  }
+}
+
+async function copyMessage(msg: ChatMsg): Promise<void> {
+  if (!msg.content) return
+  // 复制时把内部引用短 id 换成页面上的来源编号，避免把 [ch_xxx] 复制出去
+  let text = msg.content
+  if (msg.role === 'assistant' && msg.citations?.length) {
+    const indexById = new Map(msg.citations.map((citation, index) => [citation.id, index + 1]))
+    text = text.replace(/\[(ch_[A-Za-z0-9]{4,20})\]/g, (raw, id: string) => {
+      const number = indexById.get(id)
+      return number ? `[${number}]` : raw
+    })
+  }
+  await copyText(text)
+  message.success('已复制')
+}
+
+/** 对话分叉：保留截至该 AI 回答的上下文到新会话并打开 */
+async function forkFromAssistant(messageIndex: number): Promise<void> {
+  const turnIndex = turnIndexOfMessage(messageIndex)
+  if (turnIndex < 0 || !currentSessionId.value || isPending.value || isForking.value) return
+  isForking.value = true
+  try {
+    const result = await forkSession(currentSessionId.value, turnOffset.value + turnIndex)
+    closeShareDialog()
+    void assistantStore.refresh()
+    await router.push({ name: 'chat', query: { session: result.session_id } })
+    message.success('已分叉到新对话')
+  } catch (err) {
+    message.error((err as Error).message)
+  } finally {
+    isForking.value = false
+  }
+}
+
+function openShareDialog(): void {
+  if (!currentSessionId.value || isPending.value) return
+  shareError.value = ''
+  shareLink.value = ''
+  shareSelected.value = messageTurns.value.map(() => true)
+  shareDialogOpen.value = true
+}
+
+function closeShareDialog(): void {
+  shareDialogOpen.value = false
+  shareCreating.value = false
+  shareError.value = ''
+  shareLink.value = ''
+  shareSelected.value = []
+}
+
+function toggleAllShare(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  shareSelected.value = messageTurns.value.map(() => checked)
+}
+
+async function submitShare(): Promise<void> {
+  if (!currentSessionId.value || shareCreating.value) return
+  const indexes = shareSelected.value
+    .map((checked, index) => (checked ? turnOffset.value + index : -1))
+    .filter((index) => index >= 0)
+  if (!indexes.length) {
+    shareError.value = '请至少选择一组对话'
+    return
+  }
+  shareCreating.value = true
+  shareError.value = ''
+  try {
+    const result = await createShare(currentSessionId.value, indexes)
+    shareLink.value = `${window.location.origin}/share/${result.share_id}`
+  } catch (err) {
+    shareError.value = (err as Error).message
+  } finally {
+    shareCreating.value = false
+  }
+}
+
+async function copyShareLink(): Promise<void> {
+  if (!shareLink.value) return
+  await copyText(shareLink.value)
+  message.success('分享链接已复制')
+}
+
+/** 对话裁剪：选择轮次另存为新对话 / 原地截断尾部 */
+const trimDialogOpen = ref(false)
+const trimMode = ref<'extract' | 'truncate'>('extract')
+const trimSelected = ref<boolean[]>([])
+const trimCutoff = ref(-1)
+const trimBusy = ref(false)
+const trimError = ref('')
+const trimConfirming = ref(false)
+const allTrimSelected = computed(
+  () =>
+    messageTurns.value.length > 0 &&
+    trimSelected.value.length === messageTurns.value.length &&
+    trimSelected.value.every(Boolean),
+)
+const trimSelectedCount = computed(() => trimSelected.value.filter(Boolean).length)
+
+function openTrimDialog(): void {
+  if (!currentSessionId.value || isPending.value || isHistoryLoading.value || !messageTurns.value.length) return
+  trimMode.value = 'extract'
+  trimSelected.value = messageTurns.value.map(() => true)
+  trimCutoff.value = messageTurns.value.length >= 2 ? messageTurns.value.length - 2 : -1
+  trimError.value = ''
+  trimConfirming.value = false
+  trimDialogOpen.value = true
+}
+
+function closeTrimDialog(): void {
+  trimDialogOpen.value = false
+  trimBusy.value = false
+  trimError.value = ''
+  trimConfirming.value = false
+}
+
+function setTrimMode(mode: 'extract' | 'truncate'): void {
+  trimMode.value = mode
+  trimError.value = ''
+  trimConfirming.value = false
+}
+
+function toggleAllTrim(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked
+  trimSelected.value = messageTurns.value.map(() => checked)
+}
+
+function selectTrimCutoff(index: number): void {
+  trimCutoff.value = index
+  trimConfirming.value = false
+  trimError.value = ''
+}
+
+async function submitTrimExtract(): Promise<void> {
+  if (!currentSessionId.value || trimBusy.value) return
+  const indexes = trimSelected.value
+    .map((checked, index) => (checked ? turnOffset.value + index : -1))
+    .filter((index) => index >= 0)
+  if (!indexes.length) {
+    trimError.value = '请至少选择一轮要保留的对话'
+    return
+  }
+  trimBusy.value = true
+  trimError.value = ''
+  try {
+    const result = await trimSession(currentSessionId.value, indexes)
+    closeTrimDialog()
+    void assistantStore.refresh()
+    await router.push({ name: 'chat', query: { session: result.session_id } })
+    message.success('已另存为新对话')
+  } catch (err) {
+    trimError.value = (err as Error).message
+  } finally {
+    trimBusy.value = false
+  }
+}
+
+function requestTruncate(): void {
+  if (trimCutoff.value < 0) return
+  trimConfirming.value = true
+}
+
+async function submitTruncate(): Promise<void> {
+  if (!currentSessionId.value || trimBusy.value || trimCutoff.value < 0) return
+  const sessionId = currentSessionId.value
+  const keepTurns = turnOffset.value + trimCutoff.value + 1
+  trimBusy.value = true
+  trimError.value = ''
+  try {
+    await truncateSession(sessionId, keepTurns)
+    closeTrimDialog()
+    void assistantStore.refresh()
+    await openSession(sessionId, true)
+    message.success('已截断后续对话')
+  } catch (err) {
+    trimError.value = (err as Error).message
+  } finally {
+    trimBusy.value = false
+  }
+}
 
 /** 欢迎语（空会话时展示） */
 const WELCOME = '你好，我是你的通用助手。你可以直接提问、让我查资料、写文档或做计划；也可以点左下角「+」选择知识库，让我基于你的资料来回答。'
@@ -383,43 +700,56 @@ async function removeAttachment(item: AttachmentInfo): Promise<void> {
   }
 }
 
-/** 刷新产物文件列（当前会话对应 task；无会话或已折叠时不请求） */
+/** 拉取当前会话产物列表（只在用户打开产物抽屉或点刷新时请求，不做轮询） */
 async function loadProducts(): Promise<void> {
-  if (!currentSessionId.value || productsCollapsed.value) return
+  const sessionId = currentSessionId.value
+  if (!sessionId) {
+    products.value = []
+    return
+  }
   isProductsLoading.value = true
   productsError.value = ''
   try {
-    products.value = await listFiles(currentSessionId.value)
-    if (previewFile.value && !products.value.some((p) => p.rel_path === previewFile.value!.rel_path)) {
-      closePreview()
-    }
+    const items = await listFiles(sessionId)
+    if (sessionId !== currentSessionId.value) return
+    products.value = items
   } catch (err) {
-    productsError.value = (err as Error).message
+    if (sessionId === currentSessionId.value) productsError.value = (err as Error).message
   } finally {
-    isProductsLoading.value = false
+    if (sessionId === currentSessionId.value) isProductsLoading.value = false
   }
 }
 
-/** 开启产物轮询：流式对话中产物逐步生成/更新，每 5s 拉一次最新列表 */
-function startProductsPolling(): void {
-  if (productsPollingTimer !== undefined) return
-  productsPollingTimer = window.setInterval(() => void loadProducts(), 5000)
+/** 清空预览状态（不影响抽屉里的产物列表） */
+function resetPreview(): void {
+  previewFile.value = null
+  previewData.value = null
+  previewError.value = ''
+  previewLoading.value = false
+  previewSheet.value = 0
 }
 
-/** 折叠/展开产物列：折叠时同时暂停轮询，展开时立即拉一次并恢复轮询 */
+/** 关闭右侧产物抽屉：顺带复位预览，避免下次打开残留旧文件 */
+function closeDrawer(): void {
+  drawerMode.value = null
+  resetPreview()
+}
+
+/** 打开产物列表抽屉：默认不展示，点击按钮时才查询 */
+function openProductList(): void {
+  resetPreview()
+  drawerMode.value = 'list'
+  void loadProducts()
+}
+
+/** 顶栏「产物」按钮：列表已开则收起，否则弹出并查询 */
 function toggleProducts(): void {
-  productsCollapsed.value = !productsCollapsed.value
-  if (productsCollapsed.value) {
-    window.clearInterval(productsPollingTimer)
-    productsPollingTimer = undefined
-  } else {
-    void loadProducts()
-    startProductsPolling()
-  }
+  if (drawerMode.value === 'list') closeDrawer()
+  else openProductList()
 }
 
-/** 打开产物预览弹窗：文本/表格/工作表直接渲染，PDF 用 iframe，Office 由后端转 PDF */
-async function openPreview(p: ProductFile): Promise<void> {
+/** 打开产物预览抽屉：文本/表格/工作表直接渲染，PDF 用 iframe，Office 由后端转 PDF */
+async function openPreview(p: PreviewTarget): Promise<void> {
   const sessionId = currentSessionId.value
   if (!sessionId) return
   previewFile.value = p
@@ -427,6 +757,7 @@ async function openPreview(p: ProductFile): Promise<void> {
   previewError.value = ''
   previewSheet.value = 0
   previewLoading.value = true
+  drawerMode.value = 'preview'
   try {
     const data = await previewProductFile(sessionId, p.rel_path)
     if (sessionId !== currentSessionId.value || previewFile.value?.rel_path !== p.rel_path) return
@@ -441,12 +772,10 @@ async function openPreview(p: ProductFile): Promise<void> {
   }
 }
 
-function closePreview(): void {
-  previewFile.value = null
-  previewData.value = null
-  previewError.value = ''
-  previewLoading.value = false
-  previewSheet.value = 0
+/** 产物格式角标（后端给了 format 就用它，否则从文件名后缀推） */
+function artifactFormat(a: TurnArtifact): string {
+  const ext = (a.format || a.filename.split('.').pop() || '').trim()
+  return ext ? ext.toUpperCase() : '文件'
 }
 
 /** 中止当前轮：切会话/新对话时避免旧 SSE 继续往新页面写 token。 */
@@ -488,9 +817,15 @@ function startNewSession(preselect: KnowledgeBase | null = null): void {
   abortActiveTurn()
   currentSessionId.value = newSessionId()
   resetAttachments()
-  messages.value = [{ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME) }]
+  messages.value = [{ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME), welcome: true }]
+  turnOffset.value = 0
+  activeQuestionIndex.value = null
+  hideRailPreview()
+  closeShareDialog()
+  closeTrimDialog()
   products.value = []
-  closePreview()
+  productsError.value = ''
+  closeDrawer()
   isPending.value = false
   sessionStarted.value = false
   selectedKb.value = preselect ?? kbFromQuery()
@@ -512,11 +847,17 @@ function startFreshSession(): void {
 }
 
 /** 打开一个历史会话：加载最近消息与锁定的知识库范围。 */
-async function openSession(sessionId: string): Promise<void> {
-  if (sessionId === currentSessionId.value) return
+async function openSession(sessionId: string, force = false): Promise<void> {
+  if (sessionId === currentSessionId.value && !force) return
   abortActiveTurn()
   currentSessionId.value = sessionId
-  closePreview()
+  activeQuestionIndex.value = null
+  hideRailPreview()
+  closeShareDialog()
+  closeTrimDialog()
+  closeDrawer()
+  products.value = []
+  productsError.value = ''
   resetAttachments()
   void loadSessionAttachments(sessionId)
   sessionStarted.value = true
@@ -527,26 +868,29 @@ async function openSession(sessionId: string): Promise<void> {
     selectedKb.value = fallbackKb(history.kb_id, history.kb_name)
     temporarySession.value = history.memory_enabled === false
     // 后端已限制 50 轮，前端再切片兜底；历史无欢迎语；assistant 消息预渲染 markdown
-    messages.value = history.messages
-      .slice(-100)
-      .map(
-        (m: HistoryMessage): ChatMsg => ({
-          role: m.role,
-          content: m.content,
-          error: false,
-          html: m.role === 'assistant' ? renderAnswer(m.content, m.citations) : undefined,
-          steps: m.role === 'assistant' ? (m.steps ?? []) : [],
-          citations: m.role === 'assistant' ? (m.citations ?? []) : undefined,
-        }),
-      )
-    if (!messages.value.length) messages.value.push({ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME) })
+    const allMessages = history.messages.map(
+      (m: HistoryMessage): ChatMsg => ({
+        role: m.role,
+        content: m.content,
+        error: false,
+        html: m.role === 'assistant' ? renderAnswer(m.content, m.citations) : undefined,
+        steps: m.role === 'assistant' ? (m.steps ?? []) : [],
+        citations: m.role === 'assistant' ? (m.citations ?? []) : undefined,
+        artifacts: m.role === 'assistant' ? (m.artifacts ?? []) : undefined,
+      }),
+    )
+    const visibleMessages = allMessages.slice(-100)
+    turnOffset.value = Math.max(countMessageTurns(allMessages) - countMessageTurns(visibleMessages), 0)
+    messages.value = visibleMessages
+    if (!messages.value.length) {
+      messages.value.push({ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME), welcome: true })
+    }
   } catch (err) {
     messages.value = [{ role: 'assistant', content: (err as Error).message, error: true }]
   } finally {
     isHistoryLoading.value = false
     await scrollToBottom()
     inputEl.value?.focus()
-    void loadProducts()
   }
 }
 
@@ -633,7 +977,6 @@ async function finishTurn(): Promise<void> {
   activeTurn.value = null
   await scrollToBottom()
   inputEl.value?.focus()
-  void loadProducts() // 本轮可能刚生成/修改了资料文件，刷新产物列
 }
 
 /** 处理一轮 chat（含后续续跑）共用的推理逻辑 */
@@ -644,11 +987,13 @@ function buildHandlers(pending: ChatMsg) {
       scheduleRender(pending)
       void scrollToBottom()
     },
-    onDone: (sessionId: string, citations?: Citation[]) => {
+    onDone: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[]) => {
       currentSessionId.value = sessionId
       sessionStarted.value = true
       // done 才带回完整引用表：补进消息并立即重渲染，回答里的 [短 id] 才能变成来源编号
       pending.citations = citations ?? pending.citations ?? []
+      // 本轮产物由后端回溯 checkpoint 汇总，确认续跑前的写文件也不会漏
+      pending.artifacts = artifacts ?? []
       flushRender(pending)
       // 新会话首轮后入列 / 已有会话标题与时间更新
       void assistantStore.refresh()
@@ -905,7 +1250,6 @@ onMounted(async () => {
   } else {
     startNewSession() // 新入口默认空会话；?kb= 时预选知识库
   }
-  startProductsPolling() // 产物轮询，流式生成中自动刷新
   document.addEventListener('click', onDocClick) // 点菜单外部时收起
 })
 
@@ -916,8 +1260,6 @@ onBeforeUnmount(() => {
     window.clearTimeout(renderTimer)
     renderTimer = undefined
   }
-  window.clearInterval(productsPollingTimer)
-  productsPollingTimer = undefined
   stopAttachmentPolling()
   document.removeEventListener('click', onDocClick)
 })
@@ -929,58 +1271,166 @@ onBeforeUnmount(() => {
     <header class="topbar">
       <button class="back" @click="router.push('/knowledge')">← 知识库</button>
       <h1 class="book-title" :title="selectedKb?.name || '通用对话'">{{ selectedKb?.name || '通用对话' }}</h1>
-      <button class="new-session" @click="startFreshSession">＋ 新建会话</button>
+      <div class="topbar-actions">
+        <button
+          class="products-btn"
+          type="button"
+          :class="{ active: drawerMode === 'list' }"
+          title="查看当前对话的产物文件"
+          @click="toggleProducts"
+        >
+          产物
+        </button>
+        <button class="new-session" @click="startFreshSession">＋ 新建会话</button>
+      </div>
     </header>
 
     <!-- 两栏主体：对话区 → 最右产物文件列（当前对话生成资料） -->
     <div class="layout">
       <!-- 对话区 -->
       <section class="chat-main">
-        <div ref="messageBody" class="message-body" aria-live="polite" @error.capture="handleImgError">
-          <p v-if="isHistoryLoading" class="history-loading">正在加载历史会话…</p>
-          <div v-for="(msg, i) in messages" :key="i" class="message" :class="msg.role">
-            <span class="msg-label">{{ msg.role === 'user' ? '我' : '助手' }}</span>
-            <div class="msg-bubble" :class="{ error: msg.error }">
-              <template v-if="msg.role === 'assistant' && !msg.error">
-                <!-- 处理过程时间线：思考与工具结果穿插，折叠展示在回答上方 -->
-                <details v-if="msg.steps && msg.steps.length" class="tool-log">
-                  <summary>处理过程（{{ msg.steps.length }}）</summary>
-                  <div v-for="(s, si) in msg.steps" :key="si" class="step-item">
-                    <code v-if="s.type === 'tool'" class="tool-name">{{ s.name }}</code>
-                    <span v-else class="step-tag">思考</span>
-                    <pre class="tool-result">{{ s.content }}</pre>
-                  </div>
-                </details>
-                <div class="markdown-body" v-html="msg.html ?? renderMarkdown(msg.content)"></div>
-                <!-- 知识库来源卡片：回答正文里的上标编号与此处序号一一对应 -->
-                <section v-if="msg.citations?.length" class="citations" aria-label="参考来源">
-                  <p class="citations-title">参考来源</p>
-                  <div class="citation-list">
-                    <div v-for="(citation, ci) in msg.citations" :key="citation.id || ci" class="citation-card">
-                      <span class="citation-index">{{ ci + 1 }}</span>
-                      <div class="citation-body">
-                        <p class="citation-head">
-                          <span class="citation-kb">{{ citation.kb_name || '知识库' }}</span>
-                          <span v-if="citation.location" class="citation-loc">· {{ citation.location }}</span>
-                        </p>
-                        <p v-if="citation.snippet" class="citation-snippet">{{ citation.snippet }}</p>
-                        <p v-if="citation.page_start" class="citation-meta">
-                          第 {{ citation.page_start }}
-                          <template v-if="citation.page_end && citation.page_end !== citation.page_start">
-                            –{{ citation.page_end }}
-                          </template>
-                          页
-                        </p>
+        <div ref="messageStage" class="message-stage">
+          <nav v-if="questionMarkers.length" class="question-rail" aria-label="提问定位">
+            <button
+              v-for="marker in questionMarkers"
+              :key="marker.index"
+              type="button"
+              class="rail-btn"
+              :class="{ active: activeQuestionIndex === marker.index }"
+              :aria-label="`跳转到提问：${marker.msg.content.slice(0, 30)}`"
+              @click="scrollToQuestion(marker.index)"
+              @mouseenter="showRailPreview($event, marker)"
+              @mouseleave="hideRailPreview"
+              @focus="showRailPreview($event, marker)"
+              @blur="hideRailPreview"
+            >
+              <span class="rail-bar" />
+            </button>
+          </nav>
+          <div ref="messageBody" class="message-body" aria-live="polite" @error.capture="handleImgError">
+            <p v-if="isHistoryLoading" class="history-loading">正在加载历史会话…</p>
+            <div v-for="(msg, i) in messages" :key="i" class="message" :class="msg.role" :data-msg-index="i">
+              <span class="msg-label">{{ msg.role === 'user' ? '我' : '助手' }}</span>
+              <div class="msg-column">
+                <div class="msg-bubble" :class="{ error: msg.error }">
+                  <template v-if="msg.role === 'assistant' && !msg.error">
+                    <!-- 处理过程时间线：思考与工具结果穿插，折叠展示在回答上方 -->
+                    <details v-if="msg.steps && msg.steps.length" class="tool-log">
+                      <summary>处理过程（{{ msg.steps.length }}）</summary>
+                      <div v-for="(s, si) in msg.steps" :key="si" class="step-item">
+                        <code v-if="s.type === 'tool'" class="tool-name">{{ s.name }}</code>
+                        <span v-else class="step-tag">思考</span>
+                        <pre class="tool-result">{{ s.content }}</pre>
                       </div>
-                    </div>
-                  </div>
-                </section>
-                <span v-if="msg.content === ''" class="thinking">
-                  <i class="tdot" /><i class="tdot" /><i class="tdot" />
-                </span>
-              </template>
-              <span v-else class="msg-text">{{ msg.content }}</span>
+                    </details>
+                    <div class="markdown-body" v-html="msg.html ?? renderMarkdown(msg.content)"></div>
+                    <!-- 知识库来源卡片：回答正文里的上标编号与此处序号一一对应 -->
+                    <section v-if="msg.citations?.length" class="citations" aria-label="参考来源">
+                      <p class="citations-title">参考来源</p>
+                      <div class="citation-list">
+                        <div v-for="(citation, ci) in msg.citations" :key="citation.id || ci" class="citation-card">
+                          <span class="citation-index">{{ ci + 1 }}</span>
+                          <div class="citation-body">
+                            <p class="citation-head">
+                              <span class="citation-kb">{{ citation.kb_name || '知识库' }}</span>
+                              <span v-if="citation.location" class="citation-loc">· {{ citation.location }}</span>
+                            </p>
+                            <p v-if="citation.snippet" class="citation-snippet">{{ citation.snippet }}</p>
+                            <p v-if="citation.page_start" class="citation-meta">
+                              第 {{ citation.page_start }}
+                              <template v-if="citation.page_end && citation.page_end !== citation.page_start">
+                                –{{ citation.page_end }}
+                              </template>
+                              页
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <!-- 本轮产物：放在回答最后，点击在右侧抽屉预览 -->
+                    <section v-if="msg.artifacts?.length" class="msg-artifacts" aria-label="本轮产物">
+                      <p class="msg-artifacts-title">本轮产物</p>
+                      <div class="msg-artifact-list">
+                        <button
+                          v-for="artifact in msg.artifacts"
+                          :key="artifact.rel_path"
+                          type="button"
+                          class="msg-artifact-card"
+                          :title="`预览 ${artifact.rel_path}`"
+                          @click="openPreview(artifact)"
+                        >
+                          <span class="msg-artifact-format">{{ artifactFormat(artifact) }}</span>
+                          <span class="msg-artifact-name">{{ artifact.filename }}</span>
+                          <span class="msg-artifact-hint">预览</span>
+                        </button>
+                      </div>
+                    </section>
+                    <span v-if="msg.content === ''" class="thinking">
+                      <i class="tdot" /><i class="tdot" /><i class="tdot" />
+                    </span>
+                  </template>
+                  <span v-else class="msg-text">{{ msg.content }}</span>
+                </div>
+                <!-- 每条消息下方操作行：用户可复制；AI 可复制、分叉、分享 -->
+                <div v-if="hasMessageActions(msg)" class="msg-actions">
+                  <button type="button" class="msg-action-btn" title="复制内容" @click="copyMessage(msg)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <rect x="9" y="9" width="10" height="10" rx="2" />
+                      <path d="M5 15V6a1 1 0 0 1 1-1h9" />
+                    </svg>
+                    <span>复制</span>
+                  </button>
+                  <template v-if="msg.role === 'assistant'">
+                    <button
+                      type="button"
+                      class="msg-action-btn"
+                      :disabled="isPending || isForking || turnIndexOfMessage(i) < 0"
+                      title="保留此回答及之前的内容，分叉到新对话"
+                      @click="forkFromAssistant(i)"
+                    >
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M7 4v9a5 5 0 0 0 5 5h5" />
+                        <path d="M14 15l3 3-3 3" />
+                        <circle cx="7" cy="4" r="1.5" />
+                      </svg>
+                      <span>{{ isForking ? '分叉中…' : '分叉' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="msg-action-btn"
+                      :disabled="isPending"
+                      title="选择对话内容生成分享链接"
+                      @click="openShareDialog"
+                    >
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <circle cx="18" cy="5" r="2.2" />
+                        <circle cx="6" cy="12" r="2.2" />
+                        <circle cx="18" cy="19" r="2.2" />
+                        <path d="M8 10.8l7.8-4.5M8 13.2l7.8 4.5" />
+                      </svg>
+                      <span>分享</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="msg-action-btn"
+                      :disabled="isPending || isForking || isHistoryLoading || !messageTurns.length"
+                      title="裁剪对话：选择轮次另存为新对话，或原地截断尾部"
+                      @click="openTrimDialog"
+                    >
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <circle cx="6" cy="6" r="2.4" />
+                        <circle cx="6" cy="18" r="2.4" />
+                        <path d="M8 7.6l12 8.8M8 16.4l12-8.8" />
+                      </svg>
+                      <span>裁剪</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
             </div>
+          </div>
+          <div v-if="railHover" class="rail-preview" :style="{ top: `${railHover.top}px` }">
+            {{ railHover.content }}
           </div>
         </div>
 
@@ -1212,140 +1662,352 @@ onBeforeUnmount(() => {
           </div>
         </footer>
       </section>
-
-      <!-- 最右：产物文件列（可折叠） -->
-      <aside class="product-list" :class="{ collapsed: productsCollapsed }" aria-label="产物文件">
-        <p class="list-head">
-          <span class="head-title">产物文件</span>
-          <span class="list-count" v-if="products.length">{{ products.length }}</span>
-          <button class="refresh-link" :disabled="isProductsLoading" title="刷新" @click="loadProducts">↻</button>
-          <button
-            class="collapse-btn"
-            :title="productsCollapsed ? '展开产物列' : '折叠产物列'"
-            :aria-label="productsCollapsed ? '展开产物列' : '折叠产物列'"
-            @click="toggleProducts"
-          >
-            {{ productsCollapsed ? '‹' : '›' }}
-          </button>
-        </p>
-        <div v-show="!productsCollapsed" class="product-body">
-          <p v-if="productsError" class="list-error">{{ productsError }}</p>
-          <p v-else-if="isProductsLoading" class="list-empty">加载中…</p>
-          <p v-else-if="!products.length" class="list-empty">当前对话还没生成资料文件。对助手说「帮我生成一份考点总结」，落盘后这里会列出。</p>
-          <ul v-else class="session-items">
-            <li v-for="p in products" :key="p.rel_path">
-              <button
-                class="session-item product-item"
-                :class="{ active: previewPath === p.rel_path }"
-                :title="p.rel_path"
-                @click="openPreview(p)"
-              >
-                <span class="session-preview">{{ p.rel_path }}</span>
-                <span class="session-meta">
-                  <span>{{ fmtSize(p.size) }}</span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        </div>
-      </aside>
     </div>
 
+    <!-- 裁剪弹窗：选择轮次另存为新对话 / 原地截断尾部 -->
     <Teleport to="body">
-      <div v-if="previewFile" class="preview-overlay" @click.self="closePreview">
-        <section class="preview-modal" role="dialog" aria-modal="true" :aria-label="`预览 ${previewFile.filename}`">
-          <header class="preview-modal-head">
-            <div class="preview-modal-title">
-              <strong>{{ previewFile.filename }}</strong>
-              <span>{{ previewFile.rel_path }}</span>
+      <div v-if="trimDialogOpen" class="share-overlay" @click.self="closeTrimDialog">
+        <section class="share-dialog trim-dialog" role="dialog" aria-modal="true" aria-label="裁剪对话">
+          <header class="share-dialog-head">
+            <div>
+              <h2>裁剪对话</h2>
+              <p class="share-dialog-sub">
+                {{
+                  trimMode === 'extract'
+                    ? '勾选要保留的轮次另存为新对话，原对话保持不变'
+                    : '选择保留到哪一轮，其后的对话全部删除并原地保存'
+                }}
+              </p>
             </div>
-            <div class="preview-modal-actions">
-              <a
-                v-if="previewSrc && (previewData?.kind === 'pdf' || previewData?.kind === 'image')"
-                :href="previewSrc"
-                target="_blank"
-                rel="noopener"
-              >新窗口</a>
-              <a v-if="downloadHref" :href="downloadHref">下载</a>
-              <button type="button" aria-label="关闭预览" @click="closePreview">✕</button>
-            </div>
+            <button type="button" class="share-close" aria-label="关闭裁剪" @click="closeTrimDialog">✕</button>
           </header>
-          <div class="preview-modal-body">
-            <p v-if="previewLoading" class="preview-state">正在生成预览…</p>
-            <div v-else-if="previewError" class="preview-state preview-error">
-              <p>{{ previewError }}</p>
-              <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
+
+          <div class="trim-tabs" role="tablist">
+            <button
+              type="button"
+              class="trim-tab"
+              :class="{ active: trimMode === 'extract' }"
+              @click="setTrimMode('extract')"
+            >
+              另存为新对话
+            </button>
+            <button
+              type="button"
+              class="trim-tab"
+              :class="{ active: trimMode === 'truncate' }"
+              :disabled="messageTurns.length < 2"
+              title="至少需要两轮完整问答"
+              @click="setTrimMode('truncate')"
+            >
+              原地截断尾部
+            </button>
+          </div>
+
+          <template v-if="trimMode === 'extract'">
+            <div class="share-select-bar">
+              <label class="share-check-all">
+                <input type="checkbox" :checked="allTrimSelected" @change="toggleAllTrim" />
+                <span>全选</span>
+              </label>
+              <span class="share-selected-count">保留 {{ trimSelectedCount }} / {{ messageTurns.length }} 组</span>
             </div>
-            <template v-else-if="previewData">
-              <div
-                v-if="previewData.kind === 'markdown'"
-                class="markdown-body preview-markdown"
-                v-html="renderMarkdown(previewData.content ?? '')"
-              ></div>
-              <pre v-else-if="previewData.kind === 'text'" class="preview-text">{{ previewData.content }}</pre>
-              <div v-else-if="previewData.kind === 'table'" class="preview-table-wrap">
-                <table class="preview-table">
-                  <thead v-if="(previewData.rows ?? []).length">
-                    <tr>
-                      <th v-for="(cell, index) in (previewData.rows ?? [])[0]" :key="index">{{ cell }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, rowIndex) in (previewData.rows ?? []).slice(1)" :key="rowIndex">
-                      <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
-                    </tr>
-                  </tbody>
-                </table>
+            <div class="share-turn-list">
+              <label
+                v-for="(turn, idx) in messageTurns"
+                :key="idx"
+                class="share-turn-option"
+                :class="{ checked: trimSelected[idx] }"
+              >
+                <input v-model="trimSelected[idx]" type="checkbox" />
+                <span class="share-turn-main">
+                  <span class="share-turn-number">第 {{ idx + 1 }} 轮</span>
+                  <span class="share-turn-question">{{ turn.question || '（空提问）' }}</span>
+                </span>
+              </label>
+            </div>
+            <p v-if="trimError" class="share-error">{{ trimError }}</p>
+            <footer class="share-dialog-foot">
+              <button type="button" class="share-btn ghost" @click="closeTrimDialog">取消</button>
+              <button
+                type="button"
+                class="share-btn primary"
+                :disabled="trimBusy || !trimSelectedCount"
+                @click="submitTrimExtract"
+              >
+                {{ trimBusy ? '处理中…' : '另存为新对话' }}
+              </button>
+            </footer>
+          </template>
+
+          <template v-else>
+            <p class="trim-tip">选择要保留到的轮次，该轮之后的对话将被删除。</p>
+            <div class="share-turn-list">
+              <label
+                v-for="(turn, idx) in messageTurns"
+                :key="idx"
+                class="share-turn-option trim-radio-option"
+                :class="{ checked: trimCutoff === idx, disabled: idx >= messageTurns.length - 1 }"
+              >
+                <input
+                  type="radio"
+                  name="trim-cutoff"
+                  :checked="trimCutoff === idx"
+                  :disabled="idx >= messageTurns.length - 1"
+                  @change="selectTrimCutoff(idx)"
+                />
+                <span class="share-turn-main">
+                  <span class="share-turn-number">第 {{ idx + 1 }} 轮</span>
+                  <span class="share-turn-question">{{ turn.question || '（空提问）' }}</span>
+                </span>
+                <span v-if="trimCutoff === idx" class="trim-keep-badge">保留到此处</span>
+              </label>
+            </div>
+            <p v-if="trimCutoff >= 0" class="trim-summary">
+              将保留前 {{ trimCutoff + 1 }} 轮，删除后面
+              <strong>{{ messageTurns.length - trimCutoff - 1 }}</strong> 轮对话
+            </p>
+            <p v-if="trimError" class="share-error">{{ trimError }}</p>
+            <p v-if="trimConfirming" class="trim-confirm-warn">
+              原地截断会永久删除后面的对话且无法恢复，确认继续吗？
+            </p>
+            <footer class="share-dialog-foot">
+              <button
+                type="button"
+                class="share-btn ghost"
+                @click="trimConfirming ? (trimConfirming = false) : closeTrimDialog()"
+              >
+                {{ trimConfirming ? '返回' : '取消' }}
+              </button>
+              <button
+                v-if="!trimConfirming"
+                type="button"
+                class="share-btn danger"
+                :disabled="trimBusy || trimCutoff < 0"
+                @click="requestTruncate"
+              >
+                原地截断尾部
+              </button>
+              <button
+                v-else
+                type="button"
+                class="share-btn danger"
+                :disabled="trimBusy"
+                @click="submitTruncate"
+              >
+                {{ trimBusy ? '处理中…' : '确认截断并删除' }}
+              </button>
+            </footer>
+          </template>
+        </section>
+      </div>
+    </Teleport>
+
+    <!-- 分享弹窗：以一问一答为单位勾选，生成公开只读链接 -->
+    <Teleport to="body">
+      <div v-if="shareDialogOpen" class="share-overlay" @click.self="closeShareDialog">
+        <section class="share-dialog" role="dialog" aria-modal="true" aria-label="分享对话">
+          <header class="share-dialog-head">
+            <div>
+              <h2>分享对话</h2>
+              <p class="share-dialog-sub">选择要分享的对话内容，一问一答为一组</p>
+            </div>
+            <button type="button" class="share-close" aria-label="关闭分享" @click="closeShareDialog">✕</button>
+          </header>
+
+          <template v-if="!shareLink">
+            <div class="share-select-bar">
+              <label class="share-check-all">
+                <input type="checkbox" :checked="allTurnsSelected" @change="toggleAllShare" />
+                <span>全选</span>
+              </label>
+              <span class="share-selected-count">已选 {{ selectedTurnCount }} / {{ messageTurns.length }} 组</span>
+            </div>
+            <div class="share-turn-list">
+              <p v-if="!messageTurns.length" class="share-empty">当前对话还没有可分享的完整问答。</p>
+              <label
+                v-for="(turn, idx) in messageTurns"
+                :key="idx"
+                class="share-turn-option"
+                :class="{ checked: shareSelected[idx] }"
+              >
+                <input v-model="shareSelected[idx]" type="checkbox" />
+                <span class="share-turn-main">
+                  <span class="share-turn-number">第 {{ idx + 1 }} 轮</span>
+                  <span class="share-turn-question">{{ turn.question || '（空提问）' }}</span>
+                </span>
+              </label>
+            </div>
+            <p v-if="shareError" class="share-error">{{ shareError }}</p>
+            <footer class="share-dialog-foot">
+              <button type="button" class="share-btn ghost" @click="closeShareDialog">取消</button>
+              <button
+                type="button"
+                class="share-btn primary"
+                :disabled="shareCreating || !selectedTurnCount"
+                @click="submitShare"
+              >
+                {{ shareCreating ? '生成中…' : '生成分享链接' }}
+              </button>
+            </footer>
+          </template>
+
+          <template v-else>
+            <div class="share-result">
+              <p class="share-result-title">分享链接已生成</p>
+              <p class="share-result-tip">任何拿到链接的人都可以只读查看所选对话；原会话后续变化不影响分享内容。</p>
+              <div class="share-link-row">
+                <input class="share-link-input" type="text" readonly :value="shareLink" />
+                <button type="button" class="share-btn primary" @click="copyShareLink">复制链接</button>
               </div>
-              <img
-                v-else-if="previewData.kind === 'image'"
-                class="preview-image"
-                :src="previewSrc"
-                :alt="previewFile.filename"
-              />
-              <iframe
-                v-else-if="previewData.kind === 'pdf'"
-                class="preview-frame"
-                :src="previewSrc"
-                :title="previewFile.filename"
-              ></iframe>
-              <div v-else-if="previewData.kind === 'sheet'" class="preview-sheet">
-                <div v-if="(previewData.sheets ?? []).length > 1" class="preview-sheet-tabs">
+              <div class="share-result-actions">
+                <a class="share-open-link" :href="shareLink" target="_blank" rel="noopener">在新窗口打开</a>
+                <button type="button" class="share-btn ghost" @click="closeShareDialog">完成</button>
+              </div>
+            </div>
+          </template>
+        </section>
+      </div>
+    </Teleport>
+
+    <!-- 右侧产物抽屉：默认不展示；点顶栏「产物」查列表，点本轮产物卡片直接预览 -->
+    <Teleport to="body">
+      <div v-if="drawerOpen" class="drawer-overlay" @click.self="closeDrawer">
+        <aside
+          class="artifact-drawer"
+          :class="drawerMode === 'list' ? 'is-list' : 'is-preview'"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="drawerMode === 'list' ? '产物文件' : previewFile ? `预览 ${previewFile.filename}` : '产物预览'"
+        >
+          <template v-if="drawerMode === 'list'">
+            <header class="drawer-head">
+              <div class="list-head">
+                <span class="head-title">产物文件</span>
+                <span v-if="products.length" class="list-count">{{ products.length }}</span>
+              </div>
+              <div class="drawer-head-actions">
+                <button class="icon-btn" :disabled="isProductsLoading" title="刷新" aria-label="刷新产物列表" @click="loadProducts">↻</button>
+                <button class="icon-btn" title="关闭" aria-label="关闭产物列表" @click="closeDrawer">✕</button>
+              </div>
+            </header>
+            <div class="product-body">
+              <p v-if="productsError" class="list-error">{{ productsError }}</p>
+              <p v-else-if="isProductsLoading && !products.length" class="list-empty">加载中…</p>
+              <p v-else-if="!products.length" class="list-empty">当前对话还没生成资料文件。对助手说「帮我生成一份考点总结」，落盘后这里会列出。</p>
+              <ul v-else class="session-items">
+                <li v-for="p in products" :key="p.rel_path">
                   <button
-                    v-for="(sheet, index) in (previewData.sheets ?? [])"
-                    :key="sheet.name"
-                    type="button"
-                    :class="{ active: index === previewSheet }"
-                    @click="previewSheet = index"
+                    class="session-item product-item"
+                    :class="{ active: previewPath === p.rel_path }"
+                    :title="p.rel_path"
+                    @click="openPreview(p)"
                   >
-                    {{ sheet.name }}
+                    <span class="product-item-name">{{ p.filename }}</span>
+                    <span class="session-meta">
+                      <span class="product-item-path">{{ p.rel_path }}</span>
+                      <span>{{ fmtSize(p.size) }}</span>
+                    </span>
                   </button>
-                </div>
-                <div v-if="activeSheet" class="preview-table-wrap">
+                </li>
+              </ul>
+            </div>
+          </template>
+
+          <template v-else-if="previewFile">
+            <header class="drawer-head">
+              <div class="preview-title">
+                <strong>{{ previewFile.filename }}</strong>
+                <span>{{ previewFile.rel_path }}</span>
+              </div>
+              <div class="preview-actions">
+                <button type="button" class="text-btn" @click="openProductList">全部产物</button>
+                <a
+                  v-if="previewSrc && (previewData?.kind === 'pdf' || previewData?.kind === 'image')"
+                  :href="previewSrc"
+                  target="_blank"
+                  rel="noopener"
+                >新窗口</a>
+                <a v-if="downloadHref" :href="downloadHref">下载</a>
+                <button type="button" class="icon-btn" aria-label="关闭预览" @click="closeDrawer">✕</button>
+              </div>
+            </header>
+            <div class="preview-body">
+              <p v-if="previewLoading" class="preview-state">正在生成预览…</p>
+              <div v-else-if="previewError" class="preview-state preview-error">
+                <p>{{ previewError }}</p>
+                <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
+              </div>
+              <template v-else-if="previewData">
+                <div
+                  v-if="previewData.kind === 'markdown'"
+                  class="markdown-body preview-markdown"
+                  v-html="renderMarkdown(previewData.content ?? '')"
+                ></div>
+                <pre v-else-if="previewData.kind === 'text'" class="preview-text">{{ previewData.content }}</pre>
+                <div v-else-if="previewData.kind === 'table'" class="preview-table-wrap">
                   <table class="preview-table">
-                    <thead v-if="(activeSheet?.rows ?? []).length">
+                    <thead v-if="(previewData.rows ?? []).length">
                       <tr>
-                        <th v-for="(cell, index) in (activeSheet?.rows ?? [])[0]" :key="index">{{ cell }}</th>
+                        <th v-for="(cell, index) in (previewData.rows ?? [])[0]" :key="index">{{ cell }}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="(row, rowIndex) in (activeSheet?.rows ?? []).slice(1)" :key="rowIndex">
+                      <tr v-for="(row, rowIndex) in (previewData.rows ?? []).slice(1)" :key="rowIndex">
                         <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
-              </div>
-              <div v-else class="preview-state preview-download">
-                <p>{{ previewData.reason || '该格式暂不支持预览，请下载原文件查看。' }}</p>
-                <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
-              </div>
-              <p v-if="previewData.truncated || activeSheet?.truncated" class="preview-truncated">
-                内容较大，已截断显示；完整内容请下载原文件。
-              </p>
-            </template>
-          </div>
-        </section>
+                <img
+                  v-else-if="previewData.kind === 'image'"
+                  class="preview-image"
+                  :src="previewSrc"
+                  :alt="previewFile.filename"
+                />
+                <iframe
+                  v-else-if="previewData.kind === 'pdf'"
+                  class="preview-frame"
+                  :src="previewSrc"
+                  :title="previewFile.filename"
+                ></iframe>
+                <div v-else-if="previewData.kind === 'sheet'" class="preview-sheet">
+                  <div v-if="(previewData.sheets ?? []).length > 1" class="preview-sheet-tabs">
+                    <button
+                      v-for="(sheet, index) in (previewData.sheets ?? [])"
+                      :key="sheet.name"
+                      type="button"
+                      :class="{ active: index === previewSheet }"
+                      @click="previewSheet = index"
+                    >
+                      {{ sheet.name }}
+                    </button>
+                  </div>
+                  <div v-if="activeSheet" class="preview-table-wrap">
+                    <table class="preview-table">
+                      <thead v-if="(activeSheet?.rows ?? []).length">
+                        <tr>
+                          <th v-for="(cell, index) in (activeSheet?.rows ?? [])[0]" :key="index">{{ cell }}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(row, rowIndex) in (activeSheet?.rows ?? []).slice(1)" :key="rowIndex">
+                          <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div v-else class="preview-state preview-download">
+                  <p>{{ previewData.reason || '该格式暂不支持预览，请下载原文件查看。' }}</p>
+                  <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
+                </div>
+                <p v-if="previewData.truncated || activeSheet?.truncated" class="preview-truncated">
+                  内容较大，已截断显示；完整内容请下载原文件。
+                </p>
+              </template>
+            </div>
+          </template>
+        </aside>
       </div>
     </Teleport>
   </main>
@@ -1401,8 +2063,37 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.new-session {
+.topbar-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.products-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 7px;
+  transition: color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+
+.products-btn:hover:not(:disabled),
+.products-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.products-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.new-session {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: #fff;
@@ -1426,143 +2117,164 @@ onBeforeUnmount(() => {
   gap: 18px;
 }
 
-/* ---------- 最右产物文件列 ---------- */
-.product-list {
-  width: 240px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--line);
-  padding-left: 14px;
+/* ---------- 产物抽屉（默认不展示，点击按钮弹出） ---------- */
+.drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.artifact-drawer {
+  height: 100%;
+  max-width: 96vw;
   display: flex;
   flex-direction: column;
-  transition: width 0.25s var(--ease-out);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -24px 0 64px -32px rgba(15, 23, 42, 0.55);
+  animation: drawer-in 0.22s var(--ease-out) both;
 }
 
-.product-list.collapsed {
-  width: 28px;
-  border-left: none;
-  padding-left: 0;
-  overflow: hidden;
+.artifact-drawer.is-list {
+  width: 340px;
 }
 
-/* 折叠态只保留展开按钮（收窄竖条）；标题/计数/刷新/列表/预览全部隐藏 */
-.product-list.collapsed .head-title,
-.product-list.collapsed .list-count,
-.product-list.collapsed .refresh-link,
-.product-list.collapsed .product-body {
-  display: none;
+.artifact-drawer.is-preview {
+  width: min(980px, 94vw);
 }
 
-.product-list.collapsed .list-head {
-  justify-content: center;
-  padding: 8px 0;
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawer-head .list-head {
+  padding: 0;
+  margin: 0;
   border-bottom: none;
-  margin-bottom: 0;
 }
 
-.product-list.collapsed .collapse-btn {
-  margin-left: 0;
+.drawer-head-actions,
+.preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 13px;
 }
 
-.refresh-link {
-  background: none;
-  border: none;
-  color: var(--ink-3);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.refresh-link:hover:not(:disabled) {
-  color: var(--accent);
-}
-
-.refresh-link:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.collapse-btn {
-  margin-left: auto;
+.icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  background: var(--paper);
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
+  background: var(--paper);
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
-  padding: 0;
-  transition: color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
 }
 
-.collapse-btn:hover {
+.icon-btn:hover:not(:disabled) {
   color: var(--accent);
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.text-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  text-decoration: underline;
+}
+
 .product-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto; /* 列表自身滚动，标题固定在顶部 */
+  overflow-y: auto;
+  padding: 10px 12px 16px;
   display: flex;
   flex-direction: column;
+}
+
+.product-item {
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s var(--ease-out);
+}
+
+.product-item:hover {
+  background: var(--paper);
 }
 
 .product-item.active {
   background: var(--accent-soft);
 }
 
-/* ---------- 产物预览弹窗 ---------- */
-.preview-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(15, 23, 42, 0.55);
+.product-item-name {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: break-all;
 }
 
-.preview-modal {
-  display: flex;
-  flex-direction: column;
-  width: min(1100px, 94vw);
-  height: min(86vh, 900px);
+.product-item-path {
+  min-width: 0;
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 24px 80px -24px rgba(15, 23, 42, 0.55);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.preview-modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 11px 16px;
-  border-bottom: 1px solid var(--line);
-}
-
-.preview-modal-title {
+/* ---------- 产物预览（抽屉内） ---------- */
+.preview-title {
   display: flex;
   flex-direction: column;
   min-width: 0;
   gap: 2px;
 }
 
-.preview-modal-title strong {
+.preview-title strong {
   font-size: 14px;
   color: var(--ink);
 }
 
-.preview-modal-title span {
+.preview-title span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1571,40 +2283,16 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 
-.preview-modal-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  font-size: 13px;
-}
-
-.preview-modal-actions a {
+.preview-actions a {
   color: var(--accent);
   text-decoration: none;
 }
 
-.preview-modal-actions a:hover {
+.preview-actions a:hover {
   text-decoration: underline;
 }
 
-.preview-modal-actions button {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink-2);
-  cursor: pointer;
-  line-height: 1;
-}
-
-.preview-modal-actions button:hover {
-  color: var(--bad);
-  border-color: var(--bad);
-}
-
-.preview-modal-body {
+.preview-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1736,16 +2424,15 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 720px) {
-  .preview-overlay {
-    padding: 8px;
+  .artifact-drawer.is-list {
+    width: min(340px, 88vw);
   }
 
-  .preview-modal {
-    width: 96vw;
-    height: 92vh;
+  .artifact-drawer.is-preview {
+    width: 100vw;
   }
 
-  .preview-modal-body {
+  .preview-body {
     padding: 12px;
   }
 }
@@ -1792,21 +2479,11 @@ onBeforeUnmount(() => {
 .session-item {
   flex: 1;
   min-width: 0;
+  width: 100%;
   text-align: left;
   background: none;
   border: none;
-  padding: 9px 4px 9px 9px;
-}
-
-.session-preview {
-  display: block;
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: var(--ink-2);
-  /* 单行截断：一行放不下直接省略，不占两行，给主对话留空间 */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 9px 10px;
 }
 
 .session-meta {
@@ -1834,14 +2511,91 @@ onBeforeUnmount(() => {
   padding: 8px 4px;
 }
 
+.message-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 4px;
+}
+
 .message-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 10px 4px 22px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* ---------- 左侧提问定位条 ---------- */
+.question-rail {
+  flex: 0 0 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.question-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.rail-bar {
+  display: block;
+  width: 12px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: width 0.18s var(--ease-out), background 0.18s var(--ease-out);
+}
+
+.rail-btn:hover .rail-bar,
+.rail-btn:focus-visible .rail-bar,
+.rail-btn.active .rail-bar {
+  width: 17px;
+  background: var(--accent);
+}
+
+.rail-preview {
+  position: absolute;
+  left: 28px;
+  z-index: 30;
+  max-width: 300px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px -14px rgba(15, 23, 42, 0.35);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+  transform: translateY(-50%);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  pointer-events: none;
 }
 
 .message {
@@ -1875,13 +2629,25 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+.msg-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(80%, 760px);
+}
+
+.message.user .msg-column {
+  align-items: flex-end;
+}
+
 .msg-bubble {
   /* min-width:0：flex 子项默认 min-width:auto，会被图片固有宽度撑开导致 max-width 失效溢出；
      设 0 允许气泡按容器收缩，图片 max-width:100% 才能正确生效 */
   min-width: 0;
   /* 兜底：任何内容（图片/长串）都不越出气泡边界 */
   overflow: hidden;
-  max-width: min(80%, 760px);
+  max-width: 100%;
   padding: 13px 16px;
   border-radius: 11px;
   line-height: 1.8;
@@ -1895,9 +2661,413 @@ onBeforeUnmount(() => {
 }
 
 .message.user .msg-bubble {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-top-right-radius: 4px;
+}
+
+/* ---------- 消息操作行（复制 / 分叉 / 分享） ---------- */
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-3);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+
+.msg-action-btn:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.msg-action-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---------- 分享对话弹窗 ---------- */
+.share-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.share-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 94vw);
+  max-height: min(78vh, 720px);
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 24px 80px -24px rgba(15, 23, 42, 0.55);
+}
+
+.share-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 12px;
+}
+
+.share-dialog-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.share-dialog-sub {
+  margin: 5px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.share-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.share-close:hover {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.share-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.share-check-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.share-check-all input,
+.share-turn-option input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.share-selected-count {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.share-turn-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.share-empty {
+  margin: 0;
+  padding: 16px 6px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.share-turn-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s var(--ease-out);
+}
+
+.share-turn-option:hover,
+.share-turn-option.checked {
+  background: var(--paper);
+}
+
+.share-turn-option input {
+  margin-top: 3px;
+}
+
+.share-turn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.share-turn-number {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.share-turn-question {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: break-word;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.share-error {
+  margin: 0 20px 8px;
+  color: var(--bad);
+  font-size: 12.5px;
+}
+
+.share-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
+}
+
+.share-btn.ghost {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.share-btn.ghost:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.share-btn.primary {
+  border-color: var(--accent);
   background: var(--accent);
   color: #fff;
-  border-top-right-radius: 4px;
+}
+
+.share-btn.primary:hover:not(:disabled) {
+  border-color: var(--accent-deep);
+  background: var(--accent-deep);
+}
+
+.share-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.share-btn.danger {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: #fff;
+}
+
+.share-btn.danger:hover:not(:disabled) {
+  border-color: #b63333;
+  background: #b63333;
+}
+
+/* ---------- 裁剪对话弹窗 ---------- */
+.trim-dialog {
+  max-height: min(82vh, 760px);
+}
+
+.trim-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 16px 12px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.trim-tab {
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+
+.trim-tab:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.trim-tab.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.trim-tab:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.trim-tip {
+  margin: 0 20px 8px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.trim-radio-option.disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.trim-radio-option:not(.disabled) {
+  align-items: center;
+}
+
+.trim-keep-badge {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.trim-summary {
+  margin: 0 20px 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.trim-summary strong {
+  color: var(--accent-deep);
+}
+
+.trim-confirm-warn {
+  margin: 0 20px 10px;
+  padding: 9px 10px;
+  border: 1px solid rgba(209, 67, 67, 0.28);
+  border-radius: 7px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.share-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 20px 20px;
+}
+
+.share-result-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.share-result-tip {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.share-link-row {
+  display: flex;
+  gap: 8px;
+}
+
+.share-link-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.share-result-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.share-open-link {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.share-open-link:hover {
+  text-decoration: underline;
 }
 
 /* ---------- 工具调用折叠区 ---------- */
@@ -1971,6 +3141,73 @@ onBeforeUnmount(() => {
   gap: 5px;
   align-items: center;
   margin-left: 2px;
+}
+
+/* ---------- 回答末尾的本轮产物 ---------- */
+.msg-artifacts {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.msg-artifacts-title {
+  margin: 0 0 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+
+.msg-artifact-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.msg-artifact-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+
+.msg-artifact-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.msg-artifact-format {
+  flex: none;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.msg-artifact-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.msg-artifact-hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-3);
 }
 
 .tdot {
@@ -2933,15 +4170,15 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 
-  .product-list {
-    display: none; /* 窄屏不展示产物列，聚焦问答 */
-  }
-
-  .msg-bubble {
+  .msg-column {
     max-width: 88%;
   }
 
   .msg-label {
+    display: none;
+  }
+
+  .question-rail {
     display: none;
   }
 }
