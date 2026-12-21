@@ -1,24 +1,15 @@
 <script setup lang="ts">
 /**
- * 记忆面板：查看/新增/编辑/删除长期记忆，确认候选，查看情节记忆。
+ * 记忆面板：查看/新增/编辑/删除长期记忆。
  * 记忆是用户可编辑的数据，不是模型规则；删除走后端软删除，检索立即不可见。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
-import {
-  confirmMemory,
-  createMemory,
-  deleteMemory,
-  listEpisodes,
-  listMemories,
-  rejectMemory,
-  updateMemory,
-} from '../api/memory'
-import type { MemoryEpisode, MemoryItem, MemoryKind, MemoryStatus } from '../api/types'
+import { createMemory, deleteMemory, listMemories, updateMemory } from '../api/memory'
+import type { MemoryItem, MemoryKind, MemoryStatus } from '../api/types'
 
 const message = useMessage()
 const memories = ref<MemoryItem[]>([])
-const episodes = ref<MemoryEpisode[]>([])
 const loading = ref(false)
 const error = ref('')
 const filterKind = ref<MemoryKind | ''>('')
@@ -41,12 +32,9 @@ const kindOptions = [
   { label: '目标', value: 'goal' },
   { label: '项目', value: 'project' },
   { label: '流程', value: 'procedure' },
-  { label: '进度', value: 'progress' },
 ]
 const statusOptions = [
-  { label: '生效 + 候选', value: '' },
-  { label: '仅生效', value: 'active' },
-  { label: '待确认', value: 'candidate' },
+  { label: '生效', value: '' },
   { label: '已归档', value: 'archived' },
   { label: '全部', value: 'all' },
 ]
@@ -58,33 +46,22 @@ const kindLabel: Record<string, string> = {
   goal: '目标',
   project: '项目',
   procedure: '流程',
-  progress: '进度',
 }
 const statusLabel: Record<string, string> = {
   active: '生效',
-  candidate: '待确认',
-  superseded: '已被替代',
   archived: '已归档',
 }
 const sourceLabel: Record<string, string> = {
   explicit: '显式保存',
-  implicit: '自动抽取',
-  deterministic: '确定性写入',
 }
 
 const activeCount = computed(() => memories.value.filter((item) => item.status === 'active').length)
-const candidateCount = computed(() => memories.value.filter((item) => item.status === 'candidate').length)
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [rows, episodeRows] = await Promise.all([
-      listMemories({ kind: filterKind.value, status: filterStatus.value, limit: 100 }),
-      listEpisodes(10),
-    ])
-    memories.value = rows
-    episodes.value = episodeRows
+    memories.value = await listMemories({ kind: filterKind.value, status: filterStatus.value, limit: 100 })
   } catch (err) {
     error.value = (err as Error).message
   } finally {
@@ -147,17 +124,6 @@ async function remove(item: MemoryItem): Promise<void> {
   }
 }
 
-async function decide(item: MemoryItem, approved: boolean): Promise<void> {
-  try {
-    if (approved) await confirmMemory(item.memory_id)
-    else await rejectMemory(item.memory_id)
-    message.success(approved ? '已确认' : '已拒绝')
-    await load()
-  } catch (err) {
-    message.error((err as Error).message)
-  }
-}
-
 onMounted(() => void load())
 </script>
 
@@ -167,11 +133,10 @@ onMounted(() => void load())
       <div>
         <p class="eyebrow">LONG-TERM MEMORY</p>
         <h1>记忆</h1>
-        <p class="subtitle">Agent 跨会话记住的偏好、目标、项目与进度；你可以随时修改或删除。</p>
+        <p class="subtitle">Agent 跨会话记住的偏好、目标、项目与流程；你可以随时修改或删除。</p>
       </div>
       <div class="stats">
         <span class="stat"><strong>{{ activeCount }}</strong> 生效</span>
-        <span class="stat"><strong>{{ candidateCount }}</strong> 待确认</span>
       </div>
     </header>
 
@@ -238,12 +203,6 @@ onMounted(() => void load())
           <template v-else>
             <p class="memory-content">{{ item.content }}</p>
             <div class="actions">
-              <n-button v-if="item.status === 'candidate'" size="tiny" type="primary" @click="decide(item, true)">
-                确认
-              </n-button>
-              <n-button v-if="item.status === 'candidate'" size="tiny" quaternary @click="decide(item, false)">
-                拒绝
-              </n-button>
               <n-button size="tiny" quaternary @click="startEdit(item)">编辑</n-button>
               <n-popconfirm @positive-click="remove(item)">
                 <template #trigger>
@@ -253,22 +212,6 @@ onMounted(() => void load())
               </n-popconfirm>
             </div>
           </template>
-        </article>
-      </div>
-    </section>
-
-    <section v-if="episodes.length" class="list-panel">
-      <div class="list-head">
-        <p class="card-title">情节记忆</p>
-        <span class="hint">会话结束时生成的摘要，用于「上次做到哪」</span>
-      </div>
-      <div class="episode-list">
-        <article v-for="episode in episodes" :key="episode.memory_id" class="episode-card">
-          <p class="memory-content">{{ episode.content }}</p>
-          <div class="memory-card-head">
-            <span class="time">{{ episode.updated_at?.slice(0, 16).replace('T', ' ') }}</span>
-            <span v-for="topic in episode.topics" :key="topic" class="topic">{{ topic }}</span>
-          </div>
         </article>
       </div>
     </section>
@@ -422,24 +365,17 @@ h1 {
   line-height: 1.8;
 }
 
-.memory-list,
-.episode-list {
+.memory-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.memory-card,
-.episode-card {
+.memory-card {
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--paper);
-}
-
-.memory-card.candidate {
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 .memory-card.archived {
@@ -458,8 +394,7 @@ h1 {
 }
 
 .kind-badge,
-.status-badge,
-.topic {
+.status-badge {
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--surface);
@@ -470,12 +405,6 @@ h1 {
 .status-badge.active {
   color: var(--accent-deep);
   border-color: var(--accent);
-}
-
-.status-badge.candidate {
-  color: var(--accent-deep);
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 .memory-content {
@@ -497,11 +426,6 @@ h1 {
   justify-content: flex-end;
   gap: 6px;
   margin-top: 8px;
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--ink-3);
 }
 
 @media (max-width: 720px) {

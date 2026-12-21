@@ -20,29 +20,6 @@ _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 _store: AsyncPostgresStore | None = None
 _store_cm: AbstractAsyncContextManager[AsyncPostgresStore] | None = None
 
-# Store 自带 prefix 主键索引；这些是记忆面板/情节查询的补充表达式索引。
-# 建表由 Store.setup() 负责，这里只做幂等追加，失败不阻断启动。
-_MEMORY_INDEX_DDL = (
-    """
-    CREATE INDEX IF NOT EXISTS idx_store_memory_status_kind
-    ON {schema}.store ((value->>'status'), (value->>'kind'), updated_at DESC)
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_store_memory_project
-    ON {schema}.store ((value->>'project_id'), updated_at DESC)
-    WHERE value ? 'project_id'
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_store_memory_tags
-    ON {schema}.store USING gin ((value->'tags'))
-    """,
-    """
-    CREATE INDEX IF NOT EXISTS idx_store_episode_session
-    ON {schema}.store ((value->>'session_id'), updated_at DESC)
-    WHERE prefix LIKE '%.episodes'
-    """,
-)
-
 
 def _schema() -> str:
     value = postgres_config.memory_schema
@@ -86,17 +63,6 @@ def _store_context(index_config: dict | None) -> AbstractAsyncContextManager[Asy
     )
 
 
-async def _ensure_memory_indexes() -> None:
-    """在 Store 建表后补记忆查询索引；数据库权限不足只告警，不阻断聊天。"""
-    schema = _schema()
-    async with postgres_client.get_assistant_pool().connection() as conn:
-        for statement in _MEMORY_INDEX_DDL:
-            try:
-                await conn.execute(statement.format(schema=schema))
-            except Exception as exc:
-                logger.warning(f"记忆索引创建失败（{schema}）：{exc}")
-
-
 async def open_store() -> AsyncPostgresStore:
     """创建并打开 Store（幂等）；需在 checkpoint 连接池初始化之后调用。
 
@@ -127,7 +93,6 @@ async def open_store() -> AsyncPostgresStore:
         store = await cm.__aenter__()
         await store.setup()
 
-    await _ensure_memory_indexes()
     _store, _store_cm = store, cm
     logger.info(f"PostgreSQL Store 已就绪（schema: {schema}）")
     return store
@@ -150,9 +115,4 @@ def get_store() -> AsyncPostgresStore:
     return _store
 
 
-def memory_namespace(user_id: str | int) -> tuple[str, str]:
-    """Store 命名空间：第一段必须是服务端可信 user_id，不接受模型输入。"""
-    return (str(user_id), "memories")
-
-
-__all__ = ["close_store", "get_store", "memory_namespace", "open_store"]
+__all__ = ["close_store", "get_store", "open_store"]

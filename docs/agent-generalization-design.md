@@ -1002,7 +1002,7 @@ Trace：`parse_ms`、`parser`、`pages`、`ocr_used`、`fill_ms`、`export_ms`�
 | `assistant/skills/` + `assistant/tools/skills.py` | 4 个 `SKILL.md`（课程/文献/报告/汇报）+ 静态索引 + `load_skill` |
 | `engine/infra/postgres_store.py` | `AsyncPostgresStore` 生命周期、pgvector 索引、记忆表达式索引与无索引降级 |
 | `engine/infra/store_embeddings.py` | BGE-M3 → Store `Embeddings` 适配（同步/异步 dense） |
-| `engine/memory/schema.py` | 记忆/情节 JSONB 契约、默认值与旧记录归一（assistant 与 Web 共用） |
+| `engine/assistant/memory/`（`schema.py` / `store.py` / `runtime.py`） | 智能体运行时记忆包：记录契约与校验、Store 读写与向量降级、轮首加载/工具写入/按需召回；Web 面板业务在 `web/services/assistant/memory.py` |
 | `web/services/assistant/memory.py` + `web/api/assistant/memories.py` | M2a：轮首选择、语义检索、面板 CRUD/确认/拒绝、临时会话、软删除 |
 | `assistant/tools/memory.py` | `save_memory` / `recall_memory` 直接经 `ToolRuntime.store` 读写，语义检索 + 临时会话门禁 |
 | `scripts/memory_backfill.py` | M1 记录补字段、重放生成向量、恢复 updated_at |

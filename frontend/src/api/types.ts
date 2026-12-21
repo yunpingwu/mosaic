@@ -140,9 +140,9 @@ export interface ShareResponse {
   turns: ShareTurn[]
 }
 
-/** 长期记忆类型/状态（与后端 memory_schema 对齐） */
-export type MemoryKind = 'fact' | 'preference' | 'goal' | 'project' | 'procedure' | 'progress'
-export type MemoryStatus = 'active' | 'candidate' | 'superseded' | 'archived'
+/** 长期记忆类型/状态（与后端 memory schema 对齐） */
+export type MemoryKind = 'fact' | 'preference' | 'goal' | 'project' | 'procedure'
+export type MemoryStatus = 'active' | 'archived'
 
 /** GET /assistant/memories 单条记忆 */
 export interface MemoryItem {
@@ -150,7 +150,6 @@ export interface MemoryItem {
   kind: MemoryKind
   content: string
   source: string
-  confidence: number
   status: MemoryStatus
   importance: number
   project_id: string | null
@@ -158,22 +157,6 @@ export interface MemoryItem {
   created_at: string
   updated_at: string
   version: number
-}
-
-/** 情节记忆（GET /assistant/memories/episodes） */
-export interface MemoryEpisode {
-  memory_id: string
-  content: string
-  summary: string
-  session_id: string | null
-  project_id: string | null
-  topics: string[]
-  decisions: string[]
-  artifacts: string[]
-  open_threads: string[]
-  status: string
-  created_at: string
-  updated_at: string
 }
 
 /** 本轮产物引用（done 事件与 /history 回显带回），用于回答末尾的产物卡片 */

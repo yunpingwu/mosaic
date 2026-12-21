@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-MemoryKind = Literal["fact", "preference", "goal", "project", "procedure", "progress"]
-MemoryStatus = Literal["active", "candidate", "superseded", "archived"]
+MemoryKind = Literal["fact", "preference", "goal", "project", "procedure"]
+MemoryStatus = Literal["active", "archived"]
 
 
 class MemoryCreateRequest(BaseModel):

@@ -29,16 +29,16 @@ def test_save_memory_writes_store() -> None:
     store = InMemoryStore()
     runtime = _runtime(store)
 
-    content, artifact = asyncio.run(
+    out = asyncio.run(
         save_memory.coroutine(content="我在准备考研，目标院校是本校", kind="goal", runtime=runtime)
     )
 
-    assert "已记住" in content
-    assert artifact["type"] == "memory"
+    assert "已记住" in out
     items = asyncio.run(store.asearch(("7", "memories"), limit=10))
     assert len(items) == 1
     assert items[0].value["content"] == "我在准备考研，目标院校是本校"
     assert items[0].value["kind"] == "goal"
+    assert items[0].value["status"] == "active"
 
 
 def test_save_memory_dedupes_same_content() -> None:
@@ -50,16 +50,17 @@ def test_save_memory_dedupes_same_content() -> None:
 
     items = asyncio.run(store.asearch(("7", "memories"), limit=10))
     assert len(items) == 1
+    assert items[0].value["version"] == 2
 
 
 def test_save_memory_rejects_empty_or_too_long() -> None:
     store = InMemoryStore()
     runtime = _runtime(store)
 
-    empty, _ = asyncio.run(save_memory.coroutine(content="  ", runtime=runtime))
-    too_long, _ = asyncio.run(save_memory.coroutine(content="x" * 2000, runtime=runtime))
+    empty = asyncio.run(save_memory.coroutine(content="  ", runtime=runtime))
+    too_long = asyncio.run(save_memory.coroutine(content="x" * 2000, runtime=runtime))
 
-    assert "记忆内容为空" in empty
+    assert "记忆内容不能为空" in empty
     assert "不能超过" in too_long
     assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []
 
@@ -135,10 +136,10 @@ def test_temporary_session_blocks_read_and_write() -> None:
         tools=[],
     )
 
-    written, artifact = asyncio.run(save_memory.coroutine(content="准备考研", runtime=runtime))
+    written = asyncio.run(save_memory.coroutine(content="准备考研", runtime=runtime))
     recalled = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
 
-    assert "临时会话" in written and artifact == {}
+    assert "临时会话" in written
     assert "临时会话" in recalled
     assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []
 
@@ -147,7 +148,7 @@ def test_memory_requires_user_identity() -> None:
     store = InMemoryStore()
     runtime = _runtime(store, user_id=None)
 
-    content, artifact = asyncio.run(save_memory.coroutine(content="事实", runtime=runtime))
+    content = asyncio.run(save_memory.coroutine(content="事实", runtime=runtime))
 
-    assert "缺少用户身份" in content and artifact == {}
+    assert "缺少用户身份" in content
     assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []

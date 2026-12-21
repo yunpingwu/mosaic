@@ -36,7 +36,6 @@ async def chat(
     memory_snapshot = await memory.context_or_empty(
         user_id,
         req.query,
-        session_id=req.session_id,
         enabled=not req.temporary,
     )
     # 会话附件是独立生命周期：每轮取最新快照注入 state，工具按 attachment_id 读取 IR。

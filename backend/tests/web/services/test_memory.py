@@ -1,4 +1,4 @@
-"""记忆服务 M1（Store 版）：快照注入、面板新增/删除与降级。"""
+"""记忆面板业务：筛选、编辑、软删除、手动新增与轮首上下文入口。"""
 
 from __future__ import annotations
 
@@ -14,38 +14,41 @@ def _service() -> MemoryService:
     return MemoryService(InMemoryStore())
 
 
-def test_snapshot_and_create() -> None:
+def test_panel_filters_by_kind_status_and_project() -> None:
     service = _service()
-    asyncio.run(service.create(7, "准备考研", "goal"))
-    asyncio.run(service.create(7, "喜欢先看例子", "preference"))
+    asyncio.run(service.create(7, "论文项目", "project", project_id="proj_a"))
+    asyncio.run(service.create(7, "另一个项目", "project", project_id="proj_b"))
+    asyncio.run(service.create(7, "事实", "fact"))
 
-    snapshot = asyncio.run(service.snapshot(7))
+    projects = asyncio.run(service.list_memories(7, kind="project", project_id="proj_a"))
 
-    assert "准备考研" in snapshot["profile"] and "[goal]" in snapshot["profile"]
-    assert len(snapshot["items"]) == 2
-    assert all(item["memory_id"].startswith("mem_") for item in snapshot["items"])
+    assert [item["content"] for item in projects] == ["论文项目"]
 
 
-def test_snapshot_profile_is_bounded() -> None:
+def test_soft_delete_hides_from_list_but_keeps_version_chain() -> None:
     service = _service()
-    for index in range(30):
-        asyncio.run(service.create(7, f"记忆{index}" + "x" * 80, "fact"))
+    row = asyncio.run(service.create(7, "准备考研", "goal"))
 
-    snapshot = asyncio.run(service.snapshot(7))
+    assert asyncio.run(service.delete(7, row["memory_id"])) is True
+    assert asyncio.run(service.list_memories(7)) == []
+    archived = asyncio.run(service.list_memories(7, status="archived"))
+    assert [item["memory_id"] for item in archived] == [row["memory_id"]]
+    assert archived[0]["version"] == row["version"] + 1
 
-    assert len(snapshot["profile"]) <= 1000
-    assert len(snapshot["items"]) == 20, "快照只取最近 N 条，避免无限注入"
 
-
-def test_create_dedupes_same_content() -> None:
+def test_create_dedupes_and_preserves_panel_fields() -> None:
     service = _service()
-    asyncio.run(service.create(7, "准备考研", "goal"))
-    asyncio.run(service.create(7, "准备考研", "goal"))
+    first = asyncio.run(service.create(7, "论文项目", "project", project_id="proj_a"))
+    second = asyncio.run(service.create(7, "论文项目", "project", tags=["论文"]))
 
+    assert first["memory_id"] == second["memory_id"]
+    assert second["version"] == first["version"] + 1
+    assert second["project_id"] == "proj_a", "未传 project_id 时保留原值"
+    assert second["tags"] == ["论文"]
     assert len(asyncio.run(service.list_memories(7))) == 1
 
 
-def test_create_rejects_invalid() -> None:
+def test_create_rejects_invalid_content_and_kind() -> None:
     service = _service()
     with pytest.raises(MemoryValidationError):
         asyncio.run(service.create(7, "", "fact"))
@@ -55,18 +58,23 @@ def test_create_rejects_invalid() -> None:
         asyncio.run(service.create(7, "内容", "unknown"))
 
 
-def test_delete_is_owner_scoped() -> None:
+def test_update_edits_content_and_rejects_invalid_status() -> None:
     service = _service()
-    row = asyncio.run(service.create(7, "准备考研", "goal"))
+    row = asyncio.run(service.create(7, "旧内容", "fact"))
 
-    assert asyncio.run(service.delete(7, row["memory_id"])) is True
-    assert asyncio.run(service.list_memories(7)) == []
+    updated = asyncio.run(service.update(7, row["memory_id"], content="新内容", importance=5))
+    assert updated is not None
+    assert updated["content"] == "新内容" and updated["importance"] == 5
+    assert updated["version"] == row["version"] + 1
+    assert asyncio.run(service.update(7, "missing", content="x")) is None
+    with pytest.raises(MemoryValidationError):
+        asyncio.run(service.update(7, row["memory_id"], status="candidate"))
 
 
-def test_snapshot_or_empty_degrades_when_store_missing() -> None:
-    class _Broken:
-        async def asearch(self, *_args, **_kwargs):
-            raise RuntimeError("store down")
+def test_context_or_empty_delegates_runtime_loading() -> None:
+    service = _service()
+    asyncio.run(service.create(7, "喜欢先看例子", "preference"))
 
-    service = MemoryService(_Broken())  # type: ignore[arg-type]
-    assert asyncio.run(service.snapshot_or_empty(7)) == {"profile": "", "items": []}
+    context = asyncio.run(service.context_or_empty(7, query="例子"))
+
+    assert "喜欢先看例子" in context["profile"]
