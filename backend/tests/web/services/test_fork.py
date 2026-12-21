@@ -6,6 +6,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -123,7 +124,7 @@ def test_fork_clones_attachments_and_rewrites_paths(monkeypatch, tmp_path) -> No
         "source_path": str(source_dir / "论文.pdf"),
         "error": None,
         "size": 10,
-        "created_at": "2026-12-16T00:00:00+00:00",
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     (source_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
 
