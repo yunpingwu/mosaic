@@ -1,5 +1,7 @@
 # 通用智能体重构设计：从知识库问答到知识工作台
 
+> 后续变更：显式待办工具、计划重述和对应事件已移除。下文相关内容保留作历史设计记录。
+>
 > 状态: Phase 0/1/2 完成；记忆 M2a 完成（语义索引、记录 schema、轮首选择、面板、临时会话）（2026-12-12）；M2b 情节抽取、Phase 3 委派/执行/后台/高级文档待后续 · 日期: 2026-12-12
 > 范围: `backend/app/engine/assistant/`、`backend/app/web/services/assistant/`、知识库能力接口
 > 关联: [通用知识库设计](general-knowledge-base-design.md)、[评测集格式](eval-dataset-schema.md)

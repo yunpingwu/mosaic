@@ -99,7 +99,6 @@ def test_tool_rails_are_wired(tool_rails) -> None:
         "recall_memory": 5,
         "web_search": 2,
         "web_fetch": 2,
-        "write_todos": 8,
         "attachment_read": 8,
         "template_inspect": 5,
         "template_fill": 3,

@@ -11,7 +11,7 @@ from langchain_core.messages import AnyMessage
 SUMMARY_SOURCE = "summarization"
 # 本轮指令（知识库名 + 任务目标），见 assistant/middleware/prompt.py 的 record_turn_instruction
 TURN_INSTRUCTION_SOURCE = "turn_instruction"
-# 计划重述（把当前 todos 顶回注意力尾部），见 assistant/middleware/planning.py
+# 仅用于识别旧 checkpoint 中的计划重述消息。
 PLAN_RECITATION_SOURCE = "plan_recitation"
 
 

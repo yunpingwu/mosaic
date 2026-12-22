@@ -1,6 +1,6 @@
 """问答助手的状态定义：create_agent 输入输出 + 任务信息与收尾产物字段。"""
 
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 from langchain.agents.middleware.types import PrivateStateAttr
 from langchain_core.messages import AnyMessage
@@ -28,13 +28,6 @@ class AttachmentRef(TypedDict):
     source_path: NotRequired[str | None]
     error: NotRequired[str | None]
     size: NotRequired[int]
-
-
-class Todo(TypedDict):
-    """计划条目；status 只认三种，前端按它渲染进度。"""
-
-    content: str
-    status: Literal["pending", "in_progress", "completed"]
 
 
 class AssistantState(TypedDict):
@@ -65,12 +58,6 @@ class AssistantState(TypedDict):
     memory_enabled: NotRequired[bool]
     # 多轮对话（create_agent 依赖；add_messages 每轮追加而非覆盖）
     messages: Annotated[list[AnyMessage], add_messages]
-
-    # —— 计划（Phase 1：write_todos + PlanRecitationMiddleware）——
-    todos: NotRequired[list[Todo]]
-    # 计划版本号每次更新递增；recited 记录已重述到的版本，避免重复追加
-    plan_version: NotRequired[int]
-    plan_recited_version: NotRequired[Annotated[int, PrivateStateAttr]]
 
     # —— 会话成本预算（per-session；由 SessionBudgetMiddleware 读写，口径见 app/engine/trace/llm_usage.weighted_cost）——
     # 已折叠的会话累计加权成本（PrivateStateAttr：不许 API 输入侧写入，只随 checkpoint 持久化）

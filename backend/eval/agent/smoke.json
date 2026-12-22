@@ -25,8 +25,9 @@
     "id": "plan_task",
     "query": "帮我把这学期的高数复习安排成四周计划，并生成每周任务清单文件。",
     "kb": true,
-    "expect_tools": ["write_todos"],
-    "notes": "多步任务：先建计划，执行中更新；最终产出文件并说明路径。"
+    "expect_tools": [],
+    "expect_any": ["write_file", "document_create", "workbook_create"],
+    "notes": "验证四周安排是否完整，确认写入后检查文件内容与交付路径。"
   },
   {
     "id": "web_research",

@@ -22,7 +22,9 @@ def test_skill_catalog_and_index() -> None:
 def test_load_skill_body() -> None:
     body = load_skill_body("course-study")
     assert "课程学习" in body
-    assert "write_todos" in body, "技能应指导使用计划工具，而不是把流程写死"
+    assert "knowledge_outline" in body
+    for name in _EXPECTED:
+        assert "write_todos" not in load_skill_body(name)
 
 
 def test_unknown_or_traversal_name_raises() -> None:

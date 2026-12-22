@@ -19,7 +19,6 @@ from app.engine.assistant.middleware import (
     ContextEditingMiddleware,
     HistoryCompactionMiddleware,
     LoopGuardMiddleware,
-    PlanRecitationMiddleware,
     SessionBudgetMiddleware,
     StateArchiveMiddleware,
     ToolResultOffloadMiddleware,
@@ -58,7 +57,6 @@ def build_graph(checkpointer=None, store=None):
             StateArchiveMiddleware(),  # before_agent：归档并移除已压消息，缩 checkpoint
             record_turn_instruction,  # before_agent：本轮指令落 state 一次
             demote_used_tool_results,  # before_agent：往轮检索原文回收成一句占位，写回 state
-            PlanRecitationMiddleware(),  # before_model：计划变化/每 N 步追加尾部重述
             assistant_system_prompt,  # dynamic_prompt：只渲染全局静态壳（本轮变量不进壳）
             ContextEditingMiddleware(),  # 轮内旧工具结果清理（只改请求视图）
             LoopGuardMiddleware(),  # 工具护栏：相同调用第 4 次短路，避免空转
@@ -71,7 +69,6 @@ def build_graph(checkpointer=None, store=None):
             ToolCallLimitMiddleware(tool_name="recall_memory", run_limit=5),
             ToolCallLimitMiddleware(tool_name="web_search", run_limit=2),
             ToolCallLimitMiddleware(tool_name="web_fetch", run_limit=2),
-            ToolCallLimitMiddleware(tool_name="write_todos", run_limit=8),
             ToolCallLimitMiddleware(tool_name="attachment_read", run_limit=8),
             ToolCallLimitMiddleware(tool_name="template_inspect", run_limit=5),
             ToolCallLimitMiddleware(tool_name="template_fill", run_limit=3),

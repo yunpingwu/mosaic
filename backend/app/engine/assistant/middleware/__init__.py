@@ -17,7 +17,6 @@ from app.engine.assistant.middleware.human_review import (
     file_write_needs_review,
 )
 from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
-from app.engine.assistant.middleware.planning import PlanRecitationMiddleware
 from app.engine.assistant.middleware.prompt import assistant_system_prompt, record_turn_instruction
 from app.engine.assistant.middleware.thread_archive import StateArchiveMiddleware
 from app.engine.assistant.middleware.tool_history import demote_used_tool_results
@@ -27,7 +26,6 @@ __all__ = [
     "ContextEditingMiddleware",
     "HistoryCompactionMiddleware",
     "LoopGuardMiddleware",
-    "PlanRecitationMiddleware",
     "SessionBudgetMiddleware",
     "StateArchiveMiddleware",
     "ToolResultOffloadMiddleware",

@@ -82,13 +82,6 @@ async def stream_assistant(
                 artifact = getattr(chunk, "artifact", None) or {}
                 display = artifact.get("content") or strip_boundary(getattr(chunk, "content", "") or "")
                 yield {"type": "tool", "status": "done", "name": tm_name, "content": display}
-                # 计划工具的回执带 todo 快照：单独发 todo 事件，前端据此渲染计划面板
-                if isinstance(artifact, dict) and artifact.get("type") == "todo":
-                    yield {
-                        "type": "todo",
-                        "todos": artifact.get("todos") or [],
-                        "plan_version": artifact.get("plan_version"),
-                    }
                 # 模板填充/导出产生的用户可见产物：单独发 artifact 事件，便于前端提示下载
                 if isinstance(artifact, dict) and artifact.get("type") == "artifact":
                     yield {

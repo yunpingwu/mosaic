@@ -21,12 +21,11 @@ from app.engine.assistant.tools.knowledge import (
     knowledge_search,
 )
 from app.engine.assistant.tools.memory import recall_memory, save_memory
-from app.engine.assistant.tools.planning import write_todos
 from app.engine.assistant.tools.skills import load_skill
 from app.engine.assistant.tools.templates import artifact_export, template_fill, template_inspect
 from app.engine.assistant.tools.web import web_fetch, web_search
 
-# 绑定给 create_agent 的完整工具列表（知识库 + 计划 + 联网 + 文件 + 澄清）
+# 绑定给 create_agent 的完整工具列表（知识库 + 联网 + 文件 + 澄清）
 ASSISTANT_TOOLS = [
     knowledge_list,
     knowledge_search,
@@ -34,7 +33,6 @@ ASSISTANT_TOOLS = [
     load_skill,
     save_memory,
     recall_memory,
-    write_todos,
     web_search,
     web_fetch,
     attachment_list,
@@ -63,7 +61,6 @@ __all__ = [
     "load_skill",
     "save_memory",
     "recall_memory",
-    "write_todos",
     "web_search",
     "web_fetch",
     "attachment_list",

@@ -337,3 +337,14 @@ def test_summary_call_is_tagged_and_thinking_off(monkeypatch) -> None:
 
     assert seen.get("tags") == ["trace_role:summary"], seen
     assert seen.get("enable_thinking") is False, "摘要调用要关思考（与 hyde 等辅助调用同口径）"
+
+
+def test_legacy_plan_instructions_are_excluded_from_model_view() -> None:
+    question = HumanMessage(content="帮我制定复习计划")
+    old = SystemMessage(id="legacy", content="继续更新旧计划", additional_kwargs={"lc_source": "plan_recitation"})
+    messages = [question, old]
+    assert view_messages(messages, None) == [question]
+    assert view_messages(messages, "missing") == [question]
+    summary = HumanMessage(content="回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE})
+    assert view_messages([question, old, summary], "legacy") == [summary]
+    assert messages == [question, old]

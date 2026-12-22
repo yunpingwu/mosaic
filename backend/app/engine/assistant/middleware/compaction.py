@@ -18,7 +18,7 @@ from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
 from app.engine.config import current_context_window
 from app.engine.core import logger
-from app.engine.core.message_sources import SUMMARY_SOURCE, is_summary_message
+from app.engine.core.message_sources import SUMMARY_SOURCE, is_plan_recitation, is_summary_message
 from app.engine.infra.llm import get_llm_client
 from app.engine.trace import get_metrics, mark_stage
 
@@ -73,16 +73,13 @@ def reported_tokens(messages: list[AnyMessage]) -> int | None:
 def view_messages(messages: list[AnyMessage], bookmark: str | None) -> list[AnyMessage]:
     """按水位线裁出模型视图：最新回顾置顶 + 水位线之后的消息。
 
-    没有水位线、或水位线指的条目已不在列表里（历史被外部改动过）时原样返回——
-    宁多给模型看几条，也不要在这种边上悄悄吞掉历史。
+    水位线缺失时保留完整对话。旧 checkpoint 中的计划重述指令仅在模型视图中过滤。
     """
-    if not bookmark:
-        return list(messages)
-    index = next((i for i, m in enumerate(messages) if m.id == bookmark), None)
+    # 先定位再过滤，旧水位线本身也可能是一条计划重述消息。
+    index = next((i for i, m in enumerate(messages) if m.id == bookmark), None) if bookmark else None
     if index is None:
-        return list(messages)
-    # 回顾本身不占位置：旧回顾是台账，模型只看最新那一份（置顶注入）
-    kept = [m for m in messages[index + 1 :] if not is_summary_message(m)]
+        return [m for m in messages if not is_plan_recitation(m)]
+    kept = [m for m in messages[index + 1 :] if not is_summary_message(m) and not is_plan_recitation(m)]
     latest = latest_summary(messages)
     return [latest, *kept] if latest is not None else kept
 
@@ -195,14 +192,14 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        """按水位线裁请求视图：回顾置顶 + 水位线之后的消息（未压缩过时原样下发）。
+        """按水位线裁请求视图：回顾置顶 + 水位线之后的消息（过滤旧计划重述）。
 
         只测视图构建耗时，不含模型调用等待；state 消息数与字符数是 checkpoint 体积的代理读数。
         """
         bookmark = (request.state or {}).get("compacted_upto")
         messages = request.messages or []
         start = time.perf_counter()
-        view = view_messages(messages, bookmark) if bookmark else messages
+        view = view_messages(messages, bookmark)
         build_ms = (time.perf_counter() - start) * 1000
         metrics = get_metrics()
         if metrics is not None:
@@ -212,7 +209,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             metrics.context["view_build_total_ms"] = round(
                 float(metrics.context.get("view_build_total_ms") or 0.0) + build_ms, 2
             )
-        if not bookmark:
+        if not bookmark and len(view) == len(messages):
             return await handler(request)
         return await handler(request.override(messages=view))
 

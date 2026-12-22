@@ -199,11 +199,11 @@ def test_turn_instruction_hook_is_before_agent_not_wrap_model_call(monkeypatch) 
     assert prompt_middleware.record_turn_instruction in chain and demote_used_tool_results in chain
 
 
-def test_read_chunk_is_retired(monkeypatch) -> None:
+def test_retired_tools_are_not_registered(monkeypatch) -> None:
     """重取工具下线：历史里连片段 id 都不留了，留着它只会让模型去调一个无从下手的工具。"""
     captured: dict = {}
     monkeypatch.setattr(graph, "create_agent", lambda **kw: captured.update(kw) or "stub_graph")
     graph.build_graph()
     names = [getattr(t, "name", None) for t in captured["tools"]]
-    assert "read_chunk" not in names, names
+    assert {"read_chunk", "write_todos"}.isdisjoint(names)
     assert "knowledge_search" in names and "knowledge_list" in names and "knowledge_outline" in names
