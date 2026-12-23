@@ -1,6 +1,9 @@
 ---
 name: report-writing
 description: 用于报告/论文/方案/文档写作：搭结构、填模板、组织证据、生成可下载的 docx/pdf。
+tools:
+  - document_create
+  - image_import
 ---
 
 # 报告与论文写作

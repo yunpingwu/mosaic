@@ -10,8 +10,6 @@ import asyncio
 import os
 import time
 
-from FlagEmbedding import FlagReranker
-
 from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.trace import mark_stage
@@ -24,7 +22,7 @@ _MAX_WAIT_S = 0.01
 _reranker = None
 
 
-def _get_reranker() -> FlagReranker:
+def _get_reranker():
     """BGE-Reranker 模型单例（模块私有，仅供本模块公共函数调用）。
 
     加载优先级: config.model_path (本地) → config.model_name (HuggingFace ID)。
@@ -32,6 +30,11 @@ def _get_reranker() -> FlagReranker:
     global _reranker
     if _reranker is not None:
         return _reranker
+
+    try:
+        from FlagEmbedding import FlagReranker
+    except ImportError as exc:
+        raise RuntimeError("当前环境未安装本地 reranker 推理依赖，无法调用该功能") from exc
 
     path = rerank_config.model_path
     if path and os.path.isdir(path):

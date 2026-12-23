@@ -13,6 +13,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers.context import register_configure_hook
 
 from app.engine.config import budget_config
+from app.engine.trace.composition import measure
 from app.engine.trace.entities import LLMStep, ToolStep
 from app.engine.trace.payload import build_llm_input, build_llm_output, build_tokens, build_tool_result, extract_usage
 
@@ -66,9 +67,9 @@ class LLMMetricsCallbackHandler(BaseCallbackHandler):
 
     def on_llm_start(self, serialized: Any, prompts: Any, **kwargs: Any) -> None:
         """非 chat 模型（BaseLLM）入口；chat 模型只触发 on_chat_model_start，两边按 run_id 去重。"""
-        self._begin_llm(kwargs, messages=None)
+        self._begin_llm(kwargs, messages=None, prompts=prompts)
 
-    def _begin_llm(self, kwargs: dict[str, Any], messages: Any) -> None:
+    def _begin_llm(self, kwargs: dict[str, Any], messages: Any, prompts: list[str] | None = None) -> None:
         run_id = kwargs.get("run_id")
         if run_id is None:
             return
@@ -89,10 +90,16 @@ class LLMMetricsCallbackHandler(BaseCallbackHandler):
             parent_id=owner.call_id if owner is not None else None,
             start_ms=round((start - self._t0) * 1000, 1),
         )
+        batch = []
         if messages:
             # 批量调用时 messages 是 list[list]，当前没有并发批量调用，如实只记第一组
             batch = messages[0] if isinstance(messages[0], list) else messages
             step.input, step.input_digest, step.input_chars = build_llm_input(list(batch))
+        try:
+            step.composition = measure(batch, kwargs.get("invocation_params") or {}, prompts)
+        except Exception as exc:
+            # 未知适配器结构不应导致调用丢失，也不记录含请求原文的异常详情。
+            step.composition = {"unavailable": type(exc).__name__}
         self.steps.append(step)
         self._llm_steps[key] = step
 
@@ -168,7 +175,7 @@ class LLMMetricsCallbackHandler(BaseCallbackHandler):
                 step.parent_id = owner.call_id
         if not step.name and getattr(output, "name", None):
             step.name = str(output.name)
-        step.status = "ok"
+        step.status = "error" if getattr(output, "status", None) == "error" else "ok"
 
     def on_tool_error(self, error: BaseException, **kwargs: Any) -> None:
         step = self._close_tool(kwargs)

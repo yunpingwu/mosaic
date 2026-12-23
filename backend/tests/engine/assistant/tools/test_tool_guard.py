@@ -104,6 +104,8 @@ def test_tool_rails_are_wired(tool_rails) -> None:
         "template_fill": 3,
         "artifact_export": 5,
         "deck_create": 3,
+        "artifact_read": 8,
+        "artifact_edit": 3,
         "document_create": 3,
         "workbook_create": 3,
         "image_import": 12,

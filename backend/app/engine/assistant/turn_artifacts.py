@@ -1,33 +1,13 @@
-"""本轮用户可见产物引用：done 事件与 /history 回显共用同一口径。
-
-产物有两种来源：
-- 工具 artifact 里 ``type == "artifact"`` 的结果（模板填充、导出、结构化生成）；
-- ``write_file`` / ``append_file`` / ``edit_file``——它们只返回文本，产物路径在
-  前置 AI 消息的 tool_calls 参数里。
-``scratch/``、``tool_results/``、``assets/`` 是内部工作目录，与 ``/assistant/files``
-的过滤口径一致，不当作本轮产物展示。
-"""
+"""从已执行工具的交付凭证提取引用，兼容旧版纯文本成功回执。"""
 
 from __future__ import annotations
 
 from pathlib import PurePosixPath
 
+from app.engine.assistant.workspace.changes import visible
 from app.engine.core.message_sources import is_summary_message
 
-_INTERNAL_DIRS = {"scratch", "tool_results", "assets"}
-_FILE_WRITE_TOOLS = {"write_file", "append_file", "edit_file"}
-
-
-def _visible(rel_path: str) -> bool:
-    """只认任务目录内、非内部工作目录的普通相对路径。"""
-    if not rel_path or "\\" in rel_path or rel_path.endswith(".tmp"):
-        return False
-    path = PurePosixPath(rel_path)
-    if path.is_absolute() or not path.parts:
-        return False
-    if any(part in ("", ".", "..") for part in path.parts):
-        return False
-    return path.parts[0] not in _INTERNAL_DIRS
+_LEGACY = {"write_file": ("已写入",), "append_file": ("已向 ", "已追加"), "edit_file": ("已替换 ",)}
 
 
 def _entry(rel_path: str, filename: str | None, fmt: str | None) -> dict:
@@ -39,32 +19,32 @@ def _entry(rel_path: str, filename: str | None, fmt: str | None) -> dict:
     }
 
 
-def artifact_ref_from_tool(message, tool_call: dict | None) -> dict | None:
-    """从单条工具消息还原产物引用；内部目录、失败返回等没有产物的情形返回 None。"""
-    artifact = getattr(message, "artifact", None) or {}
-    if isinstance(artifact, dict) and artifact.get("type") == "artifact":
-        rel_path = str(artifact.get("rel_path") or "")
-        if not _visible(rel_path):
-            # 旧 artifact 可能只带 filename：能当作任务根下的相对路径时兜底
-            fallback = str(artifact.get("filename") or "")
-            if not _visible(fallback):
-                return None
-            rel_path = fallback
-        return _entry(
-            rel_path,
-            str(artifact.get("filename") or ""),
-            str(artifact.get("format") or ""),
-        )
+def artifact_refs_from_tool(message, tool_call: dict | None = None) -> list[dict]:
+    if getattr(message, "status", "success") != "success":
+        return []
+    artifact = getattr(message, "artifact", None)
+    if isinstance(artifact, dict):
+        items = artifact.get("items") if artifact.get("type") == "artifacts" else [artifact]
+        refs = []
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or item.get("type") != "artifact" or item.get("change") not in (None, "created", "modified"):
+                continue
+            # 只有缺少路径的旧回执允许从文件名恢复，不能为隐藏路径绕过过滤。
+            name = str(item.get("rel_path") or item.get("filename") or "")
+            if visible(name):
+                refs.append(_entry(name, None, str(item.get("format") or "")))
+        return refs
+    if not isinstance(tool_call, dict):
+        return []
+    name = tool_call.get("name")
+    if name not in _LEGACY or message.name != name or not str(message.content).startswith(_LEGACY[name]):
+        return []
+    filename = str((tool_call.get("args") or {}).get("filename") or "")
+    return [_entry(filename, None, None)] if visible(filename) else []
 
-    if not isinstance(tool_call, dict) or tool_call.get("name") not in _FILE_WRITE_TOOLS:
-        return None
-    args = tool_call.get("args")
-    if not isinstance(args, dict):
-        return None
-    filename = str(args.get("filename") or "")
-    if not _visible(filename):
-        return None
-    return _entry(filename, None, None)
+
+def artifact_ref_from_tool(message, tool_call: dict | None) -> dict | None:
+    return next(iter(artifact_refs_from_tool(message, tool_call)), None)
 
 
 def collect_artifacts(messages: list) -> list[dict]:
@@ -79,10 +59,10 @@ def collect_artifacts(messages: list) -> list[dict]:
                     calls[str(call["id"])] = call
         elif message.type == "tool":
             call = calls.get(str(getattr(message, "tool_call_id", "") or ""))
-            ref = artifact_ref_from_tool(message, call)
-            if ref and ref["rel_path"] not in seen:
-                seen.add(ref["rel_path"])
-                items.append(ref)
+            for ref in artifact_refs_from_tool(message, call):
+                if ref["rel_path"] not in seen:
+                    seen.add(ref["rel_path"])
+                    items.append(ref)
     return items
 
 
@@ -95,4 +75,4 @@ def current_turn_messages(messages: list) -> list:
     return messages
 
 
-__all__ = ["artifact_ref_from_tool", "collect_artifacts", "current_turn_messages"]
+__all__ = ["artifact_refs_from_tool", "artifact_ref_from_tool", "collect_artifacts", "current_turn_messages"]

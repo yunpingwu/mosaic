@@ -10,8 +10,6 @@ import asyncio
 import os
 import time
 
-from FlagEmbedding import BGEM3FlagModel
-
 from app.engine.config import embedding_config
 from app.engine.core import logger
 from app.engine.core.decorators import retry
@@ -32,6 +30,11 @@ def _get_model():
         return _model
 
     # 优先本地路径，否则 HuggingFace ID
+    try:
+        from FlagEmbedding import BGEM3FlagModel
+    except ImportError as exc:
+        raise RuntimeError("当前环境未安装本地 embedding 推理依赖，无法调用该功能") from exc
+
     path = embedding_config.model_path
     if not path or not os.path.isdir(path):
         raise ValueError(f"BGE-M3 模型路径不存在: {path}")

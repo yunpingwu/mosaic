@@ -348,3 +348,13 @@ def test_legacy_plan_instructions_are_excluded_from_model_view() -> None:
     summary = HumanMessage(content="回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE})
     assert view_messages([question, old, summary], "legacy") == [summary]
     assert messages == [question, old]
+
+
+def test_archive_removes_bookmark_but_latest_summary_stays_first() -> None:
+    messages = [*_turn(1), *_turn(2), *_turn(3), HumanMessage(id="h4", content="继续")]
+    update = asyncio.run(_middleware().abefore_agent({"messages": messages}, None))
+    summary = update["messages"][0]
+    old = HumanMessage(content="旧回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE})
+    remaining = [*_turn(3), old, messages[-1], summary]
+    assert view_messages(remaining, update["compacted_upto"]) == [summary, *_turn(3), messages[-1]]
+    assert view_messages(remaining, "unrelated") == remaining

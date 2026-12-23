@@ -29,26 +29,9 @@ from app.web.exceptions.handlers import register_exception_handlers
 __all__ = ["app"]
 
 
-async def _warmup_embedding_model() -> None:
-    """预热本地 embedding 单例，把冷启动延迟消化在启动阶段。
-
-    模型是懒加载单例，若不预热，首个检索请求会背数秒~十几秒的权重加载与首次前向
-    开销。预热失败仅告警降级，不阻断启动（回退到首个请求懒加载）。Reranker 首次
-    精排时才懒加载，不占启动时间。
-    """
-    # 延迟导入：仅预热阶段加载模型模块，保持启动装配轻量
-    from app.engine.ml.embedding import agenerate_embeddings
-
-    try:
-        await agenerate_embeddings(["__warmup__"])
-        logger.info("BGE-M3 embedding 模型预热完成")
-    except Exception as exc:
-        logger.warning(f"embedding 模型预热失败，首个检索请求将懒加载: {exc}")
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用生命周期：初始化 checkpoint、SQLAlchemy 引擎与本地模型，退出时释放连接。
+    """应用生命周期：初始化 checkpoint、SQLAlchemy 引擎与长期记忆，退出时释放连接。
 
     认证表不在进程内创建；新环境先执行 ``sql/init.sql``。
     """
@@ -80,7 +63,6 @@ async def lifespan(app: FastAPI):
         assistant_service.init_graph(postgres_client.get_assistant_pool(), memory_store)
         await assistant_service.setup_checkpointer()
 
-        await _warmup_embedding_model()
         yield
     finally:
         from app.engine.infra import milvus_client, minio_client

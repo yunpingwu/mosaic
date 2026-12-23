@@ -1,0 +1,40 @@
+"""只在模型视图中缩写可恢复的检索结果。"""
+
+from langchain_core.messages import AnyMessage, ToolMessage
+
+from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
+
+# 回收的体量门槛（字符）：低于它的结果留在上下文里更划算——重取一次的工具往返，
+# 成本高于它每轮占的那点 token（检索实测 p50 9.1k 字符，这条只挡住零散小结果）
+_MIN_DEMOTE_CHARS = 2000
+# 降级标记写在消息自身：同一线程重入（resume 回中断点）据此跳过，不产生二次改写
+_DEMOTED_KEY = "tool_history_demoted"
+# 降级后的占位正文：不复述「查了什么、在哪」——检索问句在工具调用参数里本就可见、
+# 知识库名每轮指令都带，占位只为说明「原文已回收、要依据请重新取用」。内容由代码写死，
+# 不含任何外部字段，无需截断/清洗。
+_DEMOTED_CONTENT = "（上一轮工具原文已回收：内容已用于当时的回答，需要依据时请重新取用）"
+
+
+def recoverable_text(message: AnyMessage) -> str:
+    """工具消息里可回显的干净原文（``artifact["content"]``）；没有就返回空串。
+
+    这就是「回收后回显还拿得回原文」的依据，也是回收判据的一半——artifact 里没有干净原文
+    的工具结果一律不动（宁可多占点上下文，也不能让回显丢掉原文）。
+    """
+    artifact = getattr(message, "artifact", None) or {}
+    text = artifact.get("content") if isinstance(artifact, dict) else None
+    return text if isinstance(text, str) else ""
+
+
+def compact_reply(message: ToolMessage) -> ToolMessage:
+    spec = TOOL_REGISTRY.get(message.name)
+    if not spec or spec.history != HistoryPolicy.RECOVERABLE or message.status != "success":
+        return message
+    if message.additional_kwargs.get(_DEMOTED_KEY) or len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
+        return message
+    return message.model_copy(
+        update={
+            "content": _DEMOTED_CONTENT,
+            "additional_kwargs": {**message.additional_kwargs, _DEMOTED_KEY: True},
+        }
+    )

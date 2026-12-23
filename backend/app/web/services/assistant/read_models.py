@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.engine.assistant.turn_artifacts import artifact_ref_from_tool
+from app.engine.assistant.turn_artifacts import artifact_refs_from_tool
 from app.engine.core import thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
@@ -138,10 +138,10 @@ def build_history(messages: list) -> list[dict]:
                         continue
                     seen_citations.add(cid)
                     pending_citations.append(citation)
-                ref = artifact_ref_from_tool(m, tool_calls.get(str(getattr(m, "tool_call_id", "") or "")))
-                if ref and ref["rel_path"] not in seen_artifacts:
-                    seen_artifacts.add(ref["rel_path"])
-                    pending_artifacts.append(ref)
+                for ref in artifact_refs_from_tool(m, tool_calls.get(str(getattr(m, "tool_call_id", "") or ""))):
+                    if ref["rel_path"] not in seen_artifacts:
+                        seen_artifacts.add(ref["rel_path"])
+                        pending_artifacts.append(ref)
     return items
 
 

@@ -1,17 +1,17 @@
-"""历史工具原文降级测试：往轮工具原文在 state 里换成一句回收占位。
+"""历史工具原文降级测试：往轮工具原文在模型视图里换成一句回收占位。
 
-钉住：只换 content 不删消息；原文留在 artifact 供回显；判据是体积 + artifact，不是工具名单。
+钉住：只换 content 不删消息；原文留在 artifact 供回显；仅处理注册为可恢复且有足够大原文的结果。
 """
-
-import asyncio
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.engine.assistant.middleware import tool_history as th
+from app.engine.assistant.context.builder import ContextBuilder
+from app.engine.assistant.middleware.compaction import view_messages
 from app.engine.assistant.tools import knowledge as search
+from app.engine.core.message_sources import SUMMARY_SOURCE
 
 # fixture 由生产方自己的构造器产出（不手写键名）：_build_artifact 改了键，这边的降级会静默失效
-# ——`demote_messages` 对取不到干净原文的 artifact 是直接跳过的，只有共用真源才抓得到这种断链。
+# ——`compact_reply` 对取不到干净原文的 artifact 是直接跳过的，只有共用真源才抓得到这种断链。
 # 正文体量要盖过 _MIN_DEMOTE_CHARS：回收判据按体积算，小结果本来就不该被回收（另有用例钉）
 _HITS = [
     {"id": "c1", "entity": {"id": "c1", "chapter": "第3章", "section": "3.1", "block_type": "text",
@@ -22,7 +22,13 @@ _HITS = [
 _ART = search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, search._format_hits(_HITS))
 
 
-def _tm(msg_id: str, tool_call_id: str, artifact: dict | None, name: str = "search_textbook") -> ToolMessage:
+def _changes(messages, bookmark=None):
+    history = view_messages(messages, bookmark)
+    view = ContextBuilder().build(history)
+    return [new for old, new in zip(history, view, strict=True) if old != new]
+
+
+def _tm(msg_id: str, tool_call_id: str, artifact: dict | None, name: str = "knowledge_search") -> ToolMessage:
     """造一条检索工具消息：content 为原文，artifact 为随消息落库的副本。"""
     return ToolMessage(
         id=msg_id,
@@ -40,7 +46,7 @@ def _turn(prefix: str) -> list:
         AIMessage(
             id=f"{prefix}a",
             content="",
-            tool_calls=[{"name": "search_textbook", "args": {"query": "x"}, "id": f"{prefix}tc", "type": "tool_call"}],
+            tool_calls=[{"name": "knowledge_search", "args": {"query": "x"}, "id": f"{prefix}tc", "type": "tool_call"}],
         ),
         _tm(f"{prefix}t", f"{prefix}tc", dict(_ART)),
         AIMessage(id=f"{prefix}r", content=f"{prefix} 回答"),
@@ -51,7 +57,7 @@ def test_demote_replaces_used_search_result_with_placeholder() -> None:
     """上一轮那条检索结果只剩一句回收占位：说明失忆与重新取用的出口，不复述原文。"""
     messages = [*_turn("t1"), HumanMessage(id="t2h", content="再讲讲第二个例子")]
 
-    updates = th.demote_messages(messages)
+    updates = _changes(messages)
 
     assert len(updates) == 1
     demoted = updates[0]
@@ -65,12 +71,12 @@ def test_demote_replaces_used_search_result_with_placeholder() -> None:
 def test_demote_keeps_current_turn_results_intact() -> None:
     """本轮的检索结果必须原样全文：模型正要靠它写回答，此刻降级等于让它无据可答。
 
-    本轮 = 最后一条 HumanMessage 之后的消息。降级只在轮首跑，所以这个边界真正防的是
+    本轮 = 最后一条 HumanMessage 之后的消息。每次模型请求都需要防止
     「resume 回中断点时本轮已查出结果、又被当成往轮抹掉」。
     """
     messages = [*_turn("t1"), HumanMessage(id="t2h", content="新问题"), *_turn("t2")[1:]]
 
-    updates = th.demote_messages(messages)
+    updates = _changes(messages)
 
     assert [m.id for m in updates] == ["t1t"], f"本轮结果不该动: {[m.id for m in updates]}"
 
@@ -79,9 +85,9 @@ def test_demote_preserves_pairing_and_position() -> None:
     """降级只换 content：同 id、同 tool_call_id、同 name，位置不前移——配对破了接口直接报错。"""
     messages = [*_turn("t1"), *_turn("t2"), HumanMessage(id="t3h", content="新问题")]
 
-    demoted = th.demote_messages(messages)[0]
+    demoted = _changes(messages)[0]
 
-    assert demoted.id == "t1t" and demoted.tool_call_id == "t1tc" and demoted.name == "search_textbook"
+    assert demoted.id == "t1t" and demoted.tool_call_id == "t1tc" and demoted.name == "knowledge_search"
     assert demoted.type == "tool"
     # 原文没丢：回显与审计从 artifact 取
     assert demoted.artifact["content"] == _ART["content"]
@@ -92,20 +98,15 @@ def test_demote_is_idempotent() -> None:
     """写回 state 后再跑一次应零更新：每条消息一生只改一次，resume 重入也不二改。"""
     messages = [*_turn("t1"), *_turn("t2"), HumanMessage(id="t3h", content="新问题")]
 
-    updates = th.demote_messages(messages)
+    updates = _changes(messages)
     by_id = {u.id: u for u in updates}
     merged = [by_id.get(m.id, m) for m in messages]
 
-    assert th.demote_messages(merged) == []
+    assert _changes(merged) == []
     assert by_id["t1t"].artifact["content"] == _ART["content"], "降级后原文仍随 artifact 留在 state"
 
 
-def test_demote_does_not_key_on_tool_name() -> None:
-    """判据是「体积 + 有干净原文」，不认工具名单：未来任何把原文放进 artifact 的工具都自动纳管。
-
-    旧版按名单只列了 search_textbook，新工具（大结果 + content_and_artifact）会悄悄漏网，
-    体积照旧每轮进请求。
-    """
+def test_demote_registered_web_search() -> None:
     big_artifact = {"content": "网页正文" * 600, "results": [{"title": "t", "url": "u"}]}
     messages = [
         HumanMessage(id="t1h", content="问题"),
@@ -114,7 +115,7 @@ def test_demote_does_not_key_on_tool_name() -> None:
         HumanMessage(id="t2h", content="新问题"),
     ]
 
-    updates = th.demote_messages(messages)
+    updates = _changes(messages)
 
     assert [m.id for m in updates] == ["t0"], "带大 artifact 的非检索工具同样该回收"
 
@@ -134,28 +135,25 @@ def test_demote_skips_small_or_unrecoverable_results() -> None:
         HumanMessage(id="t2h", content="新问题"),
     ]
 
-    assert th.demote_messages(messages) == []
+    assert _changes(messages) == []
 
 
 def test_demote_skips_messages_below_compaction_bookmark() -> None:
     """水位线之下的消息不再回收：它们早就不进模型视图（压缩已把它们移出请求），
-    再换一次 content 只是白写一次 checkpoint。"""
+    模型视图不再包含相应消息。"""
     messages = [*_turn("t1"), *_turn("t2"), *_turn("t3"), HumanMessage(id="t4h", content="新问题")]
 
     # 水位线落在 t2 的工具结果上 → t1/t2 的工具消息都在线之下，只剩 t3 该回收
-    updates = th.demote_messages(messages, bookmark="t2t")
+    updates = _changes(messages, bookmark="t2t")
 
     assert [m.id for m in updates] == ["t3t"]
 
 
-def test_hook_writes_demoted_messages_into_state() -> None:
-    """挂点（轮首）把该轮之前所有往轮结果交回 state：同 id 由 ``add_messages`` 原位替换。"""
+def test_projection_keeps_state_intact() -> None:
     messages = [*_turn("t1"), *_turn("t2"), HumanMessage(id="t3h", content="新问题")]
-
-    update = asyncio.run(th.demote_used_tool_results.abefore_agent({"messages": messages}, None))
-
-    assert [m.id for m in update["messages"]] == ["t1t", "t2t"]
-    assert update["messages"][0].tool_call_id == "t1tc"
+    view = ContextBuilder().build(messages)
+    assert messages[2].content == messages[6].content == _ART["content"]
+    assert view[2].content == view[6].content != messages[2].content
 
 
 def test_first_turn_has_nothing_to_demote() -> None:
@@ -163,4 +161,10 @@ def test_first_turn_has_nothing_to_demote() -> None:
     messages = [*_turn("t1"), HumanMessage(id="t1h2", content="追问")]
     # 首条 Human 之前没有任何消息，本轮检索结果全部在「最后一条 Human 之后」
 
-    assert th.demote_messages([*messages[:-1]]) == []
+    assert _changes([*messages[:-1]]) == []
+
+
+def test_summary_after_current_results_is_not_a_new_user_turn() -> None:
+    summary = HumanMessage(content="回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE})
+    updates = _changes([*_turn("t1"), *_turn("t2"), summary])
+    assert [m.id for m in updates] == ["t1t"]

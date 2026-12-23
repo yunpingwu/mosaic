@@ -10,6 +10,11 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+import yaml
+from pydantic import ValidationError
+
+from app.engine.assistant.skills.schema import SkillSpec
+
 SKILLS_DIR = Path(__file__).resolve().parent
 _SKILL_FILE = "SKILL.md"
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -19,40 +24,31 @@ class SkillError(ValueError):
     """技能不存在/格式非法（客户端可修正）。"""
 
 
-def _parse(path: Path) -> tuple[dict[str, str], str]:
+def _parse(path: Path) -> tuple[SkillSpec, str]:
     text = path.read_text(encoding="utf-8")
     match = _FRONTMATTER_RE.match(text)
     if match is None:
         raise SkillError(f"技能缺少 frontmatter: {path.parent.name}")
-    meta: dict[str, str] = {}
-    for line in match.group(1).splitlines():
-        if ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        meta[key.strip()] = value.strip().strip("\"'")
+    try:
+        spec = SkillSpec.model_validate(yaml.safe_load(match.group(1)))
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise SkillError(f"技能元数据无效: {path}: {exc}") from exc
     body = text[match.end() :].strip()
-    if not meta.get("name") or not meta.get("description"):
-        raise SkillError(f"技能缺少 name/description: {path.parent.name}")
     if not body:
         raise SkillError(f"技能正文为空: {path.parent.name}")
-    return meta, body
+    return spec, body
 
 
 @lru_cache(maxsize=1)
-def list_skills() -> tuple[dict[str, str], ...]:
-    """扫描技能目录，返回按 name 排序的元数据（正文不在此加载）。"""
-    skills: list[dict[str, str]] = []
-    if not SKILLS_DIR.is_dir():
-        return ()
+def list_skills() -> tuple[dict, ...]:
+    """建图时校验全部声明。索引只渲染名称和简介。"""
+    skills = {}
     for path in sorted(SKILLS_DIR.glob(f"*/{_SKILL_FILE}")):
-        try:
-            meta, _ = _parse(path)
-        except (OSError, SkillError):
-            continue
-        meta["dir"] = path.parent.name
-        skills.append(meta)
-    skills.sort(key=lambda item: item["name"])
-    return tuple(skills)
+        spec, _ = _parse(path)
+        if spec.name in skills:
+            raise SkillError(f"技能名称重复: {spec.name}")
+        skills[spec.name] = {**spec.model_dump(), "dir": path.parent.name}
+    return tuple(skills[name] for name in sorted(skills))
 
 
 def skill_index_text() -> str:
@@ -62,7 +58,7 @@ def skill_index_text() -> str:
         return ""
     lines = [
         "# 可用技能",
-        "任务与下面某条描述匹配时，先调用 `load_skill` 读取完整流程；一次只加载一个，不要为简单问题加载技能。",
+        "使用专业工具前必须在本轮先单独调用 `load_skill` 加载对应技能，等待工具返回后再调用。简单问题直接回答。",
     ]
     lines.extend(f"- {item['name']}：{item['description']}" for item in skills)
     return "\n".join(lines)

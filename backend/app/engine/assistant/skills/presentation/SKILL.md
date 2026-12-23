@@ -1,6 +1,9 @@
 ---
 name: presentation
 description: 用于汇报/答辩/展示/分享：从资料提炼叙事线、生成 16:9 PPT 与讲稿。
+tools:
+  - deck_create
+  - image_import
 ---
 
 # 汇报与 PPT

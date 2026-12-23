@@ -215,7 +215,7 @@ class MemorySettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     enabled: bool = Field(default=True, validation_alias="MEMORY_ENABLED")
-    semantic_enabled: bool = Field(default=True, validation_alias="MEMORY_SEMANTIC_ENABLED")
+    semantic_enabled: bool = Field(default=False, validation_alias="MEMORY_SEMANTIC_ENABLED")
     # 轮首注入硬上限；内部再按 always-on / relevant 分预算
     snapshot_chars: int = Field(default=2000, gt=0, validation_alias="MEMORY_SNAPSHOT_CHARS")
     always_on_chars: int = Field(default=800, gt=0, validation_alias="MEMORY_ALWAYS_ON_CHARS")

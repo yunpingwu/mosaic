@@ -14,7 +14,7 @@ from typing import Any
 
 from langgraph.types import Command
 
-from app.engine.assistant.turn_artifacts import collect_artifacts, current_turn_messages
+from app.engine.assistant.turn_artifacts import artifact_refs_from_tool, collect_artifacts, current_turn_messages
 from app.engine.core import logger
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
@@ -34,6 +34,7 @@ async def stream_assistant(
     t0 = time.perf_counter()
     first_token = False
     first_event = False
+    emitted = set()
 
     def mark_first_event() -> None:
         """首个用户可见事件（thought / tool / token 任一）的延迟：前端真开始出现字的时刻。"""
@@ -81,15 +82,17 @@ async def stream_assistant(
                 mark_first_event()
                 artifact = getattr(chunk, "artifact", None) or {}
                 display = artifact.get("content") or strip_boundary(getattr(chunk, "content", "") or "")
-                yield {"type": "tool", "status": "done", "name": tm_name, "content": display}
-                # 模板填充/导出产生的用户可见产物：单独发 artifact 事件，便于前端提示下载
-                if isinstance(artifact, dict) and artifact.get("type") == "artifact":
-                    yield {
-                        "type": "artifact",
-                        "path": artifact.get("rel_path") or artifact.get("filename") or "",
-                        "filename": artifact.get("filename") or "",
-                        "format": artifact.get("format") or "",
-                    }
+                event = {"type": "tool", "status": "done", "name": tm_name, "content": display}
+                if getattr(chunk, "status", None) == "error":
+                    event["outcome"] = "error"
+                elif artifact.get("type") == "python_pending":
+                    event["outcome"] = "pending"
+                yield event
+                for ref in artifact_refs_from_tool(chunk):
+                    if ref["rel_path"] in emitted:
+                        continue
+                    emitted.add(ref["rel_path"])
+                    yield {"type":"artifact", "path":ref["rel_path"],"filename":ref["filename"],"format":ref["format"]}
 
     # 回答生成结束（含工具调用与最终回答），记录生成阶段总耗时
     mark_stage("llm_total_ms", (time.perf_counter() - t0) * 1000)
@@ -126,11 +129,17 @@ async def stream_assistant(
                 "error": interrupt_value.get("error") or "",
             }
         else:
+            actions = _public_review_actions(interrupt_value)
+            prompt = "助手准备写入文件，请确认以下操作："
+            if any(action["name"] == "run_python" for action in actions):
+                prompt = "请审核 Python 代码、输入文件和预期输出，再确认是否执行以下操作。"
+            elif any(action["name"] == "publish_python" for action in actions):
+                prompt = "Python 执行已结束，请确认是否发布以下文件。"
             yield {
                 "type": "ask_confirm",
                 "session_id": session_id,
-                "message": "助手准备写入文件，请确认以下操作：",
-                "actions": _public_review_actions(interrupt_value),
+                "message": prompt,
+                "actions": actions,
             }
     else:
         metrics = get_metrics()
@@ -140,6 +149,12 @@ async def stream_assistant(
         messages = (snapshot.values or {}).get("messages") or []
         done_event["citations"] = _turn_citations(messages)
         done_event["artifacts"] = collect_artifacts(current_turn_messages(messages))
+        for message in current_turn_messages(messages):
+            if getattr(message, "name", None) == "run_python":
+                for ref in artifact_refs_from_tool(message):
+                    if ref["rel_path"] not in emitted:
+                        emitted.add(ref["rel_path"])
+                        yield {"type": "artifact", "path": ref["rel_path"], "filename": ref["filename"], "format": ref["format"]}
         if metrics is not None:
             # 附带观测字段便于评测脚本与客户端直接关联回答和检索证据；
             # 同一份数据随后仍会由 flush_metrics 写入 metrics.log。
@@ -159,6 +174,7 @@ _REVIEW_ARG_KEYS: dict[str, tuple[str, ...]] = {
     "write_file": ("filename",),
     "append_file": ("filename",),
     "edit_file": ("filename", "replace_all"),
+    "artifact_edit": ("filename",),
     "template_fill": ("attachment_id", "output_name"),
     "artifact_export": ("source", "format", "output_name"),
 }

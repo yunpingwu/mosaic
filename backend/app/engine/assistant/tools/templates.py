@@ -9,13 +9,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from app.engine.assistant.exporters import ExportError, export_artifact
 from app.engine.assistant.templates import TemplateError, fill_template, inspect_template
 from app.engine.assistant.tools import files as file_tools
 from app.engine.assistant.tools.attachments import resolve_attachment
+from app.engine.assistant.tools.receipts import receipt_tool
+from app.engine.assistant.workspace.changes import digest, receipt
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
 from app.engine.trace import mark_tool
@@ -74,7 +75,7 @@ def _format_schema(ref: dict, schema: dict) -> str:
     return "\n".join(lines)
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def template_inspect(
     attachment_id: str,
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
@@ -99,7 +100,7 @@ async def template_inspect(
     return wrap_untrusted(content, "模板结构"), {"type": "template_schema", "schema": schema}
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def template_fill(
     attachment_id: str,
     data: dict[str, Any],
@@ -129,6 +130,7 @@ async def template_fill(
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
     try:
+        before = digest(output)
         result = fill_template(Path(source), data, output)
     except TemplateError as exc:
         return f"（模板填充失败：{exc}）", {}
@@ -141,7 +143,7 @@ async def template_fill(
         lines.append(f"仍有 {len(remaining)} 个占位符未替换。")
     lines.extend(f"- {warning}" for warning in warnings)
     artifact = {
-        "type": "artifact",
+        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,
@@ -153,7 +155,7 @@ async def template_fill(
     return "\n".join(lines), artifact
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def artifact_export(
     source: str,
     format: str,
@@ -180,6 +182,7 @@ async def artifact_export(
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
     try:
+        before = digest(output)
         result = export_artifact(source_path, target, output)
     except ExportError as exc:
         return f"（导出失败：{exc}）", {}
@@ -188,7 +191,7 @@ async def artifact_export(
     lines = [f"已导出：{rel_path}（{output.stat().st_size} 字节，{result.get('format')}）"]
     lines.extend(f"- {warning}" for warning in result.get("warnings") or [])
     artifact = {
-        "type": "artifact",
+        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,

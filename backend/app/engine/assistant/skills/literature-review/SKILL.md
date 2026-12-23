@@ -1,6 +1,9 @@
 ---
 name: literature-review
 description: 用于文献调研与综述：界定问题、检索/筛选文献、提取方法、对比归纳并给出引用。
+tools:
+  - document_create
+  - image_import
 ---
 
 # 文献调研与综述

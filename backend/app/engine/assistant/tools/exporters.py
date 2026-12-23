@@ -11,7 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from app.engine.assistant.exporters import (
@@ -20,10 +19,12 @@ from app.engine.assistant.exporters import (
     ExportError,
     Workbook,
     render_deck,
-    render_document,
     render_workbook,
 )
 from app.engine.assistant.tools import files as file_tools
+from app.engine.assistant.tools.receipts import receipt_tool
+from app.engine.assistant.word_source import publish_word
+from app.engine.assistant.workspace.changes import digest, receipt
 from app.engine.core import logger
 from app.engine.trace import mark_tool
 
@@ -36,7 +37,7 @@ def _rel_path(output: Path, workspace: str | None, task_id: str | None) -> str:
         return output.name
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def deck_create(
     deck: Deck,
     output_name: str = "deck.pptx",
@@ -63,6 +64,7 @@ async def deck_create(
         return f"（输出文件名非法：{exc}）", {}
 
     try:
+        before = digest(output)
         result = render_deck(deck, output, asset_root=asset_root)
     except ExportError as exc:
         return f"（PPT 生成失败：{exc}）", {}
@@ -70,7 +72,7 @@ async def deck_create(
     rel_path = _rel_path(output, workspace, task_id)
     content = f"已生成 PPT：{rel_path}（{result['slides']} 页，主题 {result['theme']}，{output.stat().st_size} 字节）"
     artifact = {
-        "type": "artifact",
+        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,
@@ -83,7 +85,7 @@ async def deck_create(
     return content, artifact
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def document_create(
     document: Document,
     output_name: str = "report.docx",
@@ -110,8 +112,10 @@ async def document_create(
         return f"（输出文件名非法：{exc}）", {}
 
     try:
-        result = render_document(document, output, asset_root=asset_root)
-    except ExportError as exc:
+        with file_tools._lock_for(output):
+            before = digest(output)
+            result = publish_word(asset_root, output, document)
+    except (ExportError, ValueError) as exc:
         return f"（DOCX 生成失败：{exc}）", {}
 
     rel_path = _rel_path(output, workspace, task_id)
@@ -120,20 +124,19 @@ async def document_create(
         f"{output.stat().st_size} 字节）"
     )
     artifact = {
-        "type": "artifact",
+        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,
         "format": "docx",
-        "sections": result["sections"],
-        "theme": result["theme"],
+        **result,
     }
     mark_tool(filename=output.name, sections=result["sections"], theme=result["theme"])
     logger.info(f"document_create → {rel_path} ({result['sections']} sections, {result['theme']})")
     return content, artifact
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def workbook_create(
     workbook: Workbook,
     output_name: str = "workbook.xlsx",
@@ -158,6 +161,7 @@ async def workbook_create(
         return f"（输出文件名非法：{exc}）", {}
 
     try:
+        before = digest(output)
         result = render_workbook(workbook, output)
     except ExportError as exc:
         return f"（XLSX 生成失败：{exc}）", {}
@@ -170,7 +174,7 @@ async def workbook_create(
     if result["warnings"]:
         content += "\n" + "\n".join(f"- {warning}" for warning in result["warnings"])
     artifact = {
-        "type": "artifact",
+        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,

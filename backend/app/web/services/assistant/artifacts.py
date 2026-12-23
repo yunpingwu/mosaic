@@ -24,7 +24,7 @@ from openpyxl import load_workbook
 
 from app.engine.assistant.exporters.errors import ExportError
 from app.engine.assistant.exporters.office_pdf import to_pdf
-from app.engine.core.paths import MATERIAL_ROOT
+from app.engine.core.paths import MATERIAL_ROOT, is_word_source
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 
 # 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存，
@@ -83,6 +83,8 @@ def _resolve(root: Path, path: str) -> Path:
         if part in ("", ".", ".."):
             raise ValueError(f"非法路径片段: {path!r}")
         target = (target / part).resolve(strict=False)
+        if is_word_source(Path(part)) or (target.is_relative_to(root) and is_word_source(target.relative_to(root))):
+            raise ValueError("内部文档源文件不可直接访问")
         if target != root and not target.is_relative_to(root):
             raise ValueError(f"路径越出任务沙箱: {path!r}")
     if not target.is_file():
@@ -123,7 +125,7 @@ def files(task_id: str, user_id: int) -> list[dict]:
         if not path.is_file() or path.name.endswith(".tmp"):
             continue
         relative = path.relative_to(root)
-        if relative.parts and relative.parts[0] in _INTERNAL_DIRS:
+        if path.is_symlink() or is_word_source(relative) or (relative.parts and relative.parts[0] in _INTERNAL_DIRS):
             continue
         items.append({"filename": path.name, "rel_path": relative.as_posix(), "size": path.stat().st_size})
     return items

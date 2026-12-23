@@ -1,0 +1,147 @@
+"""从 backend 运行 python -m tests.check_sandbox。只使用临时目录与合成数据，不导入 Agent 图。"""
+
+import io
+import json
+import os
+import tempfile
+import time
+from concurrent.futures import CancelledError, ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+
+import openpyxl
+
+from app.engine.assistant.sandbox.runner import LOG_LIMIT, SandboxBusy, run_python
+from app.engine.assistant.workspace.changes import publish_new, task_root
+
+PURCHASE = """
+import csv
+from decimal import Decimal
+from collections import defaultdict
+import openpyxl
+amounts = defaultdict(Decimal)
+with open("/input/data.csv") as f:
+    for row in csv.DictReader(f):
+        amounts[row['category']] += Decimal(row['price']) * int(row['qty'])
+book = openpyxl.Workbook()
+sheet = book.active
+sheet.append(["类别", "金额"])
+for key, amount in sorted(amounts.items()):
+    sheet.append([key, amount])
+sheet.append(["合计", "=SUM(B2:B3)"])
+book.save("summary.xlsx")
+print(dict(amounts))
+"""
+
+PROBE = """
+import errno, os, socket
+from pathlib import Path
+from threading import Event
+assert os.getuid() == 65534
+assert not os.path.exists('/var/run/docker.sock')
+assert 'MOSAIC_SENTINEL' not in os.environ
+assert set(os.listdir('/input')) == {'data.csv','main.py'}
+# Docker Desktop 内核可能预置未启用的隧道设备。检查实际接口标志、路由和连接结果。
+up = [name for _, name in socket.if_nameindex() if int(Path('/sys/class/net',name,'flags').read_text(),16) & 1]
+assert set(up) <= {'lo'}, up
+assert not Path('/proc/net/route').read_text().splitlines()[1:]
+for target in ['/input/data.csv', '/opt/sandbox/write-test']:
+    try:
+        Path(target).write_text('test')
+    except OSError as e:
+        assert e.errno == 30, e
+    else:
+        raise AssertionError(target)
+with socket.socket() as s:
+    s.settimeout(1)
+    assert s.connect_ex(('192.0.2.1', 80)) == errno.ENETUNREACH
+print('uid',os.getuid(),'up',up)
+for name in ['cpu.max','memory.max','memory.swap.max','pids.max']:
+    print(name,Path('/sys/fs/cgroup',name).read_text().strip())
+"""
+
+
+def check(root: Path):
+    os.environ["MOSAIC_SENTINEL"] = "host-only"
+    (root / "private.txt").write_text("not selected")
+    csv = "category,price,qty\n" + "paper,4.50,2\npen,2.00,3\n" * 5000
+    (root / "purchases.csv").write_text(csv)
+    inputs = {"data.csv": "purchases.csv"}
+
+    def run(test, script, expected=0, **kwargs):
+        result = run_python(root, script, **kwargs)
+        print(
+            json.dumps(
+                {
+                    "test": test,
+                    "wall": result.wall_seconds,
+                    **result.metrics,
+                    "exit": result.code,
+                    "log_bytes": len(result.log.encode()),
+                    "truncated": result.truncated,
+                    "sample": result.log[:150],
+                    "outputs": {k: len(v) for k, v in result.outputs.items()},
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
+        assert result.code in (expected if isinstance(expected, tuple) else (expected,)), result
+        if result.code:
+            assert not result.outputs
+        return result
+
+    run("isolation", PROBE, inputs=inputs)
+    assert (root / "purchases.csv").read_text() == csv
+    for i in range(3):
+        result = run(f"csv-{i + 1}", PURCHASE, inputs=inputs, outputs=("summary.xlsx",))
+        data = result.outputs["summary.xlsx"]
+        assert not (root / "summary.xlsx").exists()
+        assert list(openpyxl.load_workbook(io.BytesIO(data)).active.values) == [
+            ("类别", "金额"),
+            ("paper", 45000),
+            ("pen", 30000),
+            ("合计", "=SUM(B2:B3)"),
+        ]
+    print(json.dumps(publish_new(root, "summary.xlsx", data), ensure_ascii=False), flush=True)
+    run("two-files", "open('a.txt','w').write('ok'); open('b.txt','w').write('two')", outputs=("a.txt", "b.txt"))
+    run("symlink", "import os; os.symlink('/input/main.py','link.txt')", 126, outputs=("link.txt",))
+    run("undeclared", "open('extra.txt','w').write('x')", 126)
+    full = run("file-limit", "open('large.dat','wb').write(b'x'*(21*1024**2))", 1, outputs=("large.dat",))
+    assert "No space left on device" in full.log
+    run("sparse-limit", "open('large.dat','wb').truncate(21*1024**2)", 126, outputs=("large.dat",))
+    full = run("temporary-limit", "open('/tmp/large','wb').write(b'x'*(65*1024**2))", 1)
+    assert "No space left on device" in full.log
+    noisy = run("log-limit", "print('x'*2_000_000)")
+    assert noisy.truncated and len(noisy.log) == LOG_LIMIT
+    with ThreadPoolExecutor(1) as pool:
+        task = pool.submit(run, "timeout", "while True: pass", 124, timeout=1.5)
+        time.sleep(0.35)
+        try:
+            run_python(root, "print(1)")
+        except SandboxBusy:
+            print('{"test":"busy","rejected":true}', flush=True)
+        else:
+            raise AssertionError("未限制并发")
+        task.result()
+        cancel = Event()
+        task = pool.submit(run_python, root, "import time; time.sleep(15)", cancel=cancel)
+        time.sleep(1.2)
+        cancel.set()
+        try:
+            task.result(timeout=10)
+        except CancelledError:
+            print('{"test":"cancel","cancelled":true}', flush=True)
+        else:
+            raise AssertionError("任务未取消")
+    run("child-left", "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time;time.sleep(8)'])", 125)
+    oom = run("memory-limit", "x=bytearray(600*1024**2)", (-9, 137))
+    assert oom.code == 137 or oom.metrics["oom_kills"] > 0
+    run("recovery", "print('ok')")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = task_root(Path(tmp), "test", "fixed")
+        workspace.mkdir(parents=True)
+        check(workspace)

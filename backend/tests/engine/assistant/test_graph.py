@@ -13,7 +13,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.engine.assistant import graph
-from app.engine.assistant.middleware import demote_used_tool_results
+from app.engine.assistant.middleware import ContextBuilderMiddleware
 from app.engine.assistant.middleware import prompt as prompt_middleware
 from app.engine.assistant.middleware.compaction import HistoryCompactionMiddleware
 from app.engine.assistant.middleware.thread_archive import StateArchiveMiddleware
@@ -51,14 +51,17 @@ def test_hitl_auto_approves_scratch_and_confirms_deliverables(monkeypatch) -> No
 
     write_config = hitl.interrupt_on["write_file"]
     assert write_config["allowed_decisions"] == ["approve", "reject"], "确认卡片只提供允许/拒绝"
-    scratch = SimpleNamespace(tool_call={"name": "write_file", "args": {"filename": "scratch/笔记.md"}})
-    deliverable = SimpleNamespace(tool_call={"name": "write_file", "args": {"filename": "artifacts/报告.md"}})
+    state = {"workspace": "test", "task_id": "t"}
+    scratch = SimpleNamespace(state=state, tool_call={"name": "write_file", "args": {"filename": "scratch/笔记.md"}})
+    deliverable = SimpleNamespace(state=state, tool_call={"name": "write_file", "args": {"filename": "artifacts/报告.md"}})
     assert write_config["when"](scratch) is False, "scratch 中间稿仍会打断用户"
     assert write_config["when"](deliverable) is True, "交付物写盘没有进入人工确认"
 
     for name in ("template_fill", "artifact_export", "deck_create", "document_create", "workbook_create"):
         assert name in hitl.interrupt_on, f"{name} 缺少人工确认"
-        assert "when" not in hitl.interrupt_on[name], f"{name} 应无条件确认（交付物写盘）"
+        eligible = hitl.interrupt_on[name]["when"]
+        assert not eligible(SimpleNamespace(state={}, tool_call={"name": name}))
+        assert eligible(SimpleNamespace(state=state, tool_call={"name": name})) == (name == "artifact_export")
     assert "image_import" not in hitl.interrupt_on, "图片导入只写中间资产 assets/，不应每次打断用户"
 
 
@@ -187,16 +190,14 @@ def test_turn_instruction_not_appended_twice_in_one_turn() -> None:
 
 
 def test_turn_instruction_hook_is_before_agent_not_wrap_model_call(monkeypatch) -> None:
-    """指令与历史降级都走 ``@before_agent``（一轮一次），不能再挂 ``wrap_model_call``（每调用一次）。
-
-    每调用重贴/每调用重算视图，就是轮内前缀分叉与字节翻转的成因。
-    """
+    """指令在轮首写入，历史投影只作用于模型请求。"""
     captured: dict = {}
     monkeypatch.setattr(graph, "create_agent", lambda **kw: captured.update(kw) or "stub_graph")
     graph.build_graph()
     chain = captured["middleware"]
     assert not hasattr(graph, "append_turn_instruction"), "尾部重贴的旧挂点应已删除"
-    assert prompt_middleware.record_turn_instruction in chain and demote_used_tool_results in chain
+    assert prompt_middleware.record_turn_instruction in chain
+    assert sum(isinstance(item, ContextBuilderMiddleware) for item in chain) == 1
 
 
 def test_retired_tools_are_not_registered(monkeypatch) -> None:

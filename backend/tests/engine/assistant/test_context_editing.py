@@ -6,7 +6,7 @@ import dataclasses
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
-from app.engine.assistant.middleware.context_editing import ContextEditingMiddleware
+from app.engine.assistant.middleware.context import ContextBuilderMiddleware
 
 
 def _request(messages: list, state: dict | None = None) -> ModelRequest:
@@ -28,7 +28,7 @@ def test_old_tool_results_are_cleared_from_view_only() -> None:
         _tool(4),
         HumanMessage(id="h2", content="问题二"),
     ]
-    middleware = ContextEditingMiddleware(trigger_tokens=1, keep_recent_tools=3)
+    middleware = ContextBuilderMiddleware(trigger_tokens=1, keep_recent_tools=3)
     seen: dict = {}
 
     async def handler(request: ModelRequest):
@@ -45,7 +45,7 @@ def test_old_tool_results_are_cleared_from_view_only() -> None:
 
 def test_under_trigger_leaves_view_unchanged() -> None:
     messages = [HumanMessage(id="h1", content="问题"), _tool(1)]
-    middleware = ContextEditingMiddleware(trigger_tokens=100_000)
+    middleware = ContextBuilderMiddleware(trigger_tokens=100_000)
     seen: dict = {}
 
     async def handler(request: ModelRequest):
@@ -58,7 +58,7 @@ def test_under_trigger_leaves_view_unchanged() -> None:
 
 def test_small_tool_results_are_not_cleared() -> None:
     messages = [HumanMessage(id="h1", content="问题"), _tool(1, chars=10), _tool(2, chars=20)]
-    middleware = ContextEditingMiddleware(trigger_tokens=1, keep_recent_tools=0)
+    middleware = ContextBuilderMiddleware(trigger_tokens=1, keep_recent_tools=0)
     seen: dict = {}
 
     async def handler(request: ModelRequest):
@@ -68,3 +68,16 @@ def test_small_tool_results_are_not_cleared() -> None:
     asyncio.run(middleware.awrap_model_call(_request(messages), handler))
     assert seen["messages"][1].content == "x" * 10
     assert seen["messages"][2].content == "x" * 20
+
+
+def test_active_skill_survives_context_pressure() -> None:
+    skill = _tool(1).model_copy(update={"name": "load_skill"})
+    messages = [HumanMessage(content="写报告"), skill, *(_tool(i) for i in range(2, 6))]
+    middleware = ContextBuilderMiddleware(trigger_tokens=1, keep_recent_tools=3)
+
+    async def handler(request: ModelRequest):
+        return request.messages
+
+    view = asyncio.run(middleware.awrap_model_call(_request(messages), handler))
+    assert view[1] == skill
+    assert view[2].content.startswith("（较早工具结果已清理")

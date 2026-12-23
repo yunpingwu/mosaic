@@ -140,6 +140,25 @@ def describe_deck_create(tool_call: dict, state: Any, runtime: Any) -> str:
     )
 
 
+def describe_artifact_edit(tool_call: dict, state: Any, runtime: Any) -> str:
+    args = tool_call.get("args") or {}
+    lines = [f"修改 Word：{_filename(tool_call)}"]
+    edits = args.get("edits")
+    if not isinstance(edits, list):
+        return lines[0] + "（缺少编辑内容）"
+    for item in edits[:32]:
+        if not isinstance(item, dict):
+            continue
+        if item.get("op") == "append":
+            lines.append(f"追加章节《{_preview(str(item.get('heading', '')))}》：{_preview(str(item.get('content', '')))}")
+        else:
+            scope = "全部" if item.get("replace_all") else "单处"
+            old = _preview(str(item.get("old_string", "")))
+            new = _preview(str(item.get("new_string", "")))
+            lines.append(f"{scope}替换：{old} → {new}" if item.get("op") != "delete" else f"{scope}删除：{old}")
+    return "\n".join(lines)
+
+
 def describe_document_create(tool_call: dict, state: Any, runtime: Any) -> str:
     """结构化 DOCX 生成的确认说明：输出名、标题、主题、章节预览。"""
     args = (tool_call or {}).get("args") or {}
@@ -187,6 +206,7 @@ def describe_workbook_create(tool_call: dict, state: Any, runtime: Any) -> str:
 __all__ = [
     "DELIVERABLE_DIR",
     "SCRATCH_DIR",
+    "describe_artifact_edit",
     "describe_artifact_export",
     "describe_deck_create",
     "describe_document_create",

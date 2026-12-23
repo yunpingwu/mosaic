@@ -71,6 +71,7 @@ class LLMStep:
     first_ms: float | None = None
     # {"in", "cached", "out"}；cached 是 in 的子集（命中部分仍计费、只是打折）
     tokens: dict[str, int | None] | None = None
+    composition: dict[str, Any] | None = None
     input: list[MessageView] = field(default_factory=list)
     # 整串输入的指纹与总字符数：相邻调用 digest 相同即前缀未变（前缀缓存判读的直读口径）
     input_digest: str = ""
@@ -93,6 +94,7 @@ class LLMStep:
         _put(record, "ms", _round(self.ms))
         _put(record, "first_ms", _round(self.first_ms))
         _put(record, "tokens", self.tokens)
+        _put(record, "composition", self.composition)
         if self.input:
             record["input"] = [m.to_record() for m in self.input]
         if self.input_digest:

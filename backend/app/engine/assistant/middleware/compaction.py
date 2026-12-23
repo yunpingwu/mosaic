@@ -77,10 +77,13 @@ def view_messages(messages: list[AnyMessage], bookmark: str | None) -> list[AnyM
     """
     # 先定位再过滤，旧水位线本身也可能是一条计划重述消息。
     index = next((i for i, m in enumerate(messages) if m.id == bookmark), None) if bookmark else None
-    if index is None:
-        return [m for m in messages if not is_plan_recitation(m)]
-    kept = [m for m in messages[index + 1 :] if not is_summary_message(m) and not is_plan_recitation(m)]
     latest = latest_summary(messages)
+    if index is None:
+        # 归档会移除水位线消息。仅在摘要明确对应当前水位线时去重并置顶，保留全部真实消息。
+        if not bookmark or latest is None or latest.additional_kwargs.get("compacted_upto") != bookmark:
+            return [m for m in messages if not is_plan_recitation(m)]
+        index = -1
+    kept = [m for m in messages[index + 1 :] if not is_summary_message(m) and not is_plan_recitation(m)]
     return [latest, *kept] if latest is not None else kept
 
 
@@ -183,7 +186,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             }
         # 只追加：回顾进消息流（打标，回显与计数会过滤掉），水位线写 state 供视图裁剪
         return {
-            "messages": [HumanMessage(content=summary, additional_kwargs={"lc_source": SUMMARY_SOURCE})],
+            "messages": [HumanMessage(content=summary, additional_kwargs={"lc_source": SUMMARY_SOURCE, "compacted_upto": new_bookmark})],
             "compacted_upto": new_bookmark,
         }
 

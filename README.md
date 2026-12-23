@@ -71,7 +71,7 @@ cp .env.example .env   # 填 LLM API Key、MinerU Key；POSTGRES_URI 与 compose
 # 首次启动前初始化 auth schema（已有库可跳过；脚本幂等）
 docker exec -i postgres-db psql -U postgres -d mosaic < ../sql/init.sql
 
-# 3. 启动后端（启动时初始化 checkpoint 表并预热 BGE-M3 / Reranker）
+# 3. 启动后端（启动时初始化 checkpoint 和长期记忆表）
 # 必须在 backend 目录用 -m；直接 python app/main.py 会找不到 app 包
 uv run python -m app.main   # http://localhost:8000, 交互式文档见 /docs
 
@@ -93,7 +93,7 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 
 若使用本地 compose 的 Milvus / MinIO，`.env` 里 `MILVUS_URI` 用 `http://localhost:19530`、`MINIO_ENDPOINT` 用 `localhost:9000`，MinIO 凭据与 compose 的 `MINIO_ROOT_USER/PASSWORD` 保持一致；继续用远程存储则保留原值。
 
-`BAAI/bge-m3` 与 `BAAI/bge-reranker-large` 需要先下载到本地目录，并在 `.env` 里用 `EMBEDDING_MODEL_PATH` / `RERANKER_MODEL_PATH` 指向（BGE-M3 的加载代码要求本地目录存在，不会自动从 HuggingFace 拉取）。CPU 环境可将 `EMBEDDING_DEVICE/RERANKER_DEVICE` 保持为 `cpu`；torch 源见 `pyproject.toml` 的 `[tool.uv.sources]`。
+默认安装不包含 Torch、FlagEmbedding 和 Transformers。基础对话和普通长期记忆无需本地模型。语义记忆默认关闭，知识库向量化和精排仍依赖旧的本地模型实现，尚未接入远程 API。
 
 ### 后端镜像（可选）
 

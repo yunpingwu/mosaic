@@ -8,13 +8,16 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Annotated
 
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from app.engine.assistant.tools.receipts import receipt_tool
+from app.engine.assistant.workspace.changes import digest, receipt, resolve, task_root
 from app.engine.core import logger
-from app.engine.core.paths import MATERIAL_ROOT
+from app.engine.core.paths import MATERIAL_ROOT, is_word_source
 from app.engine.core.safety import wrap_untrusted
 
 # 读文件每页行数（对齐 SWE-agent 文件查看器每次约 100 行的分页策略）
@@ -30,39 +33,18 @@ _locks_guard = threading.Lock()
 
 
 def _sandbox_root(workspace: str | None, task_id: str | None) -> Path:
-    """解析任务沙箱根；workspace/task_id 缺失或非法时拒绝（fail-closed）。
-
-    旧实现用空串拼路径，state 缺字段时会退到 MATERIAL_ROOT，等于把文件写到所有用户
-    共用的根目录。这里把「缺配置」当故障处理，宁可报错也不 fail-open。
-    """
-    if not workspace or not task_id:
-        raise ValueError("任务沙箱未初始化（workspace/task_id 缺失），无法读写文件")
-    for label, value in (("workspace", workspace), ("task_id", task_id)):
-        if "\x00" in value:
-            raise ValueError(f"{label} 非法（含空字节）: {value!r}")
-        path = Path(value)
-        if path.is_absolute() or len(path.parts) != 1 or path.parts[0] in ("", ".", ".."):
-            raise ValueError(f"{label} 非法（只能是任务目录内的单层名称）: {value!r}")
-    root = (MATERIAL_ROOT / workspace / task_id).resolve()
-    material_root = MATERIAL_ROOT.resolve()
-    if root == material_root or not root.is_relative_to(material_root):
-        raise ValueError(f"任务沙箱越界: {root}")
-    return root
+    return task_root(MATERIAL_ROOT, workspace, task_id)
 
 
 def _resolve(workspace: str | None, task_id: str | None, filename: str) -> Path:
-    """解析沙箱内目标路径；文件名非法或越出任务目录时抛 ValueError。"""
-    root = _sandbox_root(workspace, task_id)
-    if not filename or "\x00" in filename or Path(filename).is_absolute():
-        raise ValueError(f"文件名非法（filename 只能用任务目录内的相对路径，如「第3章/总结.md」）: {filename!r}")
-    path = root
-    for part in Path(filename).parts:
-        if part in ("", ".", ".."):
-            raise ValueError(f"文件名非法（不能含「.」「..」等路径片段）: {filename!r}")
-        path = (path / part).resolve(strict=False)
-        if path != root and not path.is_relative_to(root):
-            raise ValueError(f"路径越出任务沙箱（只能读写本任务目录内的文件）: {filename!r}")
-    return path
+    return resolve(_sandbox_root(workspace, task_id), filename)
+
+
+def _replace_text(path: Path, content: str) -> None:
+    with NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete_on_close=False) as tmp:
+        tmp.write(content.encode("utf-8"))
+        tmp.close()
+        os.replace(tmp.name, path)
 
 
 def _lock_for(path: Path) -> threading.Lock:
@@ -71,13 +53,13 @@ def _lock_for(path: Path) -> threading.Lock:
         return _locks.setdefault(path, threading.Lock())
 
 
-@tool
+@receipt_tool
 async def write_file(
     filename: str,
     content: str,
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """创建或整体覆盖文本文件（自动建父目录），仅当用户要求保存资料时使用。
 
     中间笔记放 scratch/（自动放行）；交付物放 artifacts/（写入前会请用户确认）。
@@ -86,64 +68,73 @@ async def write_file(
     path.parent.mkdir(parents=True, exist_ok=True)
     # 「临时文件 + os.replace」原子落盘（同目录保证同文件系统 rename）
     with _lock_for(path):
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, path)
+        before = digest(path)
+        _replace_text(path, content)
+        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
 
-    size = path.stat().st_size
+    size = result.get("size") if "size" in result else path.stat().st_size
     logger.info(f"write_file: {path}（{size} 字节）")
     _known_files.add(path)  # 内容为本助手所写，视为已知，edit 可免 read 直接改
-    return f"已写入 {path.as_posix()}（{size} 字节）"
+    if result.get("change") == "unchanged":
+        return f"内容未变化 {filename}（{size} 字节）", result
+    return f"已写入 {filename}（{size} 字节）", result
 
 
-@tool
+@receipt_tool
 async def append_file(
     filename: str,
     content: str,
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """向已创建的文本文件末尾追加内容，长文档分段写入时用；中间稿放 scratch/。"""
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
-        return f"（文件不存在：{filename}——先 write_file 建好这个文件，再 append_file 续写）"
+        return f"（文件不存在：{filename}——先 write_file 建好这个文件，再 append_file 续写）", {}
     with _lock_for(path):
+        before = digest(path)
         with path.open("a", encoding="utf-8") as fh:
             fh.write(content)
+        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
 
     logger.info(f"append_file: {filename} +{len(content)} 字符")
     _known_files.add(path)  # 追加内容为本助手所写，同样视为已知
-    return f"已向 {filename} 追加 {len(content)} 字符（现 {path.stat().st_size} 字节）"
+    return f"已向 {filename} 追加 {len(content)} 字符（现 {path.stat().st_size} 字节）", result
 
 
-@tool
+@receipt_tool
 async def read_file(
     filename: str,
     offset: int = 1,
     limit: int = READ_PAGE_LINES,
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """按行范围分页读取沙箱内文件（写前检查、续写定位、edit 前必读）。"""
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
-        return f"（文件不存在：{filename}——先用 list_files 看本任务已有哪些文件，或按用户要求新建）"
+        return f"（文件不存在：{filename}——先用 list_files 看本任务已有哪些文件，或按用户要求新建）", {}
 
-    _known_files.add(path)  # 记录已读，供 edit_file 前置校验
-    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        return "该文件不是 UTF-8 文本，请使用对应格式的读取工具。", {}
     total = len(lines)
     if offset < 1 or offset > total:
-        return f"（行号越界：{filename} 共 {total} 行，offset 应在 1~{total}）"
+        return f"（行号越界：{filename} 共 {total} 行，offset 应在 1~{total}）", {}
 
+    if limit <= 0:
+        return "limit 必须大于 0", {}
+    _known_files.add(path)
     page = lines[offset - 1 : offset - 1 + limit]
     numbered = "\n".join(f"{offset + i:>5} | {line}" for i, line in enumerate(page))
     last = offset + len(page) - 1
     marker = f"[{filename} 共 {total} 行，显示 {offset}-{last} 行]"
     # marker 行里的 filename 也是模型给的，连同正文一起进边界，不留在边界外显得「可信」
-    return wrap_untrusted(f"{marker}\n{numbered}", "文件")
+    return wrap_untrusted(f"{marker}\n{numbered}", "文件"), {"type": "file_read", "rel_path": filename}
 
 
-@tool
+@receipt_tool
 async def edit_file(
     filename: str,
     old_string: str,
@@ -151,42 +142,36 @@ async def edit_file(
     replace_all: bool = False,
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """对已读过的文件做精确文本替换；old_string 默认要求唯一命中，空 new_string 表示删除。
 
     交付物（非 scratch/）的编辑会请用户确认，编辑前仍需先 read_file。
     """
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
-        return f"（文件不存在：{filename}——先 write_file 建好该文件，再编辑）"
+        return f"（文件不存在：{filename}——先 write_file 建好该文件，再编辑）", {}
     if path not in _known_files:
-        return f"（编辑前需要先确认文件内容：请先 read_file 读取 {path.name}，再调用 edit_file）"
+        return f"（编辑前需要先确认文件内容：请先 read_file 读取 {path.name}，再调用 edit_file）", {}
 
     with _lock_for(path):
+        before = digest(path)
         text = path.read_text(encoding="utf-8")
         count = text.count(old_string)
         if not old_string or count == 0:
-            return (
-                f"（未找到可替换的原文：{old_string[:50]!r}——先 read_file 看清原文"
-                "（含空白与缩进），再照抄为 old_string）"
-            )
+            return (f"（未找到可替换的原文：{old_string[:50]!r}——先 read_file 看清原文（含空白与缩进），再照抄为 old_string）"), {}
         if not replace_all and count > 1:
-            return (
-                f"（原文出现 {count} 次不唯一——加长 old_string 让它唯一，"
-                "或置 replace_all=true 全部替换）"
-            )
+            return (f"（原文出现 {count} 次不唯一——加长 old_string 让它唯一，或置 replace_all=true 全部替换）"), {}
         new_text = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
         # 「临时文件 + os.replace」原子落盘
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(new_text, encoding="utf-8")
-        os.replace(tmp, path)
+        _replace_text(path, new_text)
+        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
         # 替换后上下文确认（用于模型自查改动是否符合预期）
         idx = new_text.find(new_string) if new_string else 0
         context = new_text[max(0, idx - 60) : idx + len(new_string) + 120]
 
     logger.info(f"edit_file: {filename} 替换 {count} 处")
     # 回显的上下文是文件正文（可能含从外部来源抄入的文本）：包边界；「已替换 N 处」是 app 自写
-    return f"已替换 {count} 处\n上下文: …{wrap_untrusted(context, '文件')}…"
+    return f"已替换 {count} 处\n上下文: …{wrap_untrusted(context, '文件')}…", result
 
 
 @tool
@@ -203,12 +188,12 @@ async def list_files(
     if not root.is_dir():
         return "（尚未生成任何文件）"
 
-    items = sorted(p for p in root.rglob("*") if p.is_file() and not p.name.endswith(".tmp"))
+    items = sorted(
+        p for p in root.rglob("*") if p.is_file() and not p.is_symlink() and not is_word_source(p.relative_to(root)) and not p.name.endswith(".tmp")
+    )
     if not items:
         return "（尚未生成任何文件）"
 
     lines = [f"- {p.relative_to(root).as_posix()}（{p.stat().st_size} 字节）" for p in items]
     logger.info(f"list_files: {len(items)} 个文件")
     return "\n".join(lines)
-
-
