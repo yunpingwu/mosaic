@@ -63,15 +63,14 @@ def file_hash(path: Path):
 
 
 def receipt(root: Path, path: Path, before: str | None) -> dict:
+    """内部文件也记录实际版本供防重和核对，只有 artifact 可交付。"""
     name = path.relative_to(root).as_posix()
-    if not visible(name):
-        return {}
     after = digest(resolve(root, name))
     if after is None:
         raise FileNotFoundError(name)
     change = "created" if before is None else "unchanged" if before == after else "modified"
     return {
-        "type": "artifact",
+        "type": "artifact" if visible(name) else "internal_write",
         "rel_path": name,
         "filename": path.name,
         "format": path.suffix[1:].lower(),

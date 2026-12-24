@@ -1,11 +1,12 @@
 """仅修改模型视图。失败回执去掉框架重复的参数，重试按轮次和实际目标归并。"""
 
 import re
-from pathlib import PurePosixPath
 
 from langchain_core.messages import ToolMessage
 
+from app.engine.assistant.tools.policy import write_target
 from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
+from app.engine.core.tool_outcome import tool_outcome
 
 
 def compact_error(reply: ToolMessage) -> ToolMessage:
@@ -20,14 +21,22 @@ def compact_error(reply: ToolMessage) -> ToolMessage:
 
 
 def failure_target(call: dict, reply: ToolMessage) -> str | None:
-    name, args = call["name"], call["args"]
+    name = call["name"]
     spec = TOOL_REGISTRY.get(name)
     if not spec or spec.history != HistoryPolicy.ARTIFACT:
         return None
-    if reply.text.startswith("User rejected the tool call"):
+    outcome = tool_outcome(reply)
+    if outcome == "error" and not reply.artifact and reply.text.startswith("User rejected the tool call"):
+        return None  # 早期拒绝回执缺少调用 ID
+    if outcome != "error" and not (outcome == "success" and not reply.artifact and _legacy_failure(name, reply.text)):
         return None
-    # 新消息有明确错误状态，旧 checkpoint 才需要识别文本。
-    if reply.status != "error" and not reply.text.startswith(
+    target = write_target(call, {})
+    return target.as_posix() if target else None
+
+
+def _legacy_failure(name: str, text: str) -> bool:
+    """只有旧 checkpoint 会把无结构化回执的失败记成 success。"""
+    return text.startswith(
         (
             "Error invoking tool '",
             f"{name} 参数错误：",
@@ -40,13 +49,4 @@ def failure_target(call: dict, reply: ToolMessage) -> str | None:
             "（PPT 生成失败",
             "（XLSX 生成失败",
         )
-    ):
-        return None
-    if not spec.source_arg:
-        return args.get("filename") if isinstance(args.get("filename"), str) else None
-    default = spec.tool.args_schema.model_fields["output_name"].default
-    path = args.get("output_name", default)
-    if not isinstance(path, str):
-        return None
-    path = path.strip() or default
-    return path if PurePosixPath(path).suffix else path + PurePosixPath(default).suffix
+    )

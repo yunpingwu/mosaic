@@ -22,14 +22,6 @@ from app.engine.core.safety import wrap_untrusted
 from app.engine.trace import mark_tool
 
 
-def _rel_path(output: Path, workspace: str | None, task_id: str | None) -> str:
-    root = (file_tools.MATERIAL_ROOT / (workspace or "") / (task_id or "")).resolve()
-    try:
-        return output.relative_to(root).as_posix()
-    except ValueError:
-        return output.name
-
-
 def filled_name(source: str, output_name: str | None) -> str:
     suffix = Path(source).suffix.lower()
     if output_name and Path(output_name).suffix.lower() != suffix:
@@ -137,21 +129,15 @@ async def template_fill(
     except TemplateError as exc:
         return f"（模板填充失败：{exc}）", {}
 
-    rel_path = _rel_path(output, workspace, task_id)
-    warnings = result.get("warnings") or []
-    lines = [f"已填充并保存：{rel_path}（{output.stat().st_size} 字节）"]
+    artifact = receipt(file_tools._sandbox_root(workspace, task_id), output, before)
+    artifact["warnings"] = result.get("warnings") or []
+    rel_path = artifact["rel_path"]
+    warnings = artifact["warnings"]
+    lines = [f"已填充并保存：{rel_path}（{artifact['size']} 字节）"]
     remaining = result.get("remaining_placeholders") or []
     if remaining:
         lines.append(f"仍有 {len(remaining)} 个占位符未替换。")
     lines.extend(f"- {warning}" for warning in warnings)
-    artifact = {
-        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
-        "path": str(output),
-        "rel_path": rel_path,
-        "filename": output.name,
-        "format": output.suffix.lower().lstrip("."),
-        "warnings": warnings,
-    }
     mark_tool(filename=output.name, warnings=len(warnings))
     logger.info(f"template_fill({attachment_id}) → {rel_path}")
     return "\n".join(lines), artifact
@@ -188,17 +174,11 @@ async def artifact_export(
     except ExportError as exc:
         return f"（导出失败：{exc}）", {}
 
-    rel_path = _rel_path(output, workspace, task_id)
-    lines = [f"已导出：{rel_path}（{output.stat().st_size} 字节，{result.get('format')}）"]
+    artifact = receipt(file_tools._sandbox_root(workspace, task_id), output, before)
+    artifact.update(result)
+    rel_path = artifact["rel_path"]
+    lines = [f"已导出：{rel_path}（{artifact['size']} 字节，{result.get('format')}）"]
     lines.extend(f"- {warning}" for warning in result.get("warnings") or [])
-    artifact = {
-        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
-        "path": str(output),
-        "rel_path": rel_path,
-        "filename": output.name,
-        "format": result.get("format"),
-        "warnings": result.get("warnings") or [],
-    }
     mark_tool(filename=output.name, export_format=result.get("format"))
     logger.info(f"artifact_export({source}) → {rel_path}")
     return "\n".join(lines), artifact

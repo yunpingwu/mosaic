@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.engine.assistant.tools.policy import write_target
+
 # 中间稿目录：模型可自由读写，不进入确认流程
 SCRATCH_DIR = "scratch"
 # 交付物目录：约定放用户可见成品（需确认），但确认与否最终按路径首段判断
@@ -33,20 +35,18 @@ def is_scratch_path(filename: str) -> bool:
     绝对路径、空段与 ``..`` 一律判为「不是 scratch」——这类路径本来就会被文件工具
     拒绝，这里先按需确认处理（fail-closed），不让畸形路径借中间稿目录绕过人工确认。
     """
-    normalized = filename.replace("\\", "/").strip()
-    if not normalized or normalized.startswith("/"):
+    if not filename or "\\" in filename:
         return False
-    parts = normalized.split("/")
+    parts = filename.split("/")
     if any(part in ("", ".", "..") for part in parts):
         return False
     return parts[0] == SCRATCH_DIR
 
 
 def file_write_needs_review(request: Any) -> bool:
-    """``write_file`` / ``append_file`` / ``edit_file`` 的 when 谓词。
-
-    ``scratch/`` 自动放行；其余（包括 ``artifacts/`` 与用户指定文件名）都要确认。
-    """
+    """仅普通文本工具写入 scratch/ 可免审，其他受控操作都要确认。"""
+    if request.tool_call["name"] not in {"write_file", "append_file", "edit_file"}:
+        return True
     args = (request.tool_call or {}).get("args") or {}
     return not is_scratch_path(str(args.get("filename") or ""))
 
@@ -57,15 +57,11 @@ def _preview(text: str, limit: int = _PREVIEW_CHARS) -> str:
     return compact[:limit] + ("…" if len(compact) > limit else "")
 
 
-def _filename(tool_call: dict) -> str:
-    return str(((tool_call or {}).get("args") or {}).get("filename") or "")
-
-
 def describe_file_write(tool_call: dict, state: Any, runtime: Any) -> str:
     """写文件/编辑的确认说明：动作、目标路径、增量与内容预览。"""
     name = str((tool_call or {}).get("name") or "")
     args = (tool_call or {}).get("args") or {}
-    filename = _filename(tool_call)
+    filename = write_target(tool_call, state) or "（未确定）"
 
     if name == "edit_file":
         old = str(args.get("old_string") or "")
@@ -96,7 +92,7 @@ def describe_template_fill(tool_call: dict, state: Any, runtime: Any) -> str:
     return "\n".join(
         [
             f"填充模板：附件 {args.get('attachment_id') or '（未指定）'}",
-            f"输出文件：{args.get('output_name') or '按模板自动命名'}",
+            f"输出文件：{write_target(tool_call, state) or '（未确定）'}",
             f"数据字段：{keys}",
             f"数据预览：\n{_preview(data_text, _DATA_PREVIEW_CHARS)}",
         ]
@@ -110,7 +106,7 @@ def describe_artifact_export(tool_call: dict, state: Any, runtime: Any) -> str:
         [
             f"导出产物：{args.get('source') or '（未指定源文件）'}",
             f"目标格式：{args.get('format') or '（未指定）'}",
-            f"输出文件：{args.get('output_name') or '按源文件自动命名'}",
+            f"输出文件：{write_target(tool_call, state) or '（未确定）'}",
         ]
     )
 
@@ -132,7 +128,7 @@ def describe_deck_create(tool_call: dict, state: Any, runtime: Any) -> str:
     preview = "、".join(title for title in titles[:6] if title)
     return "\n".join(
         [
-            f"生成 PPT：{args.get('output_name') or 'deck.pptx'}",
+            f"生成 PPT：{write_target(tool_call, state) or '（未确定）'}",
             f"主题：{deck.get('theme') or 'business-blue'}",
             f"页数：{len(slides)}",
             f"页面标题：{preview or '—'}",
@@ -142,7 +138,7 @@ def describe_deck_create(tool_call: dict, state: Any, runtime: Any) -> str:
 
 def describe_artifact_edit(tool_call: dict, state: Any, runtime: Any) -> str:
     args = tool_call.get("args") or {}
-    lines = [f"修改 Word：{_filename(tool_call)}"]
+    lines = [f"修改 Word：{write_target(tool_call, state) or '（未确定）'}"]
     edits = args.get("edits")
     if not isinstance(edits, list):
         return lines[0] + "（缺少编辑内容）"
@@ -172,7 +168,7 @@ def describe_document_create(tool_call: dict, state: Any, runtime: Any) -> str:
     preview = "、".join(heading for heading in headings[:6] if heading)
     return "\n".join(
         [
-            f"生成 DOCX：{args.get('output_name') or 'report.docx'}",
+            f"生成 DOCX：{write_target(tool_call, state) or '（未确定）'}",
             f"标题：{document.get('title') or '（未指定）'}",
             f"主题：{document.get('theme') or 'business-blue'}",
             f"章节数：{len(sections)}",
@@ -194,7 +190,7 @@ def describe_workbook_create(tool_call: dict, state: Any, runtime: Any) -> str:
     rows = sum(len(sheet.get("rows") or []) for sheet in sheets if isinstance(sheet, dict))
     return "\n".join(
         [
-            f"生成 XLSX：{args.get('output_name') or 'workbook.xlsx'}",
+            f"生成 XLSX：{write_target(tool_call, state) or '（未确定）'}",
             f"标题：{workbook.get('title') or '（未指定）'}",
             f"主题：{workbook.get('theme') or 'business-blue'}",
             f"工作表：{'、'.join(name for name in names if name) or '—'}",

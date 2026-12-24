@@ -120,13 +120,14 @@ def test_ask_confirm_carries_action_cards_without_full_content(monkeypatch) -> N
     }
     snapshot = SimpleNamespace(
         values={"messages": []},
-        tasks=(SimpleNamespace(interrupts=(SimpleNamespace(value=value),)),),
+        interrupts=(SimpleNamespace(id="current", value=value),),
         next=("model",),
     )
 
     events = _run(monkeypatch, snapshot)
 
     confirm = next(event for event in events if event["type"] == "ask_confirm")
+    assert confirm["interrupt_id"] == "current"
     assert confirm["actions"][0]["name"] == "write_file"
     assert confirm["actions"][0]["args"] == {"filename": "artifacts/报告.md"}
     assert "整篇正文" not in str(confirm), "确认事件泄漏了完整文件正文"

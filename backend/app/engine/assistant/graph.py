@@ -18,7 +18,6 @@ from langchain.agents.middleware import (
 from app.engine.assistant.middleware import (
     ContextBuilderMiddleware,
     HistoryCompactionMiddleware,
-    LoopGuardMiddleware,
     SessionBudgetMiddleware,
     StateArchiveMiddleware,
     ToolResultOffloadMiddleware,
@@ -29,7 +28,6 @@ from app.engine.assistant.middleware import (
     describe_file_write,
     describe_template_fill,
     describe_workbook_create,
-    file_write_needs_review,
     record_turn_instruction,
 )
 from app.engine.assistant.middleware.completion import TaskCompletionMiddleware
@@ -85,9 +83,6 @@ def build_graph(checkpointer=None, store=None):
         "workbook_create": describe_workbook_create,
     }
 
-    def review_write(request):
-        return selection.eligible(request) and file_write_needs_review(request)
-
     return create_agent(
         model=get_llm_client(enable_thinking=False),
         tools=list(ASSISTANT_TOOLS),  # 注册全部执行器，selection 在每次模型请求前取子集
@@ -101,7 +96,6 @@ def build_graph(checkpointer=None, store=None):
             publish_python,
             selection,
             ContextBuilderMiddleware(),  # 往轮调用组、最新产物和超限回执只在请求视图处理
-            LoopGuardMiddleware(),  # 工具护栏：相同调用第 4 次短路，避免空转
             ToolResultOffloadMiddleware(),  # 大工具结果落盘，state 只留预览+指针
             TaskCompletionMiddleware(budget),
             ModelCallLimitMiddleware(run_limit=40),  # 护栏：步数上限（到顶 end 收尾）
@@ -115,7 +109,7 @@ def build_graph(checkpointer=None, store=None):
             HumanInTheLoopMiddleware(
                 interrupt_on={
                     name: {
-                        "when": review_write if describe is describe_file_write else selection.eligible,
+                        "when": selection.needs_review,
                         "allowed_decisions": ["approve", "reject"],
                         "description": describe,
                     }

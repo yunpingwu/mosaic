@@ -16,7 +16,6 @@ from app.engine.assistant.middleware.human_review import (
     describe_workbook_create,
     file_write_needs_review,
 )
-from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
 from app.engine.assistant.middleware.prompt import assistant_system_prompt, record_turn_instruction
 from app.engine.assistant.middleware.thread_archive import StateArchiveMiddleware
 from app.engine.assistant.middleware.tool_result_offload import ToolResultOffloadMiddleware
@@ -24,7 +23,6 @@ from app.engine.assistant.middleware.tool_result_offload import ToolResultOffloa
 __all__ = [
     "ContextBuilderMiddleware",
     "HistoryCompactionMiddleware",
-    "LoopGuardMiddleware",
     "SessionBudgetMiddleware",
     "StateArchiveMiddleware",
     "ToolResultOffloadMiddleware",

@@ -9,13 +9,14 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
 
+from fastapi import HTTPException
 from langchain_core.messages import HumanMessage
 from langgraph.graph import END
 from langgraph.types import Command
 
 from app.engine.assistant.cancellation import cancelled_replies
+from app.engine.assistant.events import pending_interrupt
 from app.engine.assistant.events import stream_assistant as _stream_assistant_events
 from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
@@ -36,6 +37,7 @@ async def prepare_chat(
     user_profile: str | None = None,
     memory_enabled: bool = True,
     query: str,
+    interrupt_id: str | None = None,
     decision: str | None = None,
     clarify_answers: list[dict] | None = None,
 ) -> tuple[dict | Command, dict, str]:
@@ -105,34 +107,28 @@ async def prepare_chat(
     }
 
     # 判断线程是否停在中断（写盘确认 或 澄清反问）
-    pending_interrupt = bool(getattr(snapshot, "next", None)) and any(
-        task for task in getattr(snapshot, "tasks", ()) if getattr(task, "interrupts", ())
-    )
-    if pending_interrupt:
-        # 取首个挂起中断的值（用其 type 区分写盘确认与澄清反问）
-        interrupt_value: dict | None = None
-        for task in getattr(snapshot, "tasks", ()):
-            for intr in getattr(task, "interrupts", ()):
-                value = getattr(intr, "value", None)
-                if isinstance(value, dict):
-                    interrupt_value = value
-                    break
-            if interrupt_value is not None:
-                break
-        clarifying = interrupt_value and interrupt_value.get("type") == "clarify"
-        if clarifying and clarify_answers is not None:
-            return Command(resume={"answers": clarify_answers}), config, session_id
-        if not clarifying and decision in ("approve", "reject"):
-            decisions = [{"type": decision}] * _hanging_write_count(snapshot)
-            return Command(resume={"decisions": decisions}), config, session_id
+    intr = pending_interrupt(snapshot)
+    if decision is not None or clarify_answers is not None or interrupt_id is not None:
+        if not interrupt_id or not intr or intr.id != interrupt_id:
+            raise HTTPException(status_code=409, detail="该确认或澄清已失效，请查看当前任务。")
+        actions = intr.value.get("action_requests")
+        if intr.value.get("type") == "clarify" and clarify_answers is not None and decision is None:
+            reply = {"answers": clarify_answers}
+        elif actions and decision in ("approve", "reject") and clarify_answers is None:
+            reply = {"decisions": [{"type": decision}] * len(actions)}
+        else:
+            raise HTTPException(status_code=409, detail="提交内容与当前等待的操作不匹配。")
+        # 明确指定中断，避免准备请求后、SSE 开始前会话切换到其他操作。
+        return Command(resume={interrupt_id: reply}), config, session_id
 
+    if intr:
         # END 清除挂起任务并合并已完成的并行写入，不恢复旧模型。
         await graph.aupdate_state(config, None, as_node=END)
         snapshot = await graph.aget_state(config)
 
     # 取消和新轮次写入之间若客户端断开，下次发问仍能补齐回执。
     stopped = not getattr(snapshot, "next", None) and (getattr(snapshot, "metadata", None) or {}).get("source") == "update"
-    if pending_interrupt or stopped:
+    if intr or stopped:
         state["messages"][:0] = cancelled_replies(snapshot.values)
     return state, config, session_id
 
@@ -195,17 +191,3 @@ async def stream_assistant(
     """兼容旧调用：注入当前图，领域事件由 ``app.engine.assistant.events`` 产出。"""
     async for event in _stream_assistant_events(get_graph(), assistant_input, config, session_id):
         yield event
-
-
-def _hanging_write_count(snapshot: Any) -> int:
-    """挂起的写盘调用数 = 各中断 payload 的 ``action_requests`` 总和（无快照时兜底 1）。
-
-    HITL 把一轮所有待确认调用打包进同一个 interrupt；resume 的 decisions 数必须与之一致。
-    """
-    count = 0
-    for task in getattr(snapshot, "tasks", ()):
-        for intr in getattr(task, "interrupts", ()):
-            value = getattr(intr, "value", None)
-            if isinstance(value, dict):
-                count += len(value.get("action_requests") or ())
-    return max(count, 1)

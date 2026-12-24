@@ -14,8 +14,8 @@ from typing import Annotated
 
 from langgraph.prebuilt import InjectedState
 
-from app.engine.assistant.tools.receipts import receipt_tool, turn_receipts
-from app.engine.assistant.verification import verify_text
+from app.engine.assistant.tools.receipts import latest_appends, receipt_tool, turn_receipts
+from app.engine.assistant.verification import verify_content
 from app.engine.assistant.workspace.changes import digest, file_hash, receipt, resolve, task_root
 from app.engine.core import logger
 from app.engine.core.paths import MATERIAL_ROOT, is_word_source
@@ -71,25 +71,14 @@ async def write_file(
     with _lock_for(path):
         before = digest(path)
         _replace_text(path, content)
-        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
-        verify_text(result, hashlib.sha256(content.encode()).hexdigest(), content)
-    size = result.get("size") if "size" in result else path.stat().st_size
+        result = receipt(_sandbox_root(workspace, task_id), path, before)
+        verify_content(result, hashlib.sha256(content.encode()).hexdigest(), content)
+    size = result["size"]
     logger.info(f"write_file: {path}（{size} 字节）")
     _known_files.add(path)  # 内容为本助手所写，视为已知，edit 可免 read 直接改
     if result.get("change") == "unchanged":
         return f"内容未变化 {filename}（{size} 字节）", result
     return f"已写入 {filename}（{size} 字节）", result
-
-
-def last_append_digest(messages: list, filename: str, content: str) -> str | None:
-    """只比较本轮同一路径最近一次成功追加，失败不消耗重试机会。"""
-    previous = None
-    for call, msg in turn_receipts(messages):
-        if msg.name != "append_file" or msg.status != "success":
-            continue
-        if isinstance(msg.artifact, dict) and msg.artifact.get("rel_path") == filename:
-            previous = msg.artifact.get("sha256") if call["args"].get("content") == content else None
-    return previous
 
 
 @receipt_tool
@@ -105,24 +94,22 @@ async def append_file(
     if not path.is_file():
         return f"（文件不存在：{filename}——先 write_file 建好这个文件，再 append_file 续写）", {}
     rel = Path(filename).as_posix()
-    previous = last_append_digest(messages or [], rel, content)
+    previous = latest_appends(turn_receipts(messages or [])).get(rel)
     with _lock_for(path):
         expected = file_hash(path)
         if expected is None:
             return "文件已不存在，未追加", {}
         before = expected.hexdigest()
-        if previous and before == previous:
+        if previous == (content, before):
             return "相同内容已成功追加且文件未变化，本次未重复写入。", {}
         expected.update(content.encode())
         with path.open("a", encoding="utf-8", newline="") as fh:
             fh.write(content)
-        result = receipt(_sandbox_root(workspace, task_id), path, before) or {
-            "type": "internal_write", "rel_path": rel, "sha256": digest(path),
-        }
-        verify_text(result, expected.hexdigest(), content)
+        result = receipt(_sandbox_root(workspace, task_id), path, before)
+        verify_content(result, expected.hexdigest(), content)
     logger.info(f"append_file: {filename} +{len(content)} 字符")
     _known_files.add(path)  # 追加内容为本助手所写，同样视为已知
-    return f"已向 {filename} 追加 {len(content)} 字符（现 {path.stat().st_size} 字节）", result
+    return f"已向 {filename} 追加 {len(content)} 字符（现 {result['size']} 字节）", result
 
 
 @receipt_tool
@@ -191,8 +178,8 @@ async def edit_file(
         new_text = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
         # 「临时文件 + os.replace」原子落盘
         _replace_text(path, new_text)
-        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
-        verify_text(result, hashlib.sha256(new_text.encode()).hexdigest(), new_text)
+        result = receipt(_sandbox_root(workspace, task_id), path, before)
+        verify_content(result, hashlib.sha256(new_text.encode()).hexdigest(), new_text)
         # 替换后上下文确认（用于模型自查改动是否符合预期）
         idx = new_text.find(new_string) if new_string else 0
         context = new_text[max(0, idx - 60) : idx + len(new_string) + 120]

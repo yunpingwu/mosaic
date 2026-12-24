@@ -101,3 +101,51 @@ def test_file_write_only_shortened_on_success():
     assert "note.md" in render(history) and "正文" not in str(ContextBuilder().build(history))
     reply.content = "无法写入"
     assert ContextBuilder().build(history) == history
+
+
+def test_written_with_issues_keeps_actual_reply_and_hides_older_source():
+    old = generated("旧版本", "a.xlsx", tool="workbook_create", source="workbook")
+    ai, reply = generated("预期值", "a.xlsx", tool="workbook_create", source="workbook")
+    reply.artifact["verification"] = {"checks": {"workbook_match": False}, "issues": ["B3 内容不符"]}
+    reply.content = "文件已写入，B3 内容不符"
+    messages = [question(), *old, question(), ai, reply, question()]
+    original = [m.model_dump() for m in messages]
+    view = ContextBuilder().build(messages)
+    assert view[-3:-1] == [ai, reply]
+    assert "旧版本" not in str(view) and "已生成 a.xlsx" not in render(messages)
+    assert "B3 内容不符" in render(messages)
+    assert [m.model_dump() for m in messages] == original
+
+
+@pytest.mark.parametrize("kind", ["unknown", "cancelled", "python_pending"])
+def test_nonfinal_outcome_cannot_be_folded_as_an_error_or_success(kind):
+    ai, reply = generated("未确认")
+    reply.status = "success" if kind == "python_pending" else "error"
+    reply.artifact = {"type": kind}
+    reply.content = "Error executing tool 'document_create' with error:\n保留原始记录"
+    ai.tool_calls[0]["args"]["output_name"] = "a.docx"
+    history = [question(), ai, reply, *generated("后续成功"), question()]
+    assert ContextBuilder().build(history)[1:3] == [ai, reply]
+
+
+@pytest.mark.parametrize("extra", [{"partial": True}, {"empty": True}, {"verification": {"issues": ["未核对"]}}])
+def test_incomplete_results_are_not_replaced_by_success_summaries(extra):
+    ai, reply = generated("计划")
+    reply.artifact.update(extra)
+    history = [question(), ai, reply, question()]
+    assert ContextBuilder().build(history) == history
+    ai.tool_calls[0]["name"] = reply.name = "web_search"
+    reply.content = "长回执" * 1000
+    reply.artifact["content"] = reply.content
+    assert ContextBuilder().build(history) == history
+
+
+def test_legacy_failure_fallback_only_applies_without_structured_receipt():
+    ai, reply = generated("旧请求")
+    ai.tool_calls[0]["args"]["output_name"] = "a.docx"
+    reply.content = "（DOCX 生成失败：历史错误）"
+    reply.artifact = None
+    history = [question(), ai, reply, *generated("已修复"), question()]
+    assert "历史错误" not in render(history)
+    reply.artifact = {"partial": True}
+    assert "历史错误" in render(history)

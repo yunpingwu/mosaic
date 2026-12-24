@@ -16,8 +16,8 @@ class ChatRequest(BaseModel):
     """统一助手的对话请求。
 
     - 新问题：传 kb_id / query（kb_id 为空即通用对话，不检索本地资料）；
-    - 回应上轮写盘确认：传 session_id + decision（approve/reject），query 可留空；
-    - 回应上轮澄清反问：传 session_id + clarify_answers（每个问题一条），query 可留空。
+    - 回应上轮写盘确认：传 session_id + interrupt_id + decision（approve/reject），query 可留空；
+    - 回应上轮澄清反问：传 session_id + interrupt_id + clarify_answers（每个问题一条），query 可留空。
     """
 
     kb_id: str | None = Field(
@@ -36,9 +36,10 @@ class ChatRequest(BaseModel):
         description="临时会话：不注入长期记忆、不写入记忆；首轮后随 thread checkpoint 锁定",
     )
     session_id: str | None = Field(default=None, description="会话 ID（裸 ID，缺省时后端生成）")
+    interrupt_id: str | None = Field(default=None, description="回应确认或澄清时回传当前事件的 interrupt_id")
     decision: str | None = Field(
         default=None,
-        description='"approve"|"reject"：回应上轮停在写盘确认的线程（对该线程全部挂起写盘统一生效）；缺省视为发新问题',
+        description='"approve"|"reject"：回应上轮停在写盘确认的线程（对该次确认的全部操作统一生效）；缺省视为发新问题',
     )
     clarify_answers: list[ClarifyAnswerRequest] | None = Field(
         default=None,

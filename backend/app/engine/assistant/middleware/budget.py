@@ -50,16 +50,13 @@ class SessionBudgetMiddleware(AgentMiddleware[AssistantState]):
 
     def _live_cost(self, state: AssistantState) -> float:
         """实时会话成本 = 已折叠累计 + 当轮尚未折叠的增量（未挂观测的请求视为 0）。"""
-        h = self._cost_fn()
-        base = state.get("session_cost") or 0.0
-        metrics = get_metrics()
-        if metrics is None:
-            return base
-        if state.get("cost_fold_req") == metrics.request_id:
-            return base + max(h - (state.get("cost_fold_mark") or 0.0), 0.0)
-        return base + h
+        updates = self.fold_cost(state)
+        return updates["session_cost"] if updates else (state.get("session_cost") or 0.0)
 
     async def aafter_model(self, state: AssistantState, runtime: Any) -> dict[str, Any] | None:
+        return self.fold_cost(state)
+
+    def fold_cost(self, state: AssistantState) -> dict[str, Any] | None:
         """把当轮 trace 读数按 request_id 重新基线后折叠进 ``session_cost``。
 
         新请求（request_id 变化）以当前读数为整段增量——trace 计数器从 0 重启，

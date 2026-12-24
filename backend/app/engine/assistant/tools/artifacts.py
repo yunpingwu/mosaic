@@ -134,7 +134,7 @@ async def artifact_edit(
                 if isinstance(m, ToolMessage)
                 and m.status == "success"
                 and isinstance(m.artifact, dict)
-                and m.artifact.get("type") in {"artifact", "word_read"}
+                and m.artifact.get("type") in {"artifact", "internal_write", "word_read"}
                 and m.artifact.get("rel_path") == rel
             ),
             None,
@@ -147,13 +147,6 @@ async def artifact_edit(
             before = digest(path)
             result = publish_word(root, path, updated, rev)
             result.update(receipt(root, path, before))
-        return f"已修改 {rel}，完成 {len(edits)} 项修改", {
-            "type": "artifact",
-            "path": str(path),
-            "filename": path.name,
-            "rel_path": rel,
-            "format": "docx",
-            **result,
-        }
+        return f"已修改 {rel}，完成 {len(edits)} 项修改", result
     except (ValueError, ExportError, OSError, KeyError, TypeError) as exc:
         return _error(exc)

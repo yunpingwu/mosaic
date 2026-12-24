@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
-from langgraph.types import Command
+from langgraph.types import Command, Interrupt
 
 from app.engine.assistant.events import stream_assistant
 from app.engine.assistant.memory import MemoryRuntime
@@ -46,8 +46,9 @@ async def storage(postgres: bool):
             await postgres_client.close_pools()
 
 
-def review(payload: dict) -> Command:
+def review(intr: Interrupt) -> Command:
     """仅对明确同意的操作放行。未识别的中断不自动恢复。"""
+    payload = intr.value
     if payload.get("type") == "clarify":
         if payload.get("error"):
             print(payload["error"])
@@ -63,7 +64,7 @@ def review(payload: dict) -> Command:
                     answer = option["method"]
                     break
             answers.append({"id": question["id"], "answer": answer})
-        return Command(resume={"answers": answers})
+        return Command(resume={intr.id: {"answers": answers}})
 
     actions = payload.get("action_requests")
     if not actions:
@@ -73,7 +74,7 @@ def review(payload: dict) -> Command:
         print(f"[确认] {action['name']}  {action.get('description') or action.get('args')}")
         approved = input("允许执行？[y/N] ").strip().lower() in {"y", "yes"}
         decisions.append({"type": "approve" if approved else "reject"})
-    return Command(resume={"decisions": decisions})
+    return Command(resume={intr.id: {"decisions": decisions}})
 
 
 _PART_NAMES = {
@@ -181,7 +182,7 @@ async def chat(graph, store, session: str, query: str | None = None) -> int:
                 return 2
             if len(pending) != 1:
                 raise ValueError("存在多个并行中断，CLI 无法安全恢复")
-            data = review(pending[0].value)
+            data = review(pending[0])
         else:
             text = query if query is not None else input("You > ").strip()
             if query is None:

@@ -83,6 +83,7 @@ const draft = ref('')
 const temporarySession = ref(false)
 /** 写盘确认（助手要写文件生成资料时弹出） */
 interface ConfirmInfo {
+  interruptId: string
   sessionId: string
   message: string
   actions: ConfirmAction[]
@@ -91,6 +92,7 @@ const confirmRequest = ref<ConfirmInfo | null>(null)
 const isConfirming = ref(false)
 /** 澄清反问（任务描述不明确时 助手追问用户；作答后经 clarify_answers 续跑） */
 interface ClarifyPanel {
+  interruptId: string
   sessionId: string
   questions: ClarifyQuestion[]
   error?: string
@@ -1017,14 +1019,14 @@ function buildHandlers(pending: ChatMsg) {
       pending.content = message
       pending.error = true
     },
-    onNeedConfirm: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => {
+    onNeedConfirm: (info: ConfirmInfo) => {
       // 停在写盘确认：保持 isPending，弹出确认卡片（含每条操作的路径与预览），等待用户允许/拒绝后
-      confirmRequest.value = { sessionId: info.sessionId, message: info.message, actions: info.actions ?? [] }
+      confirmRequest.value = info
       isConfirming.value = false
     },
-    onClarify: (info: { sessionId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => {
+    onClarify: (info: ClarifyPanel) => {
       // 停在澄清反问：弹出作答面板，等待用户作答（或直接输入新问题取消本轮澄清）
-      clarifyPanel.value = { sessionId: info.sessionId, questions: info.questions, error: info.error || undefined }
+      clarifyPanel.value = info
       // 校验失败重问时清空旧作答，按错误提示重填
       Object.keys(clarifyAnswers).forEach((k) => delete clarifyAnswers[k])
       isClarifying.value = false
@@ -1097,7 +1099,6 @@ async function send(): Promise<void> {
       handlers,
       undefined,
       currentModel(),
-      undefined,
       temporarySession.value,
       turn.controller.signal,
     )
@@ -1131,9 +1132,8 @@ async function submitClarify(): Promise<void> {
       '',
       panel.sessionId,
       turn.handlers,
-      undefined,
+      { interrupt_id: panel.interruptId, clarify_answers: answers },
       currentModel(),
-      answers,
       temporarySession.value,
       turn.controller.signal,
     )
@@ -1151,8 +1151,8 @@ async function submitClarify(): Promise<void> {
 /** 写盘确认的续跑：以 decision 走 /assistant/chat 续跑同一线程（已无独立 resume 端点） */
 async function resumeTurn(approved: boolean): Promise<void> {
   const turn = activeTurn.value
-  const sessionId = confirmRequest.value?.sessionId
-  if (!turn || !sessionId || isConfirming.value) return
+  const request = confirmRequest.value
+  if (!turn || !request?.sessionId || isConfirming.value) return
 
   isConfirming.value = true
   confirmRequest.value = null // 立即隐藏确认条：一次点击即进入处理中，不再残留
@@ -1160,17 +1160,15 @@ async function resumeTurn(approved: boolean): Promise<void> {
     await streamChat(
       selectedKb.value?.id ?? null,
       '',
-      sessionId,
+      request.sessionId,
       turn.handlers,
-      approved ? 'approve' : 'reject',
+      { interrupt_id: request.interruptId, decision: approved ? 'approve' : 'reject' },
       currentModel(),
-      undefined,
       temporarySession.value,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
-    // 后端已对全部 pending 中断统一生效；若续跑途中又发起新一轮写盘会产生新 ask_confirm，挂起等下次确认
-    if (!confirmRequest.value) await finishTurn()
+    if (!confirmRequest.value && !clarifyPanel.value) await finishTurn()
   } catch (err) {
     if (activeTurn.value !== turn || (err as Error).name === 'AbortError') return
     turn.pending.content = (err as Error).message

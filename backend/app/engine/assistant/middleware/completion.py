@@ -8,11 +8,12 @@ from langchain.agents.middleware import AgentMiddleware, hook_config
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, Field, StrictBool
 
+from app.engine.assistant.context.completion_receipts import build_completion_receipts
 from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
 from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.tools.receipts import tool_outcome
-from app.engine.assistant.turn_artifacts import artifact_refs_from_tool, current_turn_messages
+from app.engine.assistant.turn_artifacts import current_turn_messages
 from app.engine.config import budget_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
@@ -25,54 +26,12 @@ class StopDecision(BaseModel):
     reason: str = Field(max_length=400)
 
 
-def _receipts(tools: list[ToolMessage]) -> list[dict]:
-    receipts = []
-    latest = {}
-    for tool in reversed(tools):
-        artifact = tool.artifact if isinstance(tool.artifact, dict) else {}
-        verification = artifact.get("verification")
-        stale = False
-        items = artifact.get("items", []) if artifact.get("type") == "artifacts" else [artifact]
-        for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict) or not (path := item.get("rel_path")):
-                continue
-            for key in ("sha256", "revision"):
-                if version := item.get(key):
-                    stale |= latest.setdefault((path, key), version) != version
-        # 旧版本的正文也可能包含已修复的问题。保留操作记录，不再引用其内容。
-        entry = {
-            "tool": tool.name,
-            "status": tool.status,
-            "outcome": tool_outcome(tool),
-            "files": [ref["rel_path"] for ref in artifact_refs_from_tool(tool)],
-            "result": "文件版本已更新" if stale else tool.text[:500],
-            "truncated": stale or len(tool.text) > 500 or bool(artifact.get("truncated") or artifact.get("offloaded")),
-        }
-        if isinstance(verification, dict) and verification and not stale:
-            entry["verification"] = verification
-        receipts.append(entry)
-    return receipts[::-1]
-
-
 async def check_completion(requirement: str, tools: list[ToolMessage], answer: str) -> StopDecision:
     payload = {"requirement": requirement, "receipts": [], "answer": answer}
     remaining = 24000 - len(json.dumps(payload, ensure_ascii=False))
-    receipts = _receipts(tools)
-
-    # 优先保留未解决的问题、带证据的回执和最近结果，送检时恢复时间顺序。
-    def priority(i):
-        evidence = receipts[i].get("verification", {})
-        return bool(evidence.get("issues")), bool(evidence), i
-
-    selected = []
-    for i in sorted(range(len(receipts)), key=priority, reverse=True):
-        size = len(json.dumps(receipts[i], ensure_ascii=False)) + 2
-        if size <= remaining:
-            selected.append(i)
-            remaining -= size
-    if not selected:
+    payload["receipts"] = build_completion_receipts(tools, remaining)
+    if not payload["receipts"]:
         return StopDecision(allow=True, reason="")
-    payload["receipts"] = [receipts[i] for i in sorted(selected)]
     data = json.dumps(payload, ensure_ascii=False)
     client = get_llm_client(enable_thinking=False, max_retries=0, timeout=8).model_copy(update={"max_tokens": 256})
     checker = bind_structured_output(client, StopDecision)
@@ -126,7 +85,7 @@ class TaskCompletionMiddleware(AgentMiddleware[AssistantState]):
             logger.warning(f"完成检查不可用，保留原回答（{type(exc).__name__}）")
         mark_stage("completion_ms", (time.perf_counter() - start) * 1000)
         # 预算钩子已先于本钩子执行，补记检查调用的增量。
-        updates = (await self.budget.aafter_model(state, runtime) or {}) if self.budget else {}
+        updates = (self.budget.fold_cost(state) or {}) if self.budget else {}
         if self.budget and updates.get("session_cost", 0) >= budget_config.limit:
             reason = ""
             outcome = "budget"

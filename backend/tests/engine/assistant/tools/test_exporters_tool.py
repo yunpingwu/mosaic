@@ -292,3 +292,50 @@ def test_bad_saved_cell_reports_issue_without_losing_write(tmp_path, monkeypatch
     assert "数据!B3 内容不符" in msg.text
     assert msg.artifact["verification"]["summary"][-1].endswith(" 99")
     assert not msg.artifact["verification"]["checks"]["workbook_match"]
+
+
+def test_workbook_verification_distinguishes_formula_text_and_boolean_numbers(tmp_path):
+    from openpyxl import load_workbook
+
+    from app.engine.assistant.verification import verify_office
+
+    spec = _workbook()
+    spec.sheets[0].rows = [["甲", 1], ["乙", 0.0], ["丙", True], ["丁", False]]
+    spec.sheets[0].footer_rows = [["合计", "=SUM(B2:B5)"]]
+    path = tmp_path / "typed.xlsx"
+    exporter_tools.render_workbook(spec, path)
+    assert verify_office(path, spec)["checks"]["workbook_match"]
+
+    book = load_workbook(path)
+    for i, value in enumerate([True, False, 1, 0], 2):
+        book.active[f"B{i}"] = value
+    book.active["B6"].data_type = "s"
+    book.save(path)
+    evidence = verify_office(path, spec)
+    assert not evidence["checks"]["workbook_match"]
+    assert evidence["issues"] == [f"数据!B{i} 内容不符" for i in range(2, 7)]
+
+
+def test_scratch_word_keeps_revision_without_becoming_a_delivery(tmp_path, monkeypatch):
+    from langchain_core.messages import ToolMessage
+
+    from app.engine.assistant.tools.artifacts import Edit, artifact_edit
+    from app.engine.assistant.turn_artifacts import collect_artifacts
+    from app.engine.assistant.workspace.changes import digest
+
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    name = "scratch/draft.docx"
+    scope = {"workspace": "u", "task_id": "t"}
+    _, created = asyncio.run(exporter_tools.document_create.coroutine(_document(), output_name=name, **scope))
+    first = ToolMessage("已生成", artifact=created, name="document_create", tool_call_id="c")
+    edit = Edit(old_string="正文。", new_string="已修改。")
+    _, updated = asyncio.run(artifact_edit.coroutine(filename=name, edits=[edit], messages=[first], **scope))
+    path = tmp_path / "u/t" / name
+    for result in (created, updated):
+        assert result["type"] == "internal_write" and result["rel_path"] == name
+        assert result["format"] == "docx" and result["filename"] == path.name
+        assert result["verification"]["checks"]["headings_match"]
+        assert "path" not in result
+    assert created["revision"] != updated["revision"]
+    assert updated["sha256"] == digest(path) and updated["size"] == path.stat().st_size
+    assert not collect_artifacts([first, ToolMessage("已修改", artifact=updated, name="artifact_edit", tool_call_id="e")])

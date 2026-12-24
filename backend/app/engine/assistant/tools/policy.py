@@ -4,13 +4,12 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 
 from app.engine.assistant.sandbox import runtime
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.tools import files
 from app.engine.assistant.tools.exporters import CREATION_DEFAULTS, creation_name
-from app.engine.assistant.tools.receipts import rejected, turn_receipts
 from app.engine.assistant.tools.registry import TOOL_REGISTRY
 from app.engine.assistant.tools.templates import exported_name, filled_name
 from app.engine.assistant.turn_artifacts import current_turn_messages
@@ -106,24 +105,4 @@ class ToolPolicy:
             elif spec.skill_only and active.isdisjoint(self.bindings[name]):
                 choices = " 或 ".join(sorted(self.bindings[name]))
                 denied[name] = f"使用 {name} 前需先单独调用 load_skill 加载 {choices}，等待成功后再调用。"
-        for msg in current_turn_messages(state.get("messages") or []):
-            if isinstance(msg, ToolMessage) and msg.name == "run_python" and rejected(msg):
-                denied[msg.name] = f"用户已拒绝 {msg.name}，本轮停止该操作。"
         return denied
-
-    def denial_reason(self, state: AssistantState, call: dict) -> str | None:
-        reason = self.denials(state).get(call["name"])
-        if reason:
-            return reason
-        target = write_target(call, state)
-        if target is None:
-            return None
-        messages = state.get("messages") or []
-        for previous, msg in turn_receipts(messages):
-            if rejected(msg) and write_target(previous, state) == target:
-                return f"用户已拒绝修改 {target}，本轮不要再次申请写入或换工具重试。"
-        if call["name"] == "append_file":
-            batch = next((m for m in reversed(messages) if isinstance(m, AIMessage)), None)
-            if batch:
-                return batch.response_metadata.get("duplicate_appends", {}).get(call.get("id"))
-        return None

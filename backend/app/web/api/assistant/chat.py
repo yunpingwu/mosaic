@@ -19,7 +19,7 @@ _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     "/assistant/chat",
     summary="统一助手对话（含写盘确认/澄清反问续跑）",
     description="SSE 事件流：tool / thought / token / ask_confirm / ask_clarify / done / error；多轮经 session_id 续接；"
-    "对停留在写盘确认的会话传 decision=approve|reject 统一放行/拒绝；"
+    "续跑须回传事件中的 interrupt_id，写盘确认传 decision=approve|reject；"
     "对停留在澄清反问的会话传 clarify_answers 续跑",
 )
 async def chat(
@@ -56,6 +56,7 @@ async def chat(
         user_profile=memory_snapshot["profile"],
         memory_enabled=not req.temporary,
         query=req.query,
+        interrupt_id=req.interrupt_id,
         decision=req.decision,
         clarify_answers=(
             [a.model_dump() for a in req.clarify_answers] if req.clarify_answers is not None else None

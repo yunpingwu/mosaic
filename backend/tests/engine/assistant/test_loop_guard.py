@@ -1,74 +1,24 @@
-"""重复工具调用护栏：相同 (工具名, 参数) 第 4 次短路，不同参数不受影响。"""
+"""同批按顺序计数，本轮已拦截的操作不计作执行。"""
 
-import asyncio
+from langchain_core.messages import AIMessage, ToolMessage
 
-from langchain_core.messages import ToolMessage
-from langgraph.prebuilt.tool_node import ToolCallRequest
-
-from app.engine.assistant.middleware.loop_guard import LoopGuardMiddleware
+from app.engine.assistant.middleware.tool_selection import _batch_denials
 
 
-def _request(args: dict | None = None, name: str = "knowledge_search", call_id: str = "c") -> ToolCallRequest:
-    return ToolCallRequest(
-        tool_call={"name": name, "args": args or {"query": "二叉树"}, "id": call_id},
-        tool=None,
-        state={},
-        runtime=None,
-    )
+def test_identical_calls_share_a_limit_across_parallel_batches():
+    calls = [{"name": "list_files", "args": {}, "id": str(i)} for i in range(6)]
+    state = {"messages": [
+        AIMessage("", tool_calls=calls[:2]),
+        ToolMessage("成功", name="list_files", tool_call_id="0"),
+        ToolMessage("拦截", name="list_files", tool_call_id="1", status="error", artifact={"type": "blocked"}),
+    ]}
+    assert set(_batch_denials(state, calls[2:], {})) == {"4", "5"}
 
 
-async def _exercise(requests: list[ToolCallRequest]) -> tuple[list, list]:
-    """按顺序调同一中间件；handler 记录真正执行的调用。"""
-    middleware = LoopGuardMiddleware()
-    executed: list = []
+def test_signature_distinguishes_tools_and_arguments_but_ignores_key_order():
+    def call(i, name="knowledge_search", **args):
+        return {"name": name, "args": args, "id": str(i)}
 
-    async def handler(request: ToolCallRequest) -> ToolMessage:
-        executed.append(request)
-        return ToolMessage(
-            content="ok",
-            tool_call_id=request.tool_call["id"],
-            name=request.tool_call["name"],
-        )
-
-    results = [await middleware.awrap_tool_call(request, handler) for request in requests]
-    return executed, results
-
-
-def test_fourth_identical_call_is_blocked() -> None:
-    requests = [_request(call_id=f"c{i}") for i in range(4)]
-
-    executed, results = asyncio.run(_exercise(requests))
-
-    assert len(executed) == 3, "前三次应正常执行"
-    assert len(results) == 4
-    assert results[-1].status == "error"
-    assert results[-1].tool_call_id == "c3"
-    assert "重复 3 次" in results[-1].content
-
-
-def test_different_args_are_not_blocked() -> None:
-    requests = [
-        _request({"query": "指针"}, call_id="c1"),
-        _request({"query": "数组"}, call_id="c2"),
-        _request({"query": "链表"}, call_id="c3"),
-        _request({"query": "队列"}, call_id="c4"),
-    ]
-
-    executed, results = asyncio.run(_exercise(requests))
-
-    assert len(executed) == 4
-    assert all(result.status != "error" for result in results)
-
-
-def test_different_tools_are_not_blocked() -> None:
-    requests = [
-        _request({"query": "x"}, name="knowledge_search", call_id="c1"),
-        _request({"query": "x"}, name="web_search", call_id="c2"),
-        _request({"query": "x"}, name="knowledge_search", call_id="c3"),
-        _request({"query": "x"}, name="web_search", call_id="c4"),
-    ]
-
-    executed, results = asyncio.run(_exercise(requests))
-
-    assert len(executed) == 4
-    assert all(result.status != "error" for result in results)
+    calls = [call(i, query="a", limit=5) for i in range(3)]
+    calls.extend([call(3, query="b", limit=5), call(4, "web_search", query="a", limit=5), call(5, limit=5, query="a")])
+    assert set(_batch_denials({}, calls, {})) == {"5"}

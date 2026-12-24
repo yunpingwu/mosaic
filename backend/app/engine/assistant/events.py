@@ -13,14 +13,22 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.messages import ToolMessage
-from langgraph.types import Command
+from langgraph.types import Command, Interrupt
 
+from app.engine.assistant.tools.policy import write_target
 from app.engine.assistant.turn_artifacts import artifact_refs_from_tool, collect_artifacts, current_turn_messages
 from app.engine.core import logger
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
 from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import get_metrics, mark_stage
+
+
+def pending_interrupt(snapshot: Any) -> Interrupt | None:
+    """展示和恢复始终针对同一个中断，一次审批可包含多项操作。"""
+    if getattr(snapshot, "next", None):
+        return next((intr for intr in snapshot.interrupts if isinstance(intr.value, dict)), None)
+    return None
 
 
 async def stream_assistant(
@@ -110,31 +118,20 @@ async def stream_assistant(
         f"{json.dumps(_dump_messages((snapshot.values or {}).get('messages', [])), ensure_ascii=False)}"
     )
     # 停在中断（next 非空且 tasks 带 interrupts）→ 等确认/作答；否则正常收尾
-    pending_interrupt = bool(getattr(snapshot, "next", None)) and any(
-        task for task in getattr(snapshot, "tasks", ()) if getattr(task, "interrupts", ())
-    )
-    if pending_interrupt:
-        # 取首个挂起中断的值（用其 type 区分写盘确认与澄清反问）
-        interrupt_value: dict | None = None
-        for task in getattr(snapshot, "tasks", ()):
-            for intr in getattr(task, "interrupts", ()):
-                value = getattr(intr, "value", None)
-                if isinstance(value, dict):
-                    interrupt_value = value
-                    break
-            if interrupt_value is not None:
-                break
+    if intr := pending_interrupt(snapshot):
+        interrupt_value = intr.value
         if interrupt_value and interrupt_value.get("type") == "clarify":
             # 澄清反问：把问题（及校验失败提示）原样抛给前端
             yield {
                 "type": "ask_clarify",
+                "interrupt_id": intr.id,
                 "session_id": session_id,
                 "questions": interrupt_value.get("questions") or [],
                 "max_questions": interrupt_value.get("max_questions", 3),
                 "error": interrupt_value.get("error") or "",
             }
         else:
-            actions = _public_review_actions(interrupt_value)
+            actions = _public_review_actions(interrupt_value, snapshot.values)
             prompt = "助手准备写入文件，请确认以下操作："
             if any(action["name"] == "run_python" for action in actions):
                 prompt = "请审核 Python 代码、输入文件和预期输出，再确认是否执行以下操作。"
@@ -142,6 +139,7 @@ async def stream_assistant(
                 prompt = "Python 执行已结束，请确认是否发布以下文件。"
             yield {
                 "type": "ask_confirm",
+                "interrupt_id": intr.id,
                 "session_id": session_id,
                 "message": prompt,
                 "actions": actions,
@@ -190,7 +188,7 @@ _REVIEW_ARG_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _public_review_actions(interrupt_value: dict | None) -> list[dict]:
+def _public_review_actions(interrupt_value: dict | None, state: dict) -> list[dict]:
     """把 HITL 的 action_requests 收窄成前端确认卡片所需的字段。"""
     actions: list[dict] = []
     for request in (interrupt_value or {}).get("action_requests") or ():
@@ -200,6 +198,8 @@ def _public_review_actions(interrupt_value: dict | None) -> list[dict]:
         args = request.get("args") if isinstance(request.get("args"), dict) else {}
         keys = _REVIEW_ARG_KEYS.get(name, ())
         brief = {key: args.get(key) for key in keys if args.get(key) not in (None, "")}
+        if name and (target := write_target(request, state)):
+            brief["filename" if "filename" in keys else "output_name"] = target.as_posix()
         actions.append(
             {
                 "name": name,

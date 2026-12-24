@@ -1,6 +1,6 @@
 """带回执的异步工具。业务函数返回 (说明, 回执)，空字典表示可向模型解释的失败。"""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -38,3 +38,15 @@ def turn_receipts(messages: list) -> Iterator[tuple[dict, ToolMessage]]:
             call = calls.get(msg.tool_call_id)
             if call and call["name"] == msg.name:
                 yield call, msg
+
+
+def latest_appends(pairs: Iterable[tuple[dict, ToolMessage]]) -> dict[str, tuple[str, str]]:
+    """每个文件仅保留本轮最后一次成功追加的内容和落盘版本。"""
+    latest = {}
+    for call, msg in pairs:
+        if msg.name != "append_file" or msg.status != "success" or not isinstance(msg.artifact, dict):
+            continue
+        path, version = msg.artifact.get("rel_path"), msg.artifact.get("sha256")
+        if path and version:
+            latest[path] = (call["args"].get("content"), version)
+    return latest

@@ -52,9 +52,9 @@ export interface StreamHandlers {
   onDone?: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[], answer?: string) => void
   onError?: (message: string) => void
   /** 写盘确认请求（助手要写文件生成资料时），actions 为待批准操作明细 */
-  onNeedConfirm?: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => void
+  onNeedConfirm?: (info: { sessionId: string; interruptId: string; message: string; actions: ConfirmAction[] }) => void
   /** 澄清反问请求（任务描述不明确时 助手追问用户；作答经 clarify_answers 续跑） */
-  onClarify?: (info: { sessionId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => void
+  onClarify?: (info: { sessionId: string; interruptId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => void
   /** 工具调用进度（检索结果等；从前端折叠展示，不混入正文） */
   onTool?: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string; outcome?: ToolOutcome }) => void
   /** 模型思考/推理内容（前端折叠展示，帮助看清思路） */
@@ -85,6 +85,7 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
       case 'ask_confirm':
         handlers.onNeedConfirm?.({
           sessionId: (ev.session_id as string) ?? '',
+          interruptId: (ev.interrupt_id as string) ?? '',
           message: (ev.message as string) ?? '助手准备写入文件，请确认以下操作：',
           actions: (ev.actions as ConfirmAction[]) ?? [],
         })
@@ -92,6 +93,7 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
       case 'ask_clarify':
         handlers.onClarify?.({
           sessionId: (ev.session_id as string) ?? '',
+          interruptId: (ev.interrupt_id as string) ?? '',
           questions: ((ev.questions as ClarifyQuestion[]) ?? []).map((q) => ({
             id: (q.id as string) ?? '',
             question: (q.question as string) ?? '',
@@ -148,9 +150,8 @@ async function consumeSSE(resp: Response, handlers: StreamHandlers): Promise<voi
  * @param query 用户问题或资料生成要求；回应写盘确认/澄清反问时传空串
  * @param sessionId 已有会话 ID；新会话可传前端生成的 uuid，省略则由后端生成
  * @param handlers 事件回调：token 增量 / done(含 session_id) / error
- * @param decision 可选：'approve'|'reject'，回应上一轮停在写盘确认的会话（一次性放行/拒绝）
+ * @param resume 回应当前中断的审批或澄清
  * @param model 可选：自定义模型配置；缺省走服务端默认模型
- * @param clarifyAnswers 可选：回应上一轮停在澄清反问的会话，每个问题一条作答
  * @param temporary 可选：临时会话，不读也不写长期记忆；首轮后由 thread 锁定
  * @param signal 可选：切换会话/卸载时中止当前 SSE 流
  */
@@ -159,9 +160,8 @@ export async function streamChat(
   query: string,
   sessionId: string | undefined,
   handlers: StreamHandlers,
-  decision?: 'approve' | 'reject',
+  resume?: { interrupt_id: string } & ({ decision: 'approve' | 'reject' } | { clarify_answers: ClarifyAnswer[] }),
   model?: ModelConfig,
-  clarifyAnswers?: ClarifyAnswer[],
   temporary?: boolean,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -173,8 +173,7 @@ export async function streamChat(
       kb_id: kbId,
       query,
       session_id: sessionId,
-      ...(decision ? { decision } : {}),
-      ...(clarifyAnswers ? { clarify_answers: clarifyAnswers } : {}),
+      ...resume,
       ...(temporary ? { temporary: true } : {}),
       ...(model ? { model: model.model, base_url: model.base_url, api_key: model.api_key } : {}),
     }),

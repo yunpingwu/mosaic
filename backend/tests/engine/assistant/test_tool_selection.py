@@ -12,6 +12,7 @@ from langgraph.types import Command
 
 from app.engine.assistant import graph, skills
 from app.engine.assistant.middleware import compaction, completion
+from app.engine.assistant.middleware.tool_selection import _batch_denials
 from app.engine.assistant.tools import files, policy, registry
 from app.engine.assistant.tools.policy import ToolPolicy
 from app.engine.assistant.tools.receipts import tool_outcome
@@ -644,9 +645,8 @@ def test_rejection_follows_actual_output_path(name, args, filename):
         AIMessage("", tool_calls=[_call(name, args)]),
         ToolMessage(f"User rejected the tool call for `{name}` with id one.", name=name, tool_call_id="one", status="error"),
     ])
-    policy = ToolPolicy(registry.skill_bindings(), has_store=False)
-    assert policy.denial_reason(state, _file("write_file", filename, "x", "two"))
-    assert policy.denial_reason(state, _call("read_file", {"filename": filename})) is None
+    calls = [_file("write_file", filename, "x", "two"), _call("read_file", {"filename": filename})]
+    assert set(_batch_denials(state, calls, {})) == {"two"}
 
 
 def test_failed_append_can_retry_after_creation_and_on_next_turn(scripted, tmp_path):
@@ -767,5 +767,123 @@ def test_correct_answer_from_workbook_without_rewriting(scripted, tmp_path):
         _, tools, answer = completion.check_completion.await_args.args
         assert answer == "合计 24 件"
         assert "数据!A4 件数 [@] 42" in tools[-1].artifact["verification"]["summary"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_real_loop_guard_resets_only_on_new_question(scripted, parallel):
+    calls = [_call("list_files", {}, str(i)) for i in range(5)]
+    batches = [calls] if parallel else [[call] for call in calls]
+    scripted(*(AIMessage("", tool_calls=batch) for batch in batches), AIMessage("结束"), AIMessage("", tool_calls=calls[:1]), AIMessage("新轮次"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        first = await agent.ainvoke(_input(), _CONFIG)
+        replies = [m for m in first["messages"] if m.type == "tool"]
+        assert [m.status for m in replies] == ["success"] * 3 + ["error"] * 2
+        assert all("重复 3 次" in m.text for m in replies[3:])
+        second = await agent.ainvoke(_input("重查"), _CONFIG)
+        assert second["messages"][-2].status == "success"
+
+    asyncio.run(run())
+
+
+def test_loop_guard_blocks_before_fourth_approval(scripted):
+    scripted(*(AIMessage("", tool_calls=[_file("write_file", "a.txt", "A", str(i))]) for i in range(4)), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        result = await agent.ainvoke(_input(), _CONFIG)
+        for _ in range(3):
+            assert result["__interrupt__"]
+            result = await agent.ainvoke(_decision(), _CONFIG)
+        assert not result.get("__interrupt__")
+        assert "重复 3 次" in result["messages"][-2].text
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("clarify", [False, True])
+def test_stale_interrupt_cannot_resume_or_cancel_new_task(scripted, tmp_path, monkeypatch, clarify):
+    from fastapi import HTTPException
+
+    from app.web.services.assistant import chat
+
+    def action(name):
+        call = _call("ask_clarification", {"questions": [{"id": "q", "question": name}]}) if clarify else _file("write_file", name, "A", name)
+        return AIMessage("", tool_calls=[call])
+
+    scripted(action("a.txt"), action("b.txt"), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        monkeypatch.setattr(chat, "get_graph", lambda: agent)
+        args = dict(user_id=1, session_id="s", kb=None)
+
+        async def submit(query, **kwargs):
+            data, config, session = await chat.prepare_chat(**args, query=query, **kwargs)
+            events = [event async for event in chat.stream_assistant(data, config, session)]
+            return events[-1]
+
+        old = await submit("旧任务")
+        current = await submit("新任务")
+        assert old["interrupt_id"] != current["interrupt_id"]
+        reply = {"clarify_answers": [{"id": "q", "answer": "ok"}]} if clarify else {"decision": "approve"}
+        with pytest.raises(HTTPException) as error:
+            await submit("", interrupt_id=old["interrupt_id"], **reply)
+        assert error.value.status_code == 409 and not list(tmp_path.rglob("*.txt"))
+        done = await submit("", interrupt_id=current["interrupt_id"], **reply)
+        assert done["type"] == "done"
+        if not clarify:
+            assert (tmp_path / "u1/s/b.txt").read_text() == "A"
+        with pytest.raises(HTTPException):
+            await submit("", interrupt_id=current["interrupt_id"], **reply)
+
+    asyncio.run(run())
+
+
+def test_partial_review_rejects_same_target_without_blocking_other_files(scripted, tmp_path):
+    scripted(AIMessage("", tool_calls=[
+        _file("write_file", "a.txt", "A", "1"),
+        _file("write_file", "./a.txt", "B", "2"),
+        _file("write_file", "b.txt", "C", "3"),
+    ]), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        paused = await agent.ainvoke(_input(), _CONFIG)
+        intr = paused["__interrupt__"][0]
+        decisions = [{"type": choice} for choice in ("reject", "approve", "approve")]
+        result = await agent.ainvoke(Command(resume={intr.id: {"decisions": decisions}}), _CONFIG)
+        assert not result.get("__interrupt__")
+        root = tmp_path / "test/demo"
+        assert not (root / "a.txt").exists() and (root / "b.txt").read_text() == "C"
+
+    asyncio.run(run())
+
+
+def test_append_rechecks_version_after_approval(scripted, tmp_path):
+    path = tmp_path / "test/demo/a.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("A")
+
+    def append(i):
+        return AIMessage("", tool_calls=[_file("append_file", "a.txt", "B", i)])
+
+    scripted(append("1"), AIMessage("", tool_calls=[_file("write_file", "pause.txt", "pause", "2")]), append("3"), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        await agent.ainvoke(_input(), _CONFIG)
+        await agent.ainvoke(_decision(), _CONFIG)
+        assert path.read_text() == "AB"
+        path.write_text("external")
+        paused = await agent.ainvoke(_decision(), _CONFIG)
+        assert paused["__interrupt__"][0].value["action_requests"][0]["name"] == "append_file"
+        path.write_text("AB")
+        result = await agent.ainvoke(_decision(), _CONFIG)
+        assert path.read_text() == "AB"
+        assert "未重复写入" in result["messages"][-2].text
 
     asyncio.run(run())

@@ -29,15 +29,6 @@ from app.engine.assistant.workspace.changes import digest, receipt
 from app.engine.core import logger
 from app.engine.trace import mark_tool
 
-
-def _rel_path(output: Path, workspace: str | None, task_id: str | None) -> str:
-    root = (file_tools.MATERIAL_ROOT / (workspace or "") / (task_id or "")).resolve()
-    try:
-        return output.relative_to(root).as_posix()
-    except ValueError:
-        return output.name
-
-
 CREATION_DEFAULTS = {"deck_create": "deck.pptx", "document_create": "report.docx", "workbook_create": "workbook.xlsx"}
 
 
@@ -77,18 +68,11 @@ async def deck_create(
     except ExportError as exc:
         return f"（PPT 生成失败：{exc}）", {}
 
-    rel_path = _rel_path(output, workspace, task_id)
-    content = f"已生成 PPT：{rel_path}（{result['slides']} 页，主题 {result['theme']}，{output.stat().st_size} 字节）"
-    artifact = {
-        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
-        "path": str(output),
-        "rel_path": rel_path,
-        "filename": output.name,
-        "format": "pptx",
-        "verification": verify_office(output, deck),
-        "slides": result["slides"],
-        "theme": result["theme"],
-    }
+    artifact = receipt(asset_root, output, before)
+    artifact.update(result)
+    artifact["verification"] = verify_office(output, deck)
+    rel_path = artifact["rel_path"]
+    content = f"已生成 PPT：{rel_path}（{result['slides']} 页，主题 {result['theme']}，{artifact['size']} 字节）"
     mark_tool(filename=output.name, slides=result["slides"], theme=result["theme"])
     logger.info(f"deck_create → {rel_path} ({result['slides']} slides, {result['theme']})")
     return content, artifact
@@ -125,19 +109,13 @@ async def document_create(
     except (ExportError, ValueError) as exc:
         return f"（DOCX 生成失败：{exc}）", {}
 
-    rel_path = _rel_path(output, workspace, task_id)
+    artifact = receipt(asset_root, output, before)
+    artifact.update(result)
+    rel_path = artifact["rel_path"]
     content = (
         f"已生成 DOCX：{rel_path}（{result['sections']} 章，主题 {result['theme']}，"
-        f"{output.stat().st_size} 字节）"
+        f"{artifact['size']} 字节）"
     )
-    artifact = {
-        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
-        "path": str(output),
-        "rel_path": rel_path,
-        "filename": output.name,
-        "format": "docx",
-        **result,
-    }
     mark_tool(filename=output.name, sections=result["sections"], theme=result["theme"])
     logger.info(f"document_create → {rel_path} ({result['sections']} sections, {result['theme']})")
     return content, artifact
@@ -171,25 +149,16 @@ async def workbook_create(
     except ExportError as exc:
         return f"（XLSX 生成失败：{exc}）", {}
 
-    rel_path = _rel_path(output, workspace, task_id)
+    artifact = receipt(file_tools._sandbox_root(workspace, task_id), output, before)
+    artifact.update(result)
+    artifact["verification"] = verify_office(output, workbook)
+    rel_path = artifact["rel_path"]
     content = (
         f"已生成 XLSX：{rel_path}（{result['sheets']} 个工作表，{result['rows']} 行数据，"
-        f"主题 {result['theme']}，{output.stat().st_size} 字节）"
+        f"主题 {result['theme']}，{artifact['size']} 字节）"
     )
     if result["warnings"]:
         content += "\n" + "\n".join(f"- {warning}" for warning in result["warnings"])
-    artifact = {
-        **receipt(file_tools._sandbox_root(workspace, task_id), output, before),
-        "path": str(output),
-        "rel_path": rel_path,
-        "filename": output.name,
-        "format": "xlsx",
-        "verification": verify_office(output, workbook),
-        "sheets": result["sheets"],
-        "rows": result["rows"],
-        "warnings": result["warnings"],
-        "theme": result["theme"],
-    }
     mark_tool(filename=output.name, sheets=result["sheets"], theme=result["theme"])
     logger.info(f"workbook_create → {rel_path} ({result['sheets']} sheets, {result['rows']} rows)")
     return content, artifact

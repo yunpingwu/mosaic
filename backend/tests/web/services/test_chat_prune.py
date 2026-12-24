@@ -42,8 +42,8 @@ def _snapshot(*, pending_interrupt: dict | None = None) -> SimpleNamespace:
     """正常收尾（无中断）或带挂起中断的快照；next 非空且有 interrupts 才判中断。"""
     if pending_interrupt is None:
         return SimpleNamespace(values={"messages": []}, tasks=(), next=None)
-    task = SimpleNamespace(interrupts=(SimpleNamespace(value=pending_interrupt),))
-    return SimpleNamespace(values={"messages": []}, tasks=(task,), next=("model",))
+    intr = SimpleNamespace(id="current", value=pending_interrupt)
+    return SimpleNamespace(values={"messages": []}, interrupts=(intr,), next=("model",))
 
 
 def _run(

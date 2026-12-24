@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from app.engine.assistant.verification import verify_content
 from app.engine.assistant.workspace.changes import publish_new, resolve
 
 TTL = 900
@@ -75,8 +76,11 @@ def finish(root: Path, user: str, pending: dict, approved: bool) -> tuple[str, d
                 data = (folder / str(i)).read_bytes()
                 if len(data) != item["size"] or hashlib.sha256(data).hexdigest() != item["sha256"]:
                     raise ValueError("摘要不符")
-                receipts.append(publish_new(root, name, data))
-                lines.append(f"已发布 {name}")
+                receipt = publish_new(root, name, data)
+                verify_content(receipt, item["sha256"])
+                receipts.append(receipt)
+                issues = receipt["verification"]["issues"]
+                lines.append(f"已发布 {name}" + ("，" + "；".join(issues) if issues else ""))
             except FileExistsError:
                 lines.append(f"未发布 {name}，目标已存在")
             except (ValueError, OSError):

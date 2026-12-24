@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
 from app.engine.assistant.context.failures import compact_error, failure_target
-from app.engine.assistant.context.tool_history import compact_reply
-from app.engine.assistant.tools.receipts import rejected
+from app.engine.assistant.context.tool_history import compact_reply, has_verification_issues
 from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
-from app.engine.assistant.turn_artifacts import artifact_ref_from_tool, current_turn_messages
+from app.engine.assistant.turn_artifacts import artifact_ref_from_tool, artifact_refs_from_tool, current_turn_messages
 from app.engine.core.message_sources import TURN_INSTRUCTION_SOURCE, is_summary_message
+from app.engine.core.tool_outcome import tool_outcome
 
 
 @dataclass(frozen=True)
@@ -46,15 +46,20 @@ def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] |
     """返回（结构化产物路径或空串，简短记录）。不能确认成功的调用保留原始消息。"""
     name, args = call["name"], call["args"]
     spec = TOOL_REGISTRY.get(name)
-    if rejected(reply):
+    outcome = tool_outcome(reply)
+    if outcome == "rejected":
         if reply.artifact == {"type": "python_rejected"}:
             return "", "代码已执行，用户拒绝发布，没有交付文件。未经用户重新要求不要重试。"
 
         target = args.get("filename") or args.get("output_name") or ""
         return "", f"用户拒绝了 {name} {target}，未执行。未经用户重新要求不要重试。"
-    if spec is None or reply.status != "success":
+    if spec is None or has_verification_issues(reply):
         return None
     data = reply.artifact if isinstance(reply.artifact, dict) else {}
+    if outcome == "unchanged" and data.get("rel_path"):
+        return "", f"内容未变化 {data['rel_path']}"
+    if outcome != "success":
+        return None
     if spec.history == HistoryPolicy.READ_REFERENCE and data.get("type") == "word_read":
         return "", ""
     if spec.history == HistoryPolicy.SKILL:
@@ -64,8 +69,6 @@ def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] |
         ref = artifact_ref_from_tool(reply, call)
         if ref:
             return "", f"已写入 {ref['rel_path']}"
-        if data.get("change") == "unchanged" and data.get("rel_path"):
-            return "", f"内容未变化 {data['rel_path']}"
         if data.get("type") == "internal_write":
             return "", f"已写入工作文件 {args.get('filename', '')}"
     if spec.history == HistoryPolicy.ARTIFACT:
@@ -90,7 +93,7 @@ def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] |
 
 class ContextBuilder:
     def build(self, messages: list[AnyMessage]) -> list[AnyMessage]:
-        messages = [compact_error(m) if isinstance(m, ToolMessage) and m.status == "error" else m for m in messages]
+        messages = [compact_error(m) if isinstance(m, ToolMessage) and tool_outcome(m) == "error" else m for m in messages]
         boundary = len(messages) - len(current_turn_messages(messages)) - 1
         if boundary <= 0:
             return messages
@@ -124,7 +127,11 @@ class ContextBuilder:
             if None in records or len(paths) != len(set(paths)):
                 # 同批并发写同一路径时无法推断胜出者。混合批次保留调用协议。
                 for i in range(group.start + 1, group.start + 1 + len(calls)):
-                    replacements[i] = [compact_reply(history[i])]
+                    reply = history[i]
+                    replacements[i] = [compact_reply(reply)]
+                    # 新版已写入但核对失败，不能再把旧版生成参数标为当前内容。
+                    if has_verification_issues(reply):
+                        seen.update(ref["rel_path"] for ref in artifact_refs_from_tool(reply))
                 continue
             parts = [group.ai.content] if group.ai.content else []
             parts.extend(text for _, text in records if text)

@@ -6,6 +6,9 @@
 
 from types import SimpleNamespace
 
+import pytest
+
+from app.engine.assistant.events import _public_review_actions
 from app.engine.assistant.middleware import human_review
 
 
@@ -20,6 +23,7 @@ def test_scratch_path_detection() -> None:
     assert human_review.is_scratch_path("scratch/第3章/草稿.md")
     assert not human_review.is_scratch_path("artifacts/报告.docx")
     assert not human_review.is_scratch_path("notes.md")
+    assert not human_review.is_scratch_path(" scratch/out.txt")
     # 越界路径不在这里做安全校验，只看首段；真正的沙箱拒绝在 tools/files.py
     assert not human_review.is_scratch_path("scratch/../artifacts/x.md")
 
@@ -154,3 +158,22 @@ def test_deck_create_description_lists_theme_pages_and_titles() -> None:
     assert "汇报.pptx" in description and "warm-sand" in description
     assert "页数：2" in description
     assert "封面" in description and "结论" in description
+
+
+@pytest.mark.parametrize(("name", "args", "expected"), [
+    ("template_fill", {"attachment_id": "a", "output_name": "report.md"}, "report.docx"),
+    ("template_fill", {"attachment_id": "a"}, "filled_notes.docx"),
+    ("artifact_export", {"source": "scratch/a.md", "format": "PDF"}, "a_export.pdf"),
+    ("artifact_export", {"source": "scratch/a.md", "format": "docx", "output_name": "out"}, "out.docx"),
+    ("document_create", {"output_name": "artifacts/report"}, "artifacts/report.docx"),
+    ("workbook_create", {"output_name": "  table  "}, "table.xlsx"),
+    ("deck_create", {}, "deck.pptx"),
+])
+def test_confirmation_uses_actual_target_in_description_and_event(name, args, expected):
+    state = {"attachments": [{"attachment_id": "a", "source_path": "notes.docx"}]}
+    call = {"name": name, "args": args}
+    describe = getattr(human_review, f"describe_{name}")
+    action = {**call, "description": describe(call, state, None)}
+    card, = _public_review_actions({"action_requests": [action]}, state)
+    assert expected in card["description"]
+    assert card["args"]["output_name"] == expected

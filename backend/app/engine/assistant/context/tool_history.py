@@ -3,6 +3,7 @@
 from langchain_core.messages import AnyMessage, ToolMessage
 
 from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
+from app.engine.core.tool_outcome import tool_outcome
 
 # 回收的体量门槛（字符）：低于它的结果留在上下文里更划算——重取一次的工具往返，
 # 成本高于它每轮占的那点 token（检索实测 p50 9.1k 字符，这条只挡住零散小结果）
@@ -26,9 +27,17 @@ def recoverable_text(message: AnyMessage) -> str:
     return text if isinstance(text, str) else ""
 
 
+def has_verification_issues(message: ToolMessage) -> bool:
+    artifact = message.artifact
+    evidence = artifact.get("verification") if isinstance(artifact, dict) else None
+    return isinstance(evidence, dict) and bool(evidence.get("issues"))
+
+
 def compact_reply(message: ToolMessage) -> ToolMessage:
     spec = TOOL_REGISTRY.get(message.name)
-    if not spec or spec.history != HistoryPolicy.RECOVERABLE or message.status != "success":
+    if not spec or spec.history != HistoryPolicy.RECOVERABLE:
+        return message
+    if tool_outcome(message) != "success" or has_verification_issues(message):
         return message
     if message.additional_kwargs.get(_DEMOTED_KEY) or len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
         return message

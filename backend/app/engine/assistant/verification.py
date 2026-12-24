@@ -7,11 +7,11 @@ from pathlib import Path
 from .exporters.models import Deck, Document, Workbook
 
 
-def verify_text(result: dict, expected: str, text: str) -> None:
+def verify_content(result: dict, expected: str, text: str | None = None) -> None:
     if "sha256" in result:
         match = result["sha256"] == expected
         evidence = {"checks": {"content_match": match}, "issues": [] if match else ["文件内容与预期写入不一致"]}
-        if match and result.get("type") == "artifact":
+        if match and text is not None and result.get("type") == "artifact":
             evidence["summary"] = ["本次写入摘录：" + (text if len(text) <= 400 else text[:200] + "…" + text[-200:])]
         result["verification"] = evidence
 
@@ -71,7 +71,11 @@ def _workbook(path: Path, spec: Workbook) -> dict:
                     actual = cell.value
                     target = _coerce(value, col, [], "") if i > 1 else value
                     match = actual == target or (actual is None and target == "")
-                    if isinstance(target, float) and isinstance(actual, (int, float)):
+                    if isinstance(target, bool) or isinstance(actual, bool):
+                        match = actual is target
+                    elif isinstance(target, str) and target.startswith("=") and len(target) > 1:
+                        match = match and cell.data_type == "f"
+                    elif isinstance(target, float) and isinstance(actual, (int, float)):
                         match = isclose(target, actual, rel_tol=1e-15)
                     address = f"{sheet.name}!{get_column_letter(j)}{i}"
                     if not match and len(issues) < 5:
