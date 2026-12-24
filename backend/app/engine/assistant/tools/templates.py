@@ -30,11 +30,16 @@ def _rel_path(output: Path, workspace: str | None, task_id: str | None) -> str:
         return output.name
 
 
-def _output_path(workspace: str | None, task_id: str | None, output_name: str | None, default: str) -> Path:
-    name = output_name or default
-    if not Path(name).suffix:
-        name += Path(default).suffix
-    return file_tools._resolve(workspace, task_id, name)
+def filled_name(source: str, output_name: str | None) -> str:
+    suffix = Path(source).suffix.lower()
+    if output_name and Path(output_name).suffix.lower() != suffix:
+        return str(Path(output_name).with_suffix(suffix))
+    return output_name or f"filled_{Path(source).stem}{suffix}"
+
+
+def exported_name(source: str, target: str, output_name: str | None) -> str:
+    name = output_name or f"{Path(source).stem}_export.{target}"
+    return name if Path(name).suffix else f"{name}.{target}"
 
 
 def _format_schema(ref: dict, schema: dict) -> str:
@@ -122,11 +127,8 @@ async def template_fill(
     source = ref.get("source_path")
     if not source or not Path(source).is_file():
         return f"（附件《{ref.get('filename', '')}》没有可填充的源文件，请重新上传）", {}
-    suffix = Path(source).suffix.lower()
-    if output_name and Path(output_name).suffix.lower() != suffix:
-        output_name = str(Path(output_name).with_suffix(suffix))
     try:
-        output = _output_path(workspace, task_id, output_name, f"filled_{Path(source).stem}{suffix}")
+        output = file_tools._resolve(workspace, task_id, filled_name(source, output_name))
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
     try:
@@ -147,7 +149,7 @@ async def template_fill(
         "path": str(output),
         "rel_path": rel_path,
         "filename": output.name,
-        "format": suffix.lstrip("."),
+        "format": output.suffix.lower().lstrip("."),
         "warnings": warnings,
     }
     mark_tool(filename=output.name, warnings=len(warnings))
@@ -176,9 +178,8 @@ async def artifact_export(
     if not source_path.is_file():
         return f"（源文件不存在：{source}——先 write_file 或模板填充生成它）", {}
     target = format.lower().strip().lstrip(".")
-    default_name = f"{source_path.stem}_export.{target}"
     try:
-        output = _output_path(workspace, task_id, output_name, default_name)
+        output = file_tools._resolve(workspace, task_id, exported_name(source, target, output_name))
     except ValueError as exc:
         return f"（输出文件名非法：{exc}）", {}
     try:

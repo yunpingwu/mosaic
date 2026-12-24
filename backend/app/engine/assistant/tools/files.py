@@ -5,17 +5,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from app.engine.assistant.tools.receipts import receipt_tool
-from app.engine.assistant.workspace.changes import digest, receipt, resolve, task_root
+from app.engine.assistant.tools.receipts import receipt_tool, turn_receipts
+from app.engine.assistant.verification import verify_text
+from app.engine.assistant.workspace.changes import digest, file_hash, receipt, resolve, task_root
 from app.engine.core import logger
 from app.engine.core.paths import MATERIAL_ROOT, is_word_source
 from app.engine.core.safety import wrap_untrusted
@@ -71,7 +72,7 @@ async def write_file(
         before = digest(path)
         _replace_text(path, content)
         result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
-
+        verify_text(result, hashlib.sha256(content.encode()).hexdigest(), content)
     size = result.get("size") if "size" in result else path.stat().st_size
     logger.info(f"write_file: {path}（{size} 字节）")
     _known_files.add(path)  # 内容为本助手所写，视为已知，edit 可免 read 直接改
@@ -80,23 +81,45 @@ async def write_file(
     return f"已写入 {filename}（{size} 字节）", result
 
 
+def last_append_digest(messages: list, filename: str, content: str) -> str | None:
+    """只比较本轮同一路径最近一次成功追加，失败不消耗重试机会。"""
+    previous = None
+    for call, msg in turn_receipts(messages):
+        if msg.name != "append_file" or msg.status != "success":
+            continue
+        if isinstance(msg.artifact, dict) and msg.artifact.get("rel_path") == filename:
+            previous = msg.artifact.get("sha256") if call["args"].get("content") == content else None
+    return previous
+
+
 @receipt_tool
 async def append_file(
     filename: str,
     content: str,
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
+    messages: Annotated[list | None, InjectedState("messages")] = None,
 ) -> tuple[str, dict]:
     """向已创建的文本文件末尾追加内容，长文档分段写入时用；中间稿放 scratch/。"""
     path = _resolve(workspace, task_id, filename)
     if not path.is_file():
         return f"（文件不存在：{filename}——先 write_file 建好这个文件，再 append_file 续写）", {}
+    rel = Path(filename).as_posix()
+    previous = last_append_digest(messages or [], rel, content)
     with _lock_for(path):
-        before = digest(path)
-        with path.open("a", encoding="utf-8") as fh:
+        expected = file_hash(path)
+        if expected is None:
+            return "文件已不存在，未追加", {}
+        before = expected.hexdigest()
+        if previous and before == previous:
+            return "相同内容已成功追加且文件未变化，本次未重复写入。", {}
+        expected.update(content.encode())
+        with path.open("a", encoding="utf-8", newline="") as fh:
             fh.write(content)
-        result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
-
+        result = receipt(_sandbox_root(workspace, task_id), path, before) or {
+            "type": "internal_write", "rel_path": rel, "sha256": digest(path),
+        }
+        verify_text(result, expected.hexdigest(), content)
     logger.info(f"append_file: {filename} +{len(content)} 字符")
     _known_files.add(path)  # 追加内容为本助手所写，同样视为已知
     return f"已向 {filename} 追加 {len(content)} 字符（现 {path.stat().st_size} 字节）", result
@@ -116,7 +139,8 @@ async def read_file(
         return f"（文件不存在：{filename}——先用 list_files 看本任务已有哪些文件，或按用户要求新建）", {}
 
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        raw = path.read_bytes()
+        lines = raw.decode("utf-8").splitlines()
     except UnicodeDecodeError:
         return "该文件不是 UTF-8 文本，请使用对应格式的读取工具。", {}
     total = len(lines)
@@ -131,7 +155,10 @@ async def read_file(
     last = offset + len(page) - 1
     marker = f"[{filename} 共 {total} 行，显示 {offset}-{last} 行]"
     # marker 行里的 filename 也是模型给的，连同正文一起进边界，不留在边界外显得「可信」
-    return wrap_untrusted(f"{marker}\n{numbered}", "文件"), {"type": "file_read", "rel_path": filename}
+    return wrap_untrusted(f"{marker}\n{numbered}", "文件"), {
+        "type": "file_read", "rel_path": Path(filename).as_posix(), "sha256": hashlib.sha256(raw).hexdigest(),
+        "total_lines": total, "start_line": offset, "end_line": last,
+    }
 
 
 @receipt_tool
@@ -165,6 +192,7 @@ async def edit_file(
         # 「临时文件 + os.replace」原子落盘
         _replace_text(path, new_text)
         result = receipt(_sandbox_root(workspace, task_id), path, before) or {"type": "internal_write"}
+        verify_text(result, hashlib.sha256(new_text.encode()).hexdigest(), new_text)
         # 替换后上下文确认（用于模型自查改动是否符合预期）
         idx = new_text.find(new_string) if new_string else 0
         context = new_text[max(0, idx - 60) : idx + len(new_string) + 120]
@@ -174,11 +202,11 @@ async def edit_file(
     return f"已替换 {count} 处\n上下文: …{wrap_untrusted(context, '文件')}…", result
 
 
-@tool
+@receipt_tool
 async def list_files(
     workspace: Annotated[str, InjectedState("workspace")] = None,
     task_id: Annotated[str, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """查或改已有资料前先定位：列出本任务文件目录内已生成的全部文件。
 
     Returns:
@@ -186,14 +214,14 @@ async def list_files(
     """
     root = _sandbox_root(workspace, task_id)
     if not root.is_dir():
-        return "（尚未生成任何文件）"
+        return "（尚未生成任何文件）", {"type": "list_files", "empty": True, "count": 0}
 
     items = sorted(
         p for p in root.rglob("*") if p.is_file() and not p.is_symlink() and not is_word_source(p.relative_to(root)) and not p.name.endswith(".tmp")
     )
     if not items:
-        return "（尚未生成任何文件）"
+        return "（尚未生成任何文件）", {"type": "list_files", "empty": True, "count": 0}
 
     lines = [f"- {p.relative_to(root).as_posix()}（{p.stat().st_size} 字节）" for p in items]
     logger.info(f"list_files: {len(items)} 个文件")
-    return "\n".join(lines)
+    return "\n".join(lines), {"type": "list_files", "count": len(items)}

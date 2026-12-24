@@ -113,6 +113,12 @@ def _print_context(step: LLMStep) -> None:
     print(f"  估算 {info['estimated_tokens']} tokens（{info['tool_count']} 个工具）  {detail}")
 
 
+_OUTCOME_LABELS = {
+    "error": "工具失败", "pending": "待发布", "partial": "部分完成", "empty": "无结果", "unchanged": "未变化",
+    "cancelled": "已取消", "rejected": "已拒绝", "unknown": "结果未确认",
+}
+
+
 async def run_step(graph, session: str, config: dict, data: dict | Command) -> None:
     """执行到本轮结束或下一次中断。等待用户输入的时间不计入耗时。"""
     start = time.monotonic()
@@ -131,11 +137,13 @@ async def run_step(graph, session: str, config: dict, data: dict | Command) -> N
             if writing:
                 print()
                 writing = False
-            if kind == "tool":
+            if kind == "answer_reset":
+                print("[更正] 上一条回答已撤回，正在重新核对。")
+            elif kind == "tool":
                 tools += 1
                 content = str(event["content"])
                 preview = content if event["name"] == "run_python" else content[:180]
-                label = {"error": "工具失败", "pending": "待发布"}.get(event.get("outcome"), "工具")
+                label = _OUTCOME_LABELS.get(event.get("outcome"), "工具")
                 print(f"[{label}] {event['name']}  {preview}")
             elif kind == "artifact":
                 print(f"[产物] {event['path']}")

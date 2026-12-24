@@ -4,13 +4,15 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from app.engine.assistant.sandbox import runtime
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.tools import files
-from app.engine.assistant.tools.receipts import rejected
+from app.engine.assistant.tools.exporters import CREATION_DEFAULTS, creation_name
+from app.engine.assistant.tools.receipts import rejected, turn_receipts
 from app.engine.assistant.tools.registry import TOOL_REGISTRY
+from app.engine.assistant.tools.templates import exported_name, filled_name
 from app.engine.assistant.turn_artifacts import current_turn_messages
 from app.engine.config import embedding_config, llm_config, memory_config, milvus_config, minio_config, web_search_config
 from app.engine.core.paths import WORD_SOURCES
@@ -68,6 +70,27 @@ def capabilities(state: AssistantState, *, has_store: bool) -> set[str]:
     return caps
 
 
+def write_target(call: dict, state: AssistantState) -> Path | None:
+    """与执行器共用默认名及后缀规则；无效参数交回原工具校验。"""
+    name, args = call["name"], call.get("args") or {}
+    output = args.get("output_name") or ""
+    try:
+        if name in {"write_file", "append_file", "edit_file", "artifact_edit"}:
+            target = args.get("filename")
+        elif name in CREATION_DEFAULTS:
+            target = creation_name(name, output)
+        elif name == "artifact_export":
+            target = exported_name(args["source"], args["format"].lower().strip().lstrip("."), output)
+        elif name == "template_fill":
+            source = next((a.get("source_path") for a in state.get("attachments") or [] if a["attachment_id"] == args["attachment_id"]), None)
+            target = filled_name(source, output) if source else output
+        else:
+            return None
+        return Path(target) if target else None
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
 @dataclass(frozen=True)
 class ToolPolicy:
     bindings: dict[str, frozenset[str]]
@@ -87,3 +110,20 @@ class ToolPolicy:
             if isinstance(msg, ToolMessage) and msg.name == "run_python" and rejected(msg):
                 denied[msg.name] = f"用户已拒绝 {msg.name}，本轮停止该操作。"
         return denied
+
+    def denial_reason(self, state: AssistantState, call: dict) -> str | None:
+        reason = self.denials(state).get(call["name"])
+        if reason:
+            return reason
+        target = write_target(call, state)
+        if target is None:
+            return None
+        messages = state.get("messages") or []
+        for previous, msg in turn_receipts(messages):
+            if rejected(msg) and write_target(previous, state) == target:
+                return f"用户已拒绝修改 {target}，本轮不要再次申请写入或换工具重试。"
+        if call["name"] == "append_file":
+            batch = next((m for m in reversed(messages) if isinstance(m, AIMessage)), None)
+            if batch:
+                return batch.response_metadata.get("duplicate_appends", {}).get(call.get("id"))
+        return None

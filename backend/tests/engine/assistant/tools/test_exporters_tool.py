@@ -66,6 +66,7 @@ def test_deck_create_writes_pptx(tmp_path, monkeypatch) -> None:
     assert "汇报.pptx" in content and "2 页" in content
     assert artifact["type"] == "artifact"
     assert artifact["format"] == "pptx"
+    assert artifact["verification"]["checks"] == {"slides_match": True}
     assert artifact["slides"] == 2
     assert artifact["rel_path"] == "汇报.pptx"
     assert artifact["filename"] == "汇报.pptx"
@@ -174,6 +175,7 @@ def test_document_create_writes_docx(tmp_path, monkeypatch) -> None:
     assert "报告.docx" in content and "1 章" in content
     assert artifact["type"] == "artifact"
     assert artifact["format"] == "docx"
+    assert artifact["verification"]["checks"] == {"headings_match": True}
     assert artifact["sections"] == 1
     assert artifact["rel_path"] == "报告.docx"
 
@@ -230,6 +232,7 @@ def test_workbook_create_writes_xlsx(tmp_path, monkeypatch) -> None:
     assert "表格.xlsx" in content and "1 个工作表" in content
     assert artifact["type"] == "artifact"
     assert artifact["format"] == "xlsx"
+    assert artifact["verification"]["checks"] == {"workbook_match": True}
     assert artifact["sheets"] == 1
     assert artifact["rel_path"] == "表格.xlsx"
 
@@ -249,3 +252,43 @@ def test_workbook_create_rejects_wrong_suffix(tmp_path, monkeypatch) -> None:
 
     assert "xlsx" in content
     assert artifact == {}
+
+
+def test_formula_without_cache_and_actual_footer(tmp_path, monkeypatch):
+    from app.engine.assistant.exporters.markdown import xlsx_to_markdown
+
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    workbook = _workbook()
+    workbook.sheets[0].footer_rows = [["合计", "=SUM(B2:B2)"], ["目标", 0]]
+    _, artifact = asyncio.run(exporter_tools.workbook_create.coroutine(workbook, workspace="u", task_id="t"))
+    verification = artifact["verification"]
+    assert verification["checks"]["workbook_match"]
+    assert any("数据!B3" in line and "=SUM(B2:B2)（公式未计算）" in line for line in verification["summary"])
+    assert any("数据!B4" in line and line.endswith(" 0") for line in verification["summary"])
+    markdown = xlsx_to_markdown(tmp_path / "u/t/workbook.xlsx")
+    assert "=SUM(B2:B2)" in markdown and "| 目标 | 0 |" in markdown
+
+
+def test_bad_saved_cell_reports_issue_without_losing_write(tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+
+    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    render = exporter_tools.render_workbook
+
+    def corrupt(spec, path):
+        result = render(spec, path)
+        book = load_workbook(path)
+        book.active["B3"] = 99
+        book.save(path)
+        return result
+
+    monkeypatch.setattr(exporter_tools, "render_workbook", corrupt)
+    workbook = _workbook()
+    workbook.sheets[0].footer_rows = [["合计", 3]]
+    args = {"workbook": workbook.model_dump(), "workspace": "u", "task_id": "t"}
+    call = {"type": "tool_call", "name": "workbook_create", "args": args, "id": "w"}
+    msg = asyncio.run(exporter_tools.workbook_create.ainvoke(call))
+    assert msg.status == "success" and msg.artifact["change"] == "created"
+    assert "数据!B3 内容不符" in msg.text
+    assert msg.artifact["verification"]["summary"][-1].endswith(" 99")
+    assert not msg.artifact["verification"]["checks"]["workbook_match"]

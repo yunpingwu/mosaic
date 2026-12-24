@@ -37,7 +37,7 @@ class _FakeGraph:
     async def astream(self, run_input, *, config, stream_mode, durability):
         for pair in self._pairs:
             await asyncio.sleep(0.08)  # 让每个事件在时间轴上分开，计时才会把「只记一次」与「逐次累加」区分开
-            yield pair
+            yield "messages", pair
 
 
 async def _collect() -> list[str]:

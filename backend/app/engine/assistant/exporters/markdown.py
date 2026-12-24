@@ -232,21 +232,24 @@ def pptx_to_markdown(path: Path) -> str:
 
 
 def xlsx_to_markdown(path: Path) -> str:
+    from contextlib import closing
+
     from openpyxl import load_workbook
 
-    workbook = load_workbook(filename=str(path), data_only=True)
     lines: list[str] = []
-    for sheet in workbook.worksheets:
-        lines.append(f"## {sheet.title}")
-        rows = [
-            [_cell_text(cell.value) for cell in row]
-            for row in sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 200))
-        ]
-        if rows:
-            lines.append("| " + " | ".join(rows[0]) + " |")
-            lines.append("| " + " | ".join("---" for _ in rows[0]) + " |")
-            for row in rows[1:]:
-                lines.append("| " + " | ".join(row) + " |")
+    with (
+        closing(load_workbook(path, read_only=True, data_only=True)) as cached,
+        closing(load_workbook(path, read_only=True)) as formulas,
+    ):
+        for sheet, source in zip(cached.worksheets, formulas.worksheets, strict=True):
+            lines.append(f"## {sheet.title}")
+            rows = sheet.iter_rows(max_row=200, values_only=True)
+            originals = source.iter_rows(max_row=200, values_only=True)
+            for i, (values, raw) in enumerate(zip(rows, originals, strict=True)):
+                cells = [_cell_text(v if v is not None else original) for v, original in zip(values, raw, strict=True)]
+                lines.append("| " + " | ".join(cells) + " |")
+                if i == 0:
+                    lines.append("| " + " | ".join("---" for _ in cells) + " |")
     return "\n\n".join(lines)
 
 

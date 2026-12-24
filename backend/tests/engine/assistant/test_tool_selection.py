@@ -1,6 +1,7 @@
 """用真实 create_agent 循环验证注册、按轮选取、审批和执行，模型只负责输出预定调用。"""
 
 import asyncio
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -10,9 +11,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from app.engine.assistant import graph, skills
-from app.engine.assistant.middleware import compaction
+from app.engine.assistant.middleware import compaction, completion
 from app.engine.assistant.tools import files, policy, registry
 from app.engine.assistant.tools.policy import ToolPolicy
+from app.engine.assistant.tools.receipts import tool_outcome
 from app.engine.core.message_sources import SUMMARY_SOURCE
 
 _CONFIG = {"configurable": {"thread_id": "test-skill"}}
@@ -46,6 +48,12 @@ class RecordingModel(GenericFakeChatModel):
     def _generate(self, messages, *args, **kwargs):
         self.history.append(messages)
         return super()._generate(messages, *args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def allow_completion(monkeypatch):
+    decision = completion.StopDecision(allow=True, reason="")
+    monkeypatch.setattr(completion, "check_completion", AsyncMock(return_value=decision))
 
 
 @pytest.fixture
@@ -307,6 +315,7 @@ def test_python_review(scripted, tmp_path, monkeypatch, decision):
         await agent.ainvoke(_input("2+2"), _CONFIG)
 
     asyncio.run(run())
+    assert completion.check_completion.await_count == int(decision == "approve")
     assert ["run_python" in tools for tools in model.seen] == [True, decision == "approve", True]
 
 
@@ -328,14 +337,15 @@ def test_python_unavailable_cannot_execute(scripted, monkeypatch):
     assert all("run_python" not in tools for tools in model.seen)
 
 
-def test_python_shared_event_stream(scripted, tmp_path, monkeypatch):
+@pytest.mark.parametrize("publish", ["approve", "reject"])
+def test_python_shared_event_stream(scripted, tmp_path, monkeypatch, publish):
     from app.engine.assistant.events import stream_assistant
     from app.engine.assistant.sandbox import candidates, runner, runtime
 
     monkeypatch.setattr(runtime, "enabled", lambda: True)
     monkeypatch.setattr(candidates, "_base", lambda: tmp_path)
     files_out = {"a.txt": b"a", "b.txt": b"b"}
-    monkeypatch.setattr(runner, "run_python", lambda *a, **kw: runner.Result(0, files_out, "", False, 1, {}))
+    monkeypatch.setattr(runner, "run_python", lambda *a, **kw: runner.Result(0, files_out, "x" * 2000 + "合计 42", False, 1, {}))
     action = AIMessage(content="", tool_calls=[_call("run_python", {"code": "print(42)", "outputs": list(files_out)}, "exec")])
     scripted(action, AIMessage(content="结束"))
 
@@ -346,12 +356,26 @@ def test_python_shared_event_stream(scripted, tmp_path, monkeypatch):
             return [event async for event in stream_assistant(agent, data, _CONFIG, "test-skill")]
 
         result = await events(_input())
-        for name in ["run_python", "publish_python"]:
+        for name, decision, expected in [
+            ("run_python", "approve", "pending"),
+            ("publish_python", publish, "success" if publish == "approve" else "rejected"),
+        ]:
             assert result[-1]["type"] == "ask_confirm"
             assert result[-1]["actions"][0]["name"] == name
             assert not any(event["type"] == "artifact" for event in result)
-            result = await events(Command(resume={"decisions": [{"type": "approve"}]}))
-        paths = ["artifacts/a.txt", "artifacts/b.txt"]
+            result = await events(Command(resume={"decisions": [{"type": decision}]}))
+            tools = [e for e in result if e["type"] == "tool"]
+            assert [e["outcome"] for e in tools] == [expected]
+            if name == "run_python":
+                pending_id = tools[0]["id"]
+            else:
+                assert pending_id and pending_id == tools[0]["id"]
+        if publish == "approve":
+            tool = completion.check_completion.await_args.args[1][-1]
+            assert "合计 42" in tool.text
+            evidence = tool.artifact["verification"]
+            assert evidence["truncated"] and evidence["python_output"].endswith("合计 42")
+        paths = ["artifacts/a.txt", "artifacts/b.txt"] if publish == "approve" else []
         assert [event["path"] for event in result if event["type"] == "artifact"] == paths
         assert result[-1]["type"] == "done"
         assert [ref["rel_path"] for ref in result[-1]["artifacts"]] == paths
@@ -404,6 +428,7 @@ def test_append_exception_after_write_does_not_duplicate(scripted, tmp_path, mon
     assert path.read_text() == "ab"
     reply = next(m for m in result["messages"] if m.type == "tool")
     assert reply.status == "error" and "结果未确认" in reply.text
+    assert tool_outcome(reply) == "unknown"
 
 
 @pytest.mark.parametrize("conflict", [1, 2])
@@ -432,5 +457,315 @@ def test_publish_conflict_reports_only_actual_files(scripted, tmp_path, monkeypa
         assert bool(reply.artifact.get("partial")) == (conflict == 1)
         assert [ref["rel_path"] for ref in collect_artifacts([reply])] == ([] if conflict == 2 else ["artifacts/b.txt"])
         assert (dest / "a.txt").read_bytes() == b"external"
+
+    asyncio.run(run())
+
+
+def test_completion_corrects_once_across_approval_and_resets_next_turn(scripted):
+    from app.engine.assistant.events import stream_assistant
+    from app.engine.trace import end_request, start_request
+
+    check = completion.check_completion
+    check.side_effect = [
+        completion.StopDecision(allow=False, reason="只加载了技能，尚未创建演示文稿"),
+        completion.StopDecision(allow=True, reason=""),
+    ]
+    model = scripted(_load(), AIMessage("虚假交付"), _deck(), AIMessage("已交付"), _load(), AIMessage("技能已加载"), AIMessage("4"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        paused = await agent.ainvoke(_input(), _CONFIG)
+        assert paused["__interrupt__"]
+        assert check.await_count == 1
+        assert "尚未创建" in model.history[2][-1].text
+        assert not any(m.text == "虚假交付" for m in model.history[2])
+        resume = Command(resume={"decisions": [{"type": "approve"}]})
+        metrics = start_request("test-skill", "制作演示文稿")
+        try:
+            events = [event async for event in stream_assistant(agent, resume, _CONFIG, "test-skill")]
+            assert events[-1]["answer_content"] == metrics.answer_content == "已交付"
+        finally:
+            end_request()
+        assert check.await_count == 1
+        assert not any("尚未创建" in m.text for m in model.history[3])
+        state = await agent.ainvoke(_input("加载技能"), _CONFIG)
+        assert check.await_count == 2
+        assert [t.name for t in check.await_args.args[1]] == ["load_skill"]
+        assert all("虚假交付" not in m.text and "尚未创建" not in m.text for m in state["messages"])
+        await agent.ainvoke(_input("二加二"), _CONFIG)
+        assert check.await_count == 2
+
+    asyncio.run(run())
+
+
+def test_completion_replaces_streamed_candidate(scripted):
+    from app.engine.assistant.events import stream_assistant
+
+    completion.check_completion.return_value = completion.StopDecision(allow=False, reason="文件并未创建")
+    scripted(_load(), AIMessage("已创建"), AIMessage("未创建"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        events = [event async for event in stream_assistant(agent, _input(), _CONFIG, "test-skill")]
+        assert [event["type"] for event in events].count("answer_reset") == 1
+        assert events[-1]["answer_content"] == "未创建"
+        completion.check_completion.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+def test_completion_timeout_preserves_answer(scripted):
+    completion.check_completion.side_effect = TimeoutError
+    scripted(_load(), AIMessage("原回答"))
+    result = asyncio.run(graph.build_graph(InMemorySaver()).ainvoke(_input(), _CONFIG))
+    assert result["messages"][-1].text == "原回答"
+    completion.check_completion.assert_awaited_once()
+
+
+def _file(name, path, content, call_id):
+    return _call(name, {"filename": path, "content": content}, call_id)
+
+
+def _decision(kind="approve"):
+    return Command(resume={"decisions": [{"type": kind}]})
+
+
+@pytest.mark.parametrize("kind", ["write", "clarify", "python", "publish"])
+def test_new_question_cancels_pending_turn(scripted, tmp_path, monkeypatch, kind):
+    from app.engine.assistant.sandbox import candidates, runner, runtime
+    from app.web.services.assistant import chat
+
+    monkeypatch.setattr(runtime, "enabled", lambda: True)
+    monkeypatch.setattr(candidates, "_base", lambda: tmp_path)
+    monkeypatch.setattr(runner, "run_python", lambda *a, **kw: runner.Result(0, {"a.txt": b"42"}, "42", False, 1, {}))
+    calls = [_call("run_python", {"code": "print(42)", "outputs": ["a.txt"]})]
+    if kind == "clarify":
+        calls = [_call("ask_clarification", {"questions": [{"id": "q", "question": "格式？"}]})]
+    if kind == "write":
+        calls = [_file("write_file", "a.txt", "A", "one"), _file("write_file", "scratch/b.txt", "B", "two")]
+    model = scripted(AIMessage("", tool_calls=calls), AIMessage("新回答"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        monkeypatch.setattr(chat, "get_graph", lambda: agent)
+
+        async def prepare(query):
+            return await chat.prepare_chat(user_id=1, session_id="cancel", kb=None, query=query)
+
+        state, config, _ = await prepare("旧任务")
+        paused = await agent.ainvoke(state, config)
+        if kind == "publish":
+            paused = await agent.ainvoke(_decision(), config)
+            assert list(tmp_path.glob("job-*"))
+        assert paused["__interrupt__"]
+        state, config, _ = await prepare("新问题")
+        assert not (await agent.aget_state(config)).next
+        assert len(model.history) == 1
+        if kind == "write":
+            # 模拟取消已生效但 SSE 未开始就断开，下一次请求不能遗留未配对调用。
+            state, config, _ = await prepare("重新提问")
+        result = await agent.ainvoke(state, config)
+        assert result["messages"][-1].text == "新回答"
+        replies = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+        assert [m.tool_call_id for m in replies] == [c["id"] for c in calls]
+        assert all(m.status == "error" and "取消" in m.text and tool_outcome(m) == "cancelled" for m in replies)
+        assert not list(tmp_path.glob("job-*")) and not list(tmp_path.rglob("*.txt"))
+
+    asyncio.run(run())
+
+
+def test_rejected_target_is_blocked_only_for_this_turn(scripted, tmp_path):
+    def write(path, content, i):
+        return AIMessage("", tool_calls=[_file("write_file", path, content, i)])
+
+    scripted(
+        write("a.txt", "a", "1"), write("./a.txt", "changed", "2"),
+        AIMessage("", tool_calls=[_file("append_file", "a.txt", "again", "3"), _file("write_file", "b.txt", "ok", "4")]),
+        AIMessage("完成"), write("a.txt", "new", "5"), AIMessage("完成"),
+    )
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        await agent.ainvoke(_input(), _CONFIG)
+        paused = await agent.ainvoke(_decision("reject"), _CONFIG)
+        actions = paused["__interrupt__"][0].value["action_requests"]
+        assert [a["args"]["filename"] for a in actions] == ["b.txt"]
+        result = await agent.ainvoke(_decision(), _CONFIG)
+        assert len([m for m in result["messages"] if m.type == "tool" and m.status == "error"]) == 3
+        root = tmp_path / "test/demo"
+        assert not (root / "a.txt").exists() and (root / "b.txt").read_text() == "ok"
+        assert (await agent.ainvoke(_input("重新写入"), _CONFIG))["__interrupt__"]
+        await agent.ainvoke(_decision(), _CONFIG)
+        assert (root / "a.txt").read_text() == "new"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("path", ["scratch/a.txt", "artifacts/a.txt"])
+def test_append_once_per_version_and_batch(scripted, tmp_path, path):
+    target = tmp_path / "test/demo" / path
+    target.parent.mkdir(parents=True)
+    target.write_text("A")
+
+    def append(*ids, text="B"):
+        return AIMessage("", tool_calls=[_file("append_file", path, text, i) for i in ids])
+
+    scripted(append("1", "2"), append("3"), append("4", text="C"), append("5"), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        result = await agent.ainvoke(_input(), _CONFIG)
+        approvals = []
+        while result.get("__interrupt__"):
+            actions = result["__interrupt__"][0].value["action_requests"]
+            approvals.extend(a["args"]["content"] for a in actions)
+            result = await agent.ainvoke(_decision(), _CONFIG)
+        assert approvals == ([] if path.startswith("scratch/") else ["B", "C", "B"])
+        assert target.read_text() == "ABCB"
+        replies = {m.tool_call_id: m for m in result["messages"] if m.type == "tool"}
+        assert {i for i, msg in replies.items() if msg.status == "error"} == {"2", "3"}
+        assert all("重复" in replies[i].text for i in ["2", "3"])
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(("name", "args", "filename"), [
+    ("deck_create", {}, "deck.pptx"),
+    ("document_create", {"output_name": "artifacts/report"}, "artifacts/report.docx"),
+    ("workbook_create", {}, "workbook.xlsx"),
+    ("template_fill", {"attachment_id": "a", "output_name": "x.md"}, "x.docx"),
+    ("template_fill", {"attachment_id": "a"}, "filled_notes.docx"),
+    ("artifact_export", {"source": "scratch/a.md", "format": "PDF"}, "a_export.pdf"),
+])
+def test_rejection_follows_actual_output_path(name, args, filename):
+    state = _input()
+    state["attachments"] = [{"attachment_id": "a", "source_path": "notes.docx"}]
+    state["messages"].extend([
+        AIMessage("", tool_calls=[_call(name, args)]),
+        ToolMessage(f"User rejected the tool call for `{name}` with id one.", name=name, tool_call_id="one", status="error"),
+    ])
+    policy = ToolPolicy(registry.skill_bindings(), has_store=False)
+    assert policy.denial_reason(state, _file("write_file", filename, "x", "two"))
+    assert policy.denial_reason(state, _call("read_file", {"filename": filename})) is None
+
+
+def test_failed_append_can_retry_after_creation_and_on_next_turn(scripted, tmp_path):
+    def action(name):
+        return AIMessage("", tool_calls=[_file(name, "scratch/retry.txt", "B", "same-id")])
+
+    scripted(action("append_file"), action("write_file"), action("append_file"), AIMessage("完成"), action("append_file"), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        result = await agent.ainvoke(_input(), _CONFIG)
+        assert [m.status for m in result["messages"] if m.type == "tool"] == ["error", "success", "success"]
+        await agent.ainvoke(_input("再次追加"), _CONFIG)
+        assert (tmp_path / "test/demo/scratch/retry.txt").read_text() == "BBB"
+
+    asyncio.run(run())
+
+
+def test_duplicate_stays_blocked_while_other_approval_is_pending(scripted, tmp_path):
+    target = tmp_path / "test/demo/a.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text("A")
+    scripted(
+        AIMessage("", tool_calls=[_file("append_file", "a.txt", "B", "1")]),
+        AIMessage("", tool_calls=[_file("append_file", "a.txt", "B", "2"), _file("write_file", "b.txt", "C", "3")]),
+        AIMessage("完成"),
+    )
+
+    async def run():
+        saver = InMemorySaver()
+        agent = graph.build_graph(saver)
+        await agent.ainvoke(_input(), _CONFIG)
+        paused = await agent.ainvoke(_decision(), _CONFIG)
+        assert [a["args"]["filename"] for a in paused["__interrupt__"][0].value["action_requests"]] == ["b.txt"]
+        target.write_text("external")
+        result = await graph.build_graph(saver).ainvoke(_decision(), _CONFIG)
+        assert not result.get("__interrupt__")
+        assert target.read_text() == "external" and target.with_name("b.txt").read_text() == "C"
+
+    asyncio.run(run())
+
+
+def test_cancel_keeps_completed_parallel_receipt(scripted, monkeypatch, tmp_path):
+    from app.web.services.assistant import chat
+
+    scripted(AIMessage("", tool_calls=[
+        _file("write_file", "scratch/done.txt", "ok", "done"),
+        _call("ask_clarification", {"questions": [{"id": "q", "question": "格式？"}]}, "pending"),
+    ]), AIMessage("新回答"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        monkeypatch.setattr(chat, "get_graph", lambda: agent)
+        args = dict(user_id=1, session_id="parallel", kb=None)
+        state, config, _ = await chat.prepare_chat(query="上一轮", **args)
+        assert (await agent.ainvoke(state, config))["__interrupt__"]
+        state, config, _ = await chat.prepare_chat(query="新问题", **args)
+        result = await agent.ainvoke(state, config)
+        replies = [m for m in result["messages"] if m.type == "tool"]
+        assert [(m.tool_call_id, m.status) for m in replies] == [("done", "success"), ("pending", "error")]
+        assert (tmp_path / "u1/parallel/scratch/done.txt").read_text() == "ok"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind", ["empty", "error", "rejected"])
+def test_receipt_outcomes_in_stream_history_and_completion(scripted, kind):
+    from app.engine.assistant.events import stream_assistant
+    from app.engine.trace import end_request, start_request
+    from app.web.services.assistant.read_models import build_history
+
+    call = {
+        "empty": _call("list_files", {}),
+        "error": _call("read_file", {"filename": "missing.md"}),
+        "rejected": _file("write_file", "no.md", "no", "one"),
+    }[kind]
+    scripted(AIMessage("", tool_calls=[call]), AIMessage("回答"))
+
+    async def run():
+        graph_instance = graph.build_graph(InMemorySaver())
+        data = _input()
+        if kind == "rejected":
+            assert (await graph_instance.ainvoke(data, _CONFIG))["__interrupt__"]
+            data = _decision("reject")
+        metrics = start_request("test-skill", "回执")
+        try:
+            events = [e async for e in stream_assistant(graph_instance, data, _CONFIG, "test-skill")]
+            assert [e["outcome"] for e in events if e["type"] == "tool"] == [kind]
+            snapshot = await graph_instance.aget_state(_CONFIG)
+            assert build_history(snapshot.values["messages"])[-1]["steps"][-1]["outcome"] == kind
+            steps = [s for s in metrics.steps if s.kind == "tool"]
+            if kind == "rejected":
+                assert not steps
+                completion.check_completion.assert_not_awaited()
+            else:
+                assert [s.meta["outcome"] for s in steps] == [kind]
+                assert tool_outcome(completion.check_completion.await_args.args[1][0]) == kind
+        finally:
+            end_request()
+
+    asyncio.run(run())
+
+
+def test_correct_answer_from_workbook_without_rewriting(scripted, tmp_path):
+    sheet = {"name": "数据", "columns": [{"header": "件数"}], "rows": [[12], [30]], "footer_rows": [[42]]}
+    create = AIMessage("", tool_calls=[_call("workbook_create", {"workbook": {"sheets": [sheet]}}, "create")])
+    scripted(_load("spreadsheet"), create, AIMessage("合计 24 件"), AIMessage("合计 42 件"))
+    completion.check_completion.return_value = completion.StopDecision(allow=False, reason="数据!A4 为 42，只更正回答")
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        paused = await agent.ainvoke(_input("生成表格并报告总数"), _CONFIG)
+        assert paused["__interrupt__"]
+        result = await agent.ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), _CONFIG)
+        assert result["messages"][-1].text == "合计 42 件"
+        assert len(list(tmp_path.rglob("*.xlsx"))) == 1
+        completion.check_completion.assert_awaited_once()
+        _, tools, answer = completion.check_completion.await_args.args
+        assert answer == "合计 24 件"
+        assert "数据!A4 件数 [@] 42" in tools[-1].artifact["verification"]["summary"]
 
     asyncio.run(run())

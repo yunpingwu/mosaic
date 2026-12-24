@@ -72,10 +72,12 @@ export interface IngestionTaskInfo {
   finished_at: string | null
 }
 
+export type ToolOutcome = 'success' | 'empty' | 'unchanged' | 'partial' | 'pending' | 'rejected' | 'cancelled' | 'error' | 'unknown'
+
 /** 处理过程时间线里的一步：思考（thought）或工具结果（tool），按到达顺序穿插 */
 export type StepItem =
   | { type: 'thought'; content: string }
-  | { type: 'tool'; name: string; content?: string }
+  | { type: 'tool'; name: string; content?: string; id?: string; outcome?: ToolOutcome }
 
 /** 知识库引用来源（done 事件与 /history 回显带回），用于回答下方来源卡片 */
 export interface Citation {

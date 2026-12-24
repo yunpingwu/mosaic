@@ -227,3 +227,16 @@ def test_edit_file_missing_old_string_returns_hint(tmp_path, monkeypatch) -> Non
         files.edit_file, filename="a.md", old_string="不存在", new_string="x", workspace="u1", task_id="t1"
     )
     assert "read_file" in hint
+
+
+def test_text_verification_uses_disk_digest(tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    args = {"filename": "artifacts/a.txt", "workspace": "u", "task_id": "t"}
+    _, written = asyncio.run(files.write_file.coroutine(content="甲", **args))
+    _, appended = asyncio.run(files.append_file.coroutine(content="乙", **args))
+    assert written["verification"]["checks"]["content_match"]
+    assert appended["verification"]["checks"]["content_match"]
+    monkeypatch.setattr(files, "_replace_text", lambda path, content: path.write_text("错"))
+    _, edited = asyncio.run(files.edit_file.coroutine(old_string="乙", new_string="丙", **args))
+    assert not edited["verification"]["checks"]["content_match"]
+    assert edited["verification"]["issues"]

@@ -12,7 +12,6 @@ import json
 import re
 from typing import Annotated
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from app.engine.assistant.search.dense import (
@@ -27,6 +26,7 @@ from app.engine.assistant.search.store import (
 from app.engine.assistant.search.store import (
     list_chapters as _list_chapters,
 )
+from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
@@ -220,6 +220,8 @@ def _build_artifact(
             }
         )
     artifact = {
+        "type": "knowledge_search",
+        "count": len(records),
         "kb_id": kb_id,
         "kb_name": kb_name,
         "query": query,
@@ -353,11 +355,11 @@ def _rrf_merge_multi(scope_hits: list[tuple[dict, list[dict]]], k: int = 10) -> 
     return sorted(scores.values(), key=lambda item: item["rrf_score"], reverse=True)
 
 
-@tool
+@receipt_tool
 async def knowledge_list(
     kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
     default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """列出当前用户可访问的知识库；需要选库或确认范围时先调用它。
 
     返回每个库的名称、kb_id、已入库文档数与默认标记。检索时把 kb_id 传给
@@ -365,7 +367,7 @@ async def knowledge_list(
     """
     catalog = [entry for entry in (kb_catalog or []) if entry.get("kb_id")]
     if not catalog:
-        return "（当前账号还没有知识库；请先在知识库页创建并上传资料）"
+        return "（当前账号还没有知识库；请先在知识库页创建并上传资料）", {"type": "knowledge_list", "empty": True, "count": 0}
     lines: list[str] = []
     for index, entry in enumerate(catalog, start=1):
         mark = "【默认】" if entry["kb_id"] == default_kb_id else ""
@@ -373,10 +375,10 @@ async def knowledge_list(
             f"{index}. 《{entry['name']}》{mark}："
             f"{entry.get('document_count') or 0} 份文档，kb_id={entry['kb_id']}"
         )
-    return wrap_untrusted("\n".join(lines), "知识库目录")
+    return wrap_untrusted("\n".join(lines), "知识库目录"), {"type": "knowledge_list", "count": len(catalog)}
 
 
-@tool(response_format="content_and_artifact")
+@receipt_tool
 async def knowledge_search(
     query: str | None = None,
     kb_id: str | None = None,
@@ -470,7 +472,9 @@ async def knowledge_search(
     # 送入模型前截断后的条数（补拉的代码块不计入，另由 meta.chunk_ids 体现）
     mark_tool(kept=len(hits))
     if not hits:
-        return "（未检索到相关片段，请把 query 补全为自包含问句或去掉章节限定）", {}
+        return "（未检索到相关片段，请把 query 补全为自包含问句或去掉章节限定）", {
+            "type": "knowledge_search", "count": 0, "empty": True, "kb_ids": kb_ids,
+        }
 
     mark_tool(chunk_ids=_hit_chunk_ids(hits))
     content = _format_hits(hits)
@@ -486,12 +490,12 @@ async def knowledge_search(
     )
 
 
-@tool
+@receipt_tool
 async def knowledge_outline(
     kb_id: str | None = None,
     kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
     default_kb_id: Annotated[str | None, InjectedState("default_kb_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """列出知识库「章 → 节」结构，供目录查询或按章规划检索范围。
 
     单个知识点问答应直接调用 knowledge_search；chapter 过滤参数必须使用本工具返回的原文。
@@ -499,7 +503,7 @@ async def knowledge_outline(
     catalog = [dict(entry) for entry in (kb_catalog or []) if entry.get("collection_name")]
     entry, error = _resolve_scope(kb_id, catalog, default_kb_id)
     if error:
-        return error
+        return error, {}
     try:
         chapters = _list_chapters(entry["collection_name"])
     except Exception as exc:
@@ -507,7 +511,7 @@ async def knowledge_outline(
         logger.warning(f"knowledge_outline({entry['name']}) 失败: {exc}")
         raise RuntimeError(f"章节结构查询失败: {type(exc).__name__}: {exc}") from exc
     if not chapters:
-        return f"（《{entry['name']}》未查到章节结构，可能知识库尚未解析入库）"
+        return f"（《{entry['name']}》未查到章节结构，可能知识库尚未解析入库）", {"type": "knowledge_outline", "empty": True, "count": 0}
 
     lines: list[str] = [f"《{entry['name']}》"]
     for item in chapters:
@@ -516,6 +520,6 @@ async def knowledge_outline(
         lines.append(f"- {chapter}" + (f"（{'、'.join(sections)}）" if sections else ""))
     logger.info(f"knowledge_outline({entry['name']}): 共 {len(chapters)} 章")
     # 章节名来自 PDF 解析产物（不可信文本），与检索片段同规格包边界
-    return wrap_untrusted("\n".join(lines), "章节")
+    return wrap_untrusted("\n".join(lines), "章节"), {"type": "knowledge_outline", "count": len(chapters), "kb_id": entry["kb_id"]}
 
 

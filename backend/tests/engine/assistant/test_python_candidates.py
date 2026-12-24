@@ -45,3 +45,17 @@ def test_new_names_and_partial_publish(tmp_path, monkeypatch):
     assert (dest / "a-1").read_bytes() == b"new"
     assert (dest / "a").read_bytes() == b"old"
     assert (dest / "b").read_bytes() == b"concurrent"
+
+
+def test_long_log_keeps_final_calculation_within_limit():
+    import subprocess
+    import sys
+    import time
+
+    from app.engine.assistant.sandbox import runner
+
+    code = "import sys; sys.stderr.write('start' + 'x' * 100000 + 'total=42')"
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        _, log, truncated = runner._read(proc, time.monotonic() + 5, None)
+    assert truncated and len(log) == runner.LOG_LIMIT
+    assert log.startswith("start") and log.endswith("total=42")

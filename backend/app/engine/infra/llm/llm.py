@@ -78,7 +78,7 @@ def get_llm_client(
 def bind_structured_output(client: Any, schema: Any, *, provider: str | None = None) -> Any:
     """按供应商选择结构化输出方式并绑定到 Chat 模型。
 
-    预留入口：当前生产链路未使用（只有测试钉住两家供应商的方法差异）；
+    完成检查等调用复用此入口；
     后续接入结构化输出时统一走这里，不要在调用方手写 method。
     """
     module = _provider_module(provider)

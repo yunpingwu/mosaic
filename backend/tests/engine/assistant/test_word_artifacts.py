@@ -107,7 +107,7 @@ def test_hidden_sources(sample):
         with pytest.raises(ValueError):
             web.raw_file("demo", 1, name)
     assert [f["rel_path"] for f in web.files("demo", 1)] == [NAME]
-    assert ".artifacts" not in asyncio.run(files.list_files.coroutine(**SCOPE))
+    assert ".artifacts" not in asyncio.run(files.list_files.ainvoke(SCOPE))
 
 
 def test_failure_projection(sample):

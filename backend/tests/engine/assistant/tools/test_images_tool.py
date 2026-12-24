@@ -72,7 +72,7 @@ def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None
     data = _png_bytes()
     ref, asset_id = _attachment_ref(tmp_path, filename="pic.png", data=data)
 
-    first = asyncio.run(
+    first, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
@@ -80,7 +80,7 @@ def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None
             task_id="t1",
         )
     )
-    second = asyncio.run(
+    second, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
@@ -110,7 +110,7 @@ def test_import_kb_image_reads_minio_and_checks_catalog(tmp_path, monkeypatch) -
     monkeypatch.setattr(image_tools.minio_client, "open_object", fake_open)
     catalog = [{"kb_id": _KB, "name": "资料库", "collection_name": "tb_x", "document_count": 1}]
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=catalog,
@@ -134,7 +134,7 @@ def test_import_kb_image_rejects_foreign_kb(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(image_tools.minio_client, "open_object", fail_open)
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=[{"kb_id": "kb_other"}],
@@ -151,7 +151,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
     monkeypatch.setattr(image_tools.minio_client, "open_object", lambda _key: None)
     catalog = [{"kb_id": _KB}]
 
-    missing = asyncio.run(
+    missing, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=catalog,
@@ -159,7 +159,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
             task_id="t1",
         )
     )
-    arbitrary = asyncio.run(
+    arbitrary, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source="https://example.com/a.png",
             kb_catalog=catalog,
@@ -167,7 +167,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
             task_id="t1",
         )
     )
-    malformed_kb = asyncio.run(
+    malformed_kb, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source="/kb-images/not-valid",
             kb_catalog=catalog,
@@ -175,7 +175,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
             task_id="t1",
         )
     )
-    malformed_attachment = asyncio.run(
+    malformed_attachment, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source="attachment:oops",
             attachments=[],
@@ -194,7 +194,7 @@ def test_import_webp_converted_to_png(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
     ref, asset_id = _attachment_ref(tmp_path, filename="pic.webp", data=_webp_bytes())
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
@@ -214,7 +214,7 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
     monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
     ref, asset_id = _attachment_ref(tmp_path, filename="bad.png", data=b"not-an-image")
 
-    bad = asyncio.run(
+    bad, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
@@ -226,7 +226,7 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
 
     good_ref, good_asset = _attachment_ref(tmp_path / "good", filename="ok.png", data=_png_bytes())
     monkeypatch.setattr(image_tools, "MAX_IMAGE_BYTES", 10)
-    oversize = asyncio.run(
+    oversize, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{good_asset}",
             attachments=[good_ref],
@@ -237,7 +237,7 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
     assert "超过" in oversize
 
     monkeypatch.setattr(image_tools, "MAX_IMAGE_BYTES", 20 * 1024 * 1024)
-    unknown = asyncio.run(
+    unknown, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:img_ffffffffffff",
             attachments=[good_ref],
@@ -254,7 +254,7 @@ def test_import_rejects_malicious_attachment_uri(tmp_path, monkeypatch) -> None:
     outside.write_bytes(_png_bytes())
     ref, asset_id = _attachment_ref(tmp_path, filename="x.png", data=b"", uri="../evil.png")
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         image_tools.image_import.coroutine(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],

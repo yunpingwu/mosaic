@@ -49,12 +49,17 @@ def resolve(root: Path, name: str) -> Path:
 
 
 def digest(path: Path) -> str | None:
+    state = file_hash(path)
+    return state.hexdigest() if state else None
+
+
+def file_hash(path: Path):
     if not path.exists():
         return None
     if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError("仅支持普通文件")
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        return hashlib.file_digest(stream, "sha256")
 
 
 def receipt(root: Path, path: Path, before: str | None) -> dict:

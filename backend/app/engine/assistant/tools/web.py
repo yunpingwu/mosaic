@@ -15,10 +15,10 @@ from urllib.parse import urlparse
 import httpx
 import httpx2
 import trafilatura
-from langchain_core.tools import tool
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.config import llm_config, web_search_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
@@ -33,8 +33,8 @@ _USER_AGENT = "mosaic/0.1 (personal assistant)"
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost")
 
 
-async def _search_web(query: str, count: int | None = None) -> list[dict]:
-    """调用百炼 WebSearch MCP，返回 [{title, url, content}]；链路故障抛 RuntimeError。"""
+async def _search_web(query: str, count: int | None = None) -> list[dict] | None:
+    """调用百炼 WebSearch MCP，空列表表示未命中，None 表示明确失败，链路故障抛 RuntimeError。"""
     if not llm_config.api_key:
         logger.warning("未配置 ALIBABA_API_KEY，联网搜索不可用")
         raise RuntimeError("联网搜索未启用：未配置 ALIBABA_API_KEY")
@@ -45,8 +45,13 @@ async def _search_web(query: str, count: int | None = None) -> list[dict]:
             async with ClientSession(streams[0], streams[1]) as session:
                 await session.initialize()
                 result = await session.call_tool(web_search_config.tool_name, {"query": query, "count": count})
-                text = "".join(getattr(b, "text", "") for b in result.content)
-                data = json.loads(text)
+                if result.isError:
+                    return None
+                data = getattr(result, "structuredContent", None)
+                if data is None:
+                    data = json.loads("".join(getattr(b, "text", "") for b in result.content))
+                if not isinstance(data, dict) or not isinstance(data.get("pages"), list):
+                    raise RuntimeError("MCP 搜索响应缺少有效的 pages")
                 return [
                     {
                         "title": p.get("title", ""),
@@ -124,12 +129,14 @@ async def _fetch_html(url: str) -> str:
             return b"".join(chunks).decode(encoding, errors="replace")
 
 
-@tool
-async def web_search(query: str) -> str:
+@receipt_tool
+async def web_search(query: str) -> tuple[str, dict]:
     """联网搜索补充外部资料（知识库未覆盖时才用）；query 宜简短有效。"""
     results = await _search_web(query)
+    if results is None:
+        return "MCP 搜索服务返回执行错误，未取得搜索结果。请检查查询条件或改用其他来源。", {}
     if not results:
-        return "（未搜索到相关结果）"
+        return "（未搜索到相关结果）", {"type": "web_search", "empty": True, "count": 0}
 
     lines: list[str] = []
     for i, item in enumerate(results, start=1):
@@ -141,11 +148,11 @@ async def web_search(query: str) -> str:
 
     logger.info(f"web_search({query!r}) → {len(results)} 条")
     # 网页摘要不可控，整块进外部资料边界（见 app/engine/core/safety.py）
-    return wrap_untrusted("\n\n".join(lines), "网页")
+    return wrap_untrusted("\n\n".join(lines), "网页"), {"type": "web_search", "count": len(results)}
 
 
-@tool
-async def web_fetch(url: str) -> str:
+@receipt_tool
+async def web_fetch(url: str) -> tuple[str, dict]:
     """抓取一个已知 URL 的正文（Markdown），用于用户给了链接或搜索命中后细读。
 
     只支持 http/https 公网页面；不要用它做站内搜索，也不要抓需要登录的页面。
@@ -154,7 +161,7 @@ async def web_fetch(url: str) -> str:
     try:
         await _validate_url(url)
     except ValueError as exc:
-        return f"（URL 不可抓取：{exc}）"
+        return f"（URL 不可抓取：{exc}）", {}
     try:
         html = await _fetch_html(url)
     except Exception as exc:
@@ -177,11 +184,12 @@ async def web_fetch(url: str) -> str:
         logger.warning(f"web_fetch({url!r}) 正文提取失败: {exc}")
         raise RuntimeError(f"网页正文提取失败: {type(exc).__name__}: {exc}") from exc
     if not text or not text.strip():
-        return "（未能从该网页提取正文；可能需要登录、是动态页面或只有附件）"
+        return "（未能从该网页提取正文；可能需要登录、是动态页面或只有附件）", {}
 
     text = text.strip()
-    if len(text) > _FETCH_MAX_CHARS:
+    truncated = len(text) > _FETCH_MAX_CHARS
+    if truncated:
         text = text[:_FETCH_MAX_CHARS] + "\n\n…（正文过长，已截断）"
     mark_tool(url=url, chars=len(text))
     logger.info(f"web_fetch({url!r}) → {len(text)} 字符")
-    return wrap_untrusted(f"来源：{url}\n\n{text}", "网页")
+    return wrap_untrusted(f"来源：{url}\n\n{text}", "网页"), {"type": "web_fetch", "chars": len(text), "truncated": truncated}

@@ -8,6 +8,7 @@ from app.engine.assistant.turn_artifacts import artifact_refs_from_tool
 from app.engine.core import thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
+from app.engine.core.tool_outcome import tool_outcome
 from app.web.repo.assistant import list_threads
 from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
 
@@ -129,7 +130,7 @@ def build_history(messages: list) -> list[dict]:
                         content = Path(full_path).read_text(encoding="utf-8")
                     except OSError:
                         pass
-                pending_steps.append({"type": "tool", "name": tm_name, "content": str(content)})
+                pending_steps.append({"type": "tool", "name": tm_name, "content": str(content), "outcome": tool_outcome(m)})
                 for citation in artifact.get("citations") or ():
                     if not isinstance(citation, dict):
                         continue

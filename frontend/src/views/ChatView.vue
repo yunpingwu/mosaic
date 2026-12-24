@@ -23,13 +23,18 @@ import {
 } from '../api/chat'
 import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, PreviewDescriptor, ProductFile } from '../api/chat'
 import { API_BASE_URL } from '../api/http'
-import type { Citation, HistoryMessage, StepItem, TurnArtifact } from '../api/types'
+import type { Citation, HistoryMessage, StepItem, ToolOutcome, TurnArtifact } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
 import { useAssistantStore } from '../stores/assistant'
 import { useAuthStore } from '../stores/auth'
 import { useKnowledgeStore } from '../stores/knowledge'
 import type { KnowledgeBase } from '../stores/knowledge'
 import { useModelsStore } from '../stores/models'
+
+const outcomeLabels: Record<ToolOutcome, string> = {
+  success: '成功', empty: '无结果', unchanged: '未变化', partial: '部分完成', pending: '待发布',
+  rejected: '已拒绝', cancelled: '已取消', error: '执行失败', unknown: '结果未确认',
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -987,7 +992,12 @@ function buildHandlers(pending: ChatMsg) {
       scheduleRender(pending)
       void scrollToBottom()
     },
-    onDone: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[]) => {
+    onAnswerReset: () => {
+      pending.content = ''
+      flushRender(pending)
+    },
+    onDone: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[], answer?: string) => {
+      if (answer !== undefined) pending.content = answer
       currentSessionId.value = sessionId
       sessionStarted.value = true
       // done 才带回完整引用表：补进消息并立即重渲染，回答里的 [短 id] 才能变成来源编号
@@ -1029,12 +1039,14 @@ function buildHandlers(pending: ChatMsg) {
       if (last && last.type === 'thought') last.content += content
       else steps.push({ type: 'thought', content })
     },
-    onTool: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string }) => {
-      // 只承接已完成的结果（后端只给 search_textbook 推 done），不再出现"运行中…"占位
-      if (info.status === 'done' && info.content) {
-        const steps = (pending.steps ??= [])
-        steps.push({ type: 'tool', name: info.name, content: info.content })
-      }
+    onTool: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string; outcome?: ToolOutcome }) => {
+      if (info.status !== 'done') return
+      const steps = (pending.steps ??= [])
+      const step: StepItem = { type: 'tool', name: info.name, content: info.content, id: info.id, outcome: info.outcome }
+      // Python 发布确认沿用原消息 ID，更新待发布记录。
+      const index = info.id ? steps.findIndex(s => s.type === 'tool' && s.id === info.id) : -1
+      if (index < 0) steps.push(step)
+      else steps[index] = step
     },
   }
 }
@@ -1318,7 +1330,10 @@ onBeforeUnmount(() => {
                     <details v-if="msg.steps && msg.steps.length" class="tool-log">
                       <summary>处理过程（{{ msg.steps.length }}）</summary>
                       <div v-for="(s, si) in msg.steps" :key="si" class="step-item">
-                        <code v-if="s.type === 'tool'" class="tool-name">{{ s.name }}</code>
+                        <template v-if="s.type === 'tool'">
+                          <code class="tool-name">{{ s.name }}</code>
+                          <span v-if="s.outcome" class="step-tag">{{ outcomeLabels[s.outcome] }}</span>
+                        </template>
                         <span v-else class="step-tag">思考</span>
                         <pre class="tool-result">{{ s.content }}</pre>
                       </div>

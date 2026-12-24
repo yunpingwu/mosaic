@@ -1,6 +1,6 @@
 """助手事件流：消费图执行，产出领域事件。
 
-这里只产出 ``thought`` / ``token`` / ``tool`` / ``ask_confirm`` / ``ask_clarify`` / ``done``
+这里只产出 ``thought`` / ``token`` / ``answer_reset`` / ``tool`` / ``ask_confirm`` / ``ask_clarify`` / ``done``
 这类领域事件，不拼 ``data: ...`` 帧，也不 import FastAPI。图由调用方注入（而不是读全局
 单例），这样 web 层可以换假图做单测，助手也不需要知道 checkpointer 的装配方式。
 """
@@ -12,12 +12,14 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+from langchain_core.messages import ToolMessage
 from langgraph.types import Command
 
 from app.engine.assistant.turn_artifacts import artifact_refs_from_tool, collect_artifacts, current_turn_messages
 from app.engine.core import logger
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
+from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import get_metrics, mark_stage
 
 
@@ -43,10 +45,18 @@ async def stream_assistant(
             mark_stage("llm_first_event_ms", (time.perf_counter() - t0) * 1000)
             first_event = True
 
-    async for chunk, meta in graph.astream(
-        assistant_input, config=config, stream_mode="messages", durability="sync"
+    async for mode, payload in graph.astream(
+        assistant_input, config=config, stream_mode=["messages", "custom"], durability="sync"
     ):
-        node = (meta or {}).get("langgraph_node")
+        if mode == "custom":
+            if payload == "answer_reset":
+                yield {"type": "answer_reset"}
+            if not isinstance(payload, ToolMessage):
+                continue
+            chunk, node = payload, "tools"
+        else:
+            chunk, meta = payload
+            node = (meta or {}).get("langgraph_node")
         if node == "model":
             # 工具调用回合：模型先"说"的一段（如「已定位到相关章节…我再取回代码」）放在 content，
             real_calls = [tc for tc in (getattr(chunk, "tool_call_chunks", None) or []) if tc.get("name")]
@@ -70,11 +80,8 @@ async def stream_assistant(
                     # 首个回答正文 token 距开始执行的延迟（首 token 延迟）
                     mark_stage("llm_first_token_ms", (time.perf_counter() - t0) * 1000)
                     first_token = True
-                metrics = get_metrics()
-                if metrics is not None:
-                    metrics.answer_content += str(speech)
                 yield {"type": "token", "content": speech}
-        elif node == "tools":
+        elif node == "tools" or (isinstance(chunk, ToolMessage) and node == "HumanInTheLoopMiddleware.after_model"):
             # 工具结果：前端展示。展示走 artifact 的干净原文 / 剥掉边界标记（与 /history 回显同一策略）：
             # 模型侧 content 已包外部资料边界、带随机串，不该漏给用户看（见 app/engine/core/safety.py）
             tm_name = getattr(chunk, "name", None)
@@ -83,10 +90,8 @@ async def stream_assistant(
                 artifact = getattr(chunk, "artifact", None) or {}
                 display = artifact.get("content") or strip_boundary(getattr(chunk, "content", "") or "")
                 event = {"type": "tool", "status": "done", "name": tm_name, "content": display}
-                if getattr(chunk, "status", None) == "error":
-                    event["outcome"] = "error"
-                elif artifact.get("type") == "python_pending":
-                    event["outcome"] = "pending"
+                event["outcome"] = tool_outcome(chunk)
+                event["id"] = getattr(chunk, "id", None)
                 yield event
                 for ref in artifact_refs_from_tool(chunk):
                     if ref["rel_path"] in emitted:
@@ -147,9 +152,15 @@ async def stream_assistant(
         # 引用卡片与产物都从 checkpoint 的本轮消息回溯：确认中断后续跑时旧工具消息不会重放，
         # 只看流里的增量会漏掉确认前的检索证据与写文件结果。
         messages = (snapshot.values or {}).get("messages") or []
+        # 纠错前的流式正文只作过程展示，最终答案以持久化的本轮末条消息为准。
+        turn = current_turn_messages(messages)
+        if turn and turn[-1].type == "ai" and not getattr(turn[-1], "tool_calls", None):
+            done_event["answer_content"] = turn[-1].text
+            if metrics is not None:
+                metrics.answer_content = turn[-1].text
         done_event["citations"] = _turn_citations(messages)
-        done_event["artifacts"] = collect_artifacts(current_turn_messages(messages))
-        for message in current_turn_messages(messages):
+        done_event["artifacts"] = collect_artifacts(turn)
+        for message in turn:
             if getattr(message, "name", None) == "run_python":
                 for ref in artifact_refs_from_tool(message):
                     if ref["rel_path"] not in emitted:
@@ -162,7 +173,6 @@ async def stream_assistant(
                 {
                     "request_id": metrics.request_id,
                     "retrieved_chunk_ids": list(metrics.retrieved_chunk_ids),
-                    "answer_content": metrics.answer_content,
                 }
             )
         yield done_event

@@ -18,7 +18,7 @@ def test_knowledge_outline_formatting(monkeypatch) -> None:
         ]
 
     monkeypatch.setattr(knowledge, "_list_chapters", _fake_list)
-    out = asyncio.run(
+    out, _ = asyncio.run(
         knowledge.knowledge_outline.coroutine(kb_catalog=[_KB], default_kb_id="kb_c")
     )
     assert "《C语言程序设计》" in out
@@ -28,7 +28,7 @@ def test_knowledge_outline_formatting(monkeypatch) -> None:
 
 def test_knowledge_outline_empty(monkeypatch) -> None:
     monkeypatch.setattr(knowledge, "_list_chapters", lambda _: [])
-    out = asyncio.run(
+    out, _ = asyncio.run(
         knowledge.knowledge_outline.coroutine(
             kb_catalog=[{**_KB, "kb_id": "kb_x", "collection_name": "tb_x"}],
             default_kb_id="kb_x",
@@ -44,7 +44,7 @@ def test_knowledge_outline_output_is_bounded(monkeypatch) -> None:
         "_list_chapters",
         lambda _: [{"chapter": "第1章 绪论", "sections": ["1.1 概述"]}],
     )
-    out = asyncio.run(
+    out, _ = asyncio.run(
         knowledge.knowledge_outline.coroutine(kb_catalog=[_KB], default_kb_id="kb_c")
     )
 
@@ -54,7 +54,7 @@ def test_knowledge_outline_output_is_bounded(monkeypatch) -> None:
 
 def test_knowledge_outline_without_kb_returns_hint() -> None:
     """没有知识库：不查 Milvus，返回一句提示。"""
-    out = asyncio.run(knowledge.knowledge_outline.coroutine())
+    out, _ = asyncio.run(knowledge.knowledge_outline.coroutine())
     assert "还没有知识库" in out
 
 

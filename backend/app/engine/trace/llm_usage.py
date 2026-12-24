@@ -10,9 +10,11 @@ from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import ToolMessage
 from langchain_core.tracers.context import register_configure_hook
 
 from app.engine.config import budget_config
+from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace.composition import measure
 from app.engine.trace.entities import LLMStep, ToolStep
 from app.engine.trace.payload import build_llm_input, build_llm_output, build_tokens, build_tool_result, extract_usage
@@ -166,6 +168,8 @@ class LLMMetricsCallbackHandler(BaseCallbackHandler):
         if step is None:
             return
         step.result = build_tool_result(output)
+        if isinstance(output, ToolMessage):
+            step.meta["outcome"] = tool_outcome(output)
         tool_call_id = getattr(output, "tool_call_id", None)
         if tool_call_id:
             # ToolMessage 是精确来源，覆盖 start 时的认领猜测

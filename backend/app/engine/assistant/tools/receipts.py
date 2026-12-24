@@ -1,8 +1,15 @@
 """带回执的异步工具。业务函数返回 (说明, 回执)，空字典表示可向模型解释的失败。"""
 
-from langchain_core.messages import ToolMessage
+from collections.abc import Iterator
+
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool, ToolException
+
+from app.engine.assistant.turn_artifacts import current_turn_messages
+from app.engine.core.safety import wrap_untrusted
+from app.engine.core.tool_outcome import rejected as rejected
+from app.engine.core.tool_outcome import tool_outcome as tool_outcome
 
 
 class ReceiptTool(StructuredTool):
@@ -12,6 +19,8 @@ class ReceiptTool(StructuredTool):
         content, receipt = await super()._arun(*args, config=config, run_manager=run_manager, **kwargs)
         if not receipt:
             raise ToolException(content)
+        if issues := receipt.get("verification", {}).get("issues"):
+            content += "\n文件已写入，核对发现问题，请先确认再修正：" + wrap_untrusted("；".join(issues), "核对结果")
         return content, receipt
 
 
@@ -19,8 +28,13 @@ def receipt_tool(func):
     return ReceiptTool.from_function(coroutine=func, response_format="content_and_artifact", handle_tool_error=True)
 
 
-def rejected(message: ToolMessage) -> bool:
-    """兼容官方 HITL 拒绝回执和旧的发布拒绝记录。普通执行错误可以修正后再申请。"""
-    return message.artifact == {"type": "python_rejected"} or (
-        message.status == "error" and message.text.startswith(f"User rejected the tool call for `{message.name}` with id ")
-    )
+def turn_receipts(messages: list) -> Iterator[tuple[dict, ToolMessage]]:
+    """本轮逐批配对，避免模型在后续批次复用 tool_call_id 时串用结果。"""
+    calls = {}
+    for msg in current_turn_messages(messages):
+        if isinstance(msg, AIMessage):
+            calls = {c["id"]: c for c in msg.tool_calls}
+        elif isinstance(msg, ToolMessage):
+            call = calls.get(msg.tool_call_id)
+            if call and call["name"] == msg.name:
+                yield call, msg

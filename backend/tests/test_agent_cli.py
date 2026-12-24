@@ -1,6 +1,7 @@
 """真实 Agent 图和内存持久层，仅替换模型，不访问 API 或数据库。"""
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -8,7 +9,7 @@ from langchain_core.messages import AIMessage
 
 from app.agent import cli
 from app.engine.assistant import graph
-from app.engine.assistant.middleware import compaction
+from app.engine.assistant.middleware import compaction, completion
 from app.engine.assistant.tools import files
 from app.engine.trace import get_metrics
 
@@ -20,6 +21,12 @@ class ScriptedModel(GenericFakeChatModel):
 
 def call(name, **args):
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": "c1"}])
+
+
+@pytest.fixture(autouse=True)
+def allow_completion(monkeypatch):
+    decision = completion.StopDecision(allow=True, reason="")
+    monkeypatch.setattr(completion, "check_completion", AsyncMock(return_value=decision))
 
 
 @pytest.fixture
@@ -89,7 +96,7 @@ def test_file_listing_and_final_answer(run, capsys):
     code, _ = run([call("list_files"), AIMessage(content="目录为空")], query="列出文件")
     out = capsys.readouterr().out
     assert code == 0
-    assert out.index("[工具] list_files") < out.index("Agent > 目录为空")
+    assert out.index("[无结果] list_files") < out.index("Agent > 目录为空")
     assert "模型调用 2" in out and "输入 未知 / 输出 未知 tokens" in out
     assert out.count("[上下文 #") == 2 and "本轮调用" in out and "本轮回执" in out
     assert "技能索引" in out and "本轮指令" in out

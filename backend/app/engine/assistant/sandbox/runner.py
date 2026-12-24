@@ -85,8 +85,11 @@ def _read(proc, deadline, cancel):
                     if len(payload) > OUTPUT_LIMIT + 4096:
                         raise ValueError("候选输出超限")
                 else:
-                    truncated |= len(log) + len(chunk) > LOG_LIMIT
-                    log.extend(chunk[: LOG_LIMIT - len(log)])
+                    log.extend(chunk)
+                    if len(log) > LOG_LIMIT:
+                        # 保留开头和末尾的核对结果或异常信息。
+                        truncated = True
+                        del log[LOG_LIMIT // 2 : -(LOG_LIMIT // 2)]
     proc.wait(timeout=max(0, deadline - time.monotonic()))
     return payload, log.decode(errors="replace"), truncated
 

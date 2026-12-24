@@ -32,6 +32,7 @@ from app.engine.assistant.middleware import (
     file_write_needs_review,
     record_turn_instruction,
 )
+from app.engine.assistant.middleware.completion import TaskCompletionMiddleware
 from app.engine.assistant.middleware.human_review import describe_artifact_edit
 from app.engine.assistant.middleware.tool_selection import ToolSelectionMiddleware
 from app.engine.assistant.sandbox import candidates, runtime
@@ -54,6 +55,10 @@ class SingleAttemptMiddleware(ToolRetryMiddleware):
             on_failure=lambda exc: f"操作异常（{type(exc).__name__}），结果未确认。请先核对当前状态，不要重复执行。",
         )
 
+    def _handle_failure(self, tool_name, tool_call_id, exc, attempts_made):
+        message = super()._handle_failure(tool_name, tool_call_id, exc, attempts_made)
+        return message.model_copy(update={"artifact": {"type": "unknown"}})
+
 
 def build_graph(checkpointer=None, store=None):
     """构建问答助手（create_agent 单层 ReAct），返回编译后的图。
@@ -64,7 +69,7 @@ def build_graph(checkpointer=None, store=None):
     # after_model 逆注册序执行，最后注册的先跑——被 HITL interrupt 掐断的调用也能先折叠成本
     if runtime.enabled():
         candidates.sweep()
-    budget_guard = [SessionBudgetMiddleware()] if budget_config.enabled else []
+    budget = SessionBudgetMiddleware() if budget_config.enabled else None
     selection = ToolSelectionMiddleware(ToolPolicy(skill_bindings(), has_store=store is not None))
 
     descriptions = {
@@ -98,6 +103,7 @@ def build_graph(checkpointer=None, store=None):
             ContextBuilderMiddleware(),  # 往轮调用组、最新产物和超限回执只在请求视图处理
             LoopGuardMiddleware(),  # 工具护栏：相同调用第 4 次短路，避免空转
             ToolResultOffloadMiddleware(),  # 大工具结果落盘，state 只留预览+指针
+            TaskCompletionMiddleware(budget),
             ModelCallLimitMiddleware(run_limit=40),  # 护栏：步数上限（到顶 end 收尾）
             *(
                 ToolCallLimitMiddleware(tool_name=name, run_limit=spec.run_limit)
@@ -116,7 +122,7 @@ def build_graph(checkpointer=None, store=None):
                     for name, describe in descriptions.items()
                 }
             ),
-            *budget_guard,  # 护栏：per-session 成本上限（装配位置理由见 middleware/budget.py）
+            *([budget] if budget else []),  # 护栏：per-session 成本上限（装配位置理由见 middleware/budget.py）
         ],
         state_schema=AssistantState,  # 需含 messages(add_messages)
         checkpointer=checkpointer,

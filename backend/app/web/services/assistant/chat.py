@@ -12,9 +12,10 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.messages import HumanMessage
+from langgraph.graph import END
 from langgraph.types import Command
 
-from app.engine.assistant.constants import CANCEL_MARKER
+from app.engine.assistant.cancellation import cancelled_replies
 from app.engine.assistant.events import stream_assistant as _stream_assistant_events
 from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
@@ -47,7 +48,8 @@ async def prepare_chat(
     """
     session_id = session_id or str(uuid.uuid4())
     config = {"configurable": {"thread_id": f"{user_id}:{session_id}"}}
-    snapshot = await get_graph().aget_state(config)
+    graph = get_graph()
+    snapshot = await graph.aget_state(config)
     values = snapshot.values or {}
 
     catalog = [dict(entry) for entry in (kb_catalog or [])]
@@ -106,7 +108,6 @@ async def prepare_chat(
     pending_interrupt = bool(getattr(snapshot, "next", None)) and any(
         task for task in getattr(snapshot, "tasks", ()) if getattr(task, "interrupts", ())
     )
-    assistant_input: dict | Command = state
     if pending_interrupt:
         # 取首个挂起中断的值（用其 type 区分写盘确认与澄清反问）
         interrupt_value: dict | None = None
@@ -118,28 +119,22 @@ async def prepare_chat(
                     break
             if interrupt_value is not None:
                 break
-        pending_count = _hanging_write_count(snapshot)
-        if interrupt_value and interrupt_value.get("type") == "clarify":
-            if clarify_answers is not None:
-                # 用户回应上轮澄清反问：按问题逐一作答，续跑同一线程
-                assistant_input = Command(resume={"answers": clarify_answers})
-            else:
-                # 停在澄清却发来新问题 → 自动取消本轮澄清（返回空答案解锁线程），再正常跑新问题
-                logger.info(f"session {session_id} 停在澄清反问但收到新问题，自动取消本轮澄清")
-                await get_graph().ainvoke(Command(resume={CANCEL_MARKER: True}), config)
-                assistant_input = state
-        elif decision in ("approve", "reject"):
-            # 用户回应上轮确认：对该中断里全部挂起的写盘调用统一生效，续跑同一线程
-            assistant_input = Command(resume={"decisions": [{"type": decision}] * pending_count})
-        else:
-            # 方案A：停在写盘确认却发来新问题 → 自动拒绝本次写盘（解锁线程），再正常跑新问题
-            logger.info(f"session {session_id} 停在写盘确认但收到新问题，自动拒绝本次写盘")
-            await get_graph().ainvoke(
-                Command(resume={"decisions": [{"type": "reject"}] * pending_count}), config
-            )
-            assistant_input = state
+        clarifying = interrupt_value and interrupt_value.get("type") == "clarify"
+        if clarifying and clarify_answers is not None:
+            return Command(resume={"answers": clarify_answers}), config, session_id
+        if not clarifying and decision in ("approve", "reject"):
+            decisions = [{"type": decision}] * _hanging_write_count(snapshot)
+            return Command(resume={"decisions": decisions}), config, session_id
 
-    return assistant_input, config, session_id
+        # END 清除挂起任务并合并已完成的并行写入，不恢复旧模型。
+        await graph.aupdate_state(config, None, as_node=END)
+        snapshot = await graph.aget_state(config)
+
+    # 取消和新轮次写入之间若客户端断开，下次发问仍能补齐回执。
+    stopped = not getattr(snapshot, "next", None) and (getattr(snapshot, "metadata", None) or {}).get("source") == "update"
+    if pending_interrupt or stopped:
+        state["messages"][:0] = cancelled_replies(snapshot.values)
+    return state, config, session_id
 
 
 async def chat_events(

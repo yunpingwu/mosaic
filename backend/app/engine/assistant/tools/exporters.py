@@ -23,6 +23,7 @@ from app.engine.assistant.exporters import (
 )
 from app.engine.assistant.tools import files as file_tools
 from app.engine.assistant.tools.receipts import receipt_tool
+from app.engine.assistant.verification import verify_office
 from app.engine.assistant.word_source import publish_word
 from app.engine.assistant.workspace.changes import digest, receipt
 from app.engine.core import logger
@@ -35,6 +36,15 @@ def _rel_path(output: Path, workspace: str | None, task_id: str | None) -> str:
         return output.relative_to(root).as_posix()
     except ValueError:
         return output.name
+
+
+CREATION_DEFAULTS = {"deck_create": "deck.pptx", "document_create": "report.docx", "workbook_create": "workbook.xlsx"}
+
+
+def creation_name(tool: str, output_name: str) -> str:
+    default = CREATION_DEFAULTS[tool]
+    name = output_name.strip() or default
+    return name if Path(name).suffix else name + Path(default).suffix
 
 
 @receipt_tool
@@ -52,9 +62,7 @@ async def deck_create(
     image/image_text 页的 image 填 image_import 返回的相对路径。
     单页内容超限会返回可修正的提示，按提示拆页/精简后重试。
     """
-    name = output_name.strip() or "deck.pptx"
-    if not Path(name).suffix:
-        name += ".pptx"
+    name = creation_name("deck_create", output_name)
     if Path(name).suffix.lower() != ".pptx":
         return f"（输出文件需以 .pptx 结尾：{output_name!r}）", {}
     try:
@@ -77,6 +85,7 @@ async def deck_create(
         "rel_path": rel_path,
         "filename": output.name,
         "format": "pptx",
+        "verification": verify_office(output, deck),
         "slides": result["slides"],
         "theme": result["theme"],
     }
@@ -100,9 +109,7 @@ async def document_create(
     table/quote/code/image/page_break；image 块填 image_import 返回的相对路径，
     可选 caption 与 width_cm(4-16)。
     """
-    name = output_name.strip() or "report.docx"
-    if not Path(name).suffix:
-        name += ".docx"
+    name = creation_name("document_create", output_name)
     if Path(name).suffix.lower() != ".docx":
         return f"（输出文件需以 .docx 结尾：{output_name!r}）", {}
     try:
@@ -150,9 +157,7 @@ async def workbook_create(
     columns 的 type 取 text/integer/number/currency/percent/date；以 ``=`` 开头的
     字符串按公式写入，由 Excel/LibreOffice 打开时计算。
     """
-    name = output_name.strip() or "workbook.xlsx"
-    if not Path(name).suffix:
-        name += ".xlsx"
+    name = creation_name("workbook_create", output_name)
     if Path(name).suffix.lower() != ".xlsx":
         return f"（输出文件需以 .xlsx 结尾：{output_name!r}）", {}
     try:
@@ -179,7 +184,10 @@ async def workbook_create(
         "rel_path": rel_path,
         "filename": output.name,
         "format": "xlsx",
+        "verification": verify_office(output, workbook),
         "sheets": result["sheets"],
+        "rows": result["rows"],
+        "warnings": result["warnings"],
         "theme": result["theme"],
     }
     mark_tool(filename=output.name, sheets=result["sheets"], theme=result["theme"])

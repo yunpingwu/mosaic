@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.engine.assistant.exporters import Document, render_document
+from app.engine.assistant.verification import verify_office
 from app.engine.core.paths import WORD_SOURCES
 
 
@@ -66,4 +67,4 @@ def publish_word(root: Path, output: Path, document: Document, expected: str | N
                 source.write_bytes(previous)
                 os.replace(source, src)
             raise
-    return {**result, "revision": revision, "editable": True}
+    return {**result, "revision": revision, "editable": True, "verification": verify_office(output, document)}

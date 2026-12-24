@@ -41,21 +41,21 @@ def _ref(path) -> dict:
 def test_attachment_list_shows_status_and_id(tmp_path) -> None:
     path, _ = _ir(tmp_path)
 
-    out = asyncio.run(attachments.attachment_list.coroutine(attachments=[_ref(path)]))
+    out, _ = asyncio.run(attachments.attachment_list.coroutine(attachments=[_ref(path)]))
 
     assert out.startswith("〔外部资料·文件清单 ") and out.endswith("〕")
     assert "报告.pdf" in out and _AID in out and "ready" in out
 
 
 def test_attachment_list_empty() -> None:
-    out = asyncio.run(attachments.attachment_list.coroutine(attachments=[]))
+    out, _ = asyncio.run(attachments.attachment_list.coroutine(attachments=[]))
     assert "还没有上传文件" in out
 
 
 def test_attachment_outline_renders_heading_tree(tmp_path) -> None:
     path, _ = _ir(tmp_path)
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         attachments.attachment_outline.coroutine(attachment_id=_AID, attachments=[_ref(path)])
     )
 
@@ -67,7 +67,7 @@ def test_attachment_outline_renders_heading_tree(tmp_path) -> None:
 def test_attachment_read_renders_blocks_with_pages(tmp_path) -> None:
     path, _ = _ir(tmp_path)
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         attachments.attachment_read.coroutine(
             attachment_id=_AID, offset=0, limit=20, attachments=[_ref(path)]
         )
@@ -85,12 +85,15 @@ def test_attachment_read_renders_blocks_with_pages(tmp_path) -> None:
 def test_attachment_read_offset_and_limit(tmp_path) -> None:
     path, _ = _ir(tmp_path)
 
-    out = asyncio.run(
+    out, receipt = asyncio.run(
         attachments.attachment_read.coroutine(
             attachment_id=_AID, offset=2, limit=1, attachments=[_ref(path)]
         )
     )
 
+    assert receipt == {
+        "type": "attachment_read", "attachment_id": _AID, "start_block": 2, "end_block": 2, "total_blocks": 5, "truncated": False,
+    }
     assert "显示 2-2 块" in out
     assert "这是第一章正文" not in out
 
@@ -98,7 +101,7 @@ def test_attachment_read_offset_and_limit(tmp_path) -> None:
 def test_attachment_read_offset_out_of_range(tmp_path) -> None:
     path, _ = _ir(tmp_path)
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         attachments.attachment_read.coroutine(
             attachment_id=_AID, offset=99, attachments=[_ref(path)]
         )
@@ -115,13 +118,13 @@ def test_attachment_resolution_hints() -> None:
     }
     failed = {**parsing, "status": "failed", "error": "MinerU 超时"}
 
-    parsing_out = asyncio.run(
+    parsing_out, _ = asyncio.run(
         attachments.attachment_outline.coroutine(attachment_id=_AID, attachments=[parsing])
     )
-    failed_out = asyncio.run(
+    failed_out, _ = asyncio.run(
         attachments.attachment_outline.coroutine(attachment_id=_AID, attachments=[failed])
     )
-    missing_out = asyncio.run(
+    missing_out, _ = asyncio.run(
         attachments.attachment_outline.coroutine(attachment_id="att_ffffffffffffffff", attachments=[parsing])
     )
 

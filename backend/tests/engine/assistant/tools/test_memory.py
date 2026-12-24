@@ -29,7 +29,7 @@ def test_save_memory_writes_store() -> None:
     store = InMemoryStore()
     runtime = _runtime(store)
 
-    out = asyncio.run(
+    out, _ = asyncio.run(
         save_memory.coroutine(content="我在准备考研，目标院校是本校", kind="goal", runtime=runtime)
     )
 
@@ -57,8 +57,8 @@ def test_save_memory_rejects_empty_or_too_long() -> None:
     store = InMemoryStore()
     runtime = _runtime(store)
 
-    empty = asyncio.run(save_memory.coroutine(content="  ", runtime=runtime))
-    too_long = asyncio.run(save_memory.coroutine(content="x" * 2000, runtime=runtime))
+    empty, _ = asyncio.run(save_memory.coroutine(content="  ", runtime=runtime))
+    too_long, _ = asyncio.run(save_memory.coroutine(content="x" * 2000, runtime=runtime))
 
     assert "记忆内容不能为空" in empty
     assert "不能超过" in too_long
@@ -71,7 +71,7 @@ def test_recall_memory_filters_and_wraps() -> None:
     asyncio.run(save_memory.coroutine(content="准备考研", kind="goal", runtime=runtime))
     asyncio.run(save_memory.coroutine(content="喜欢先看例子", kind="preference", runtime=runtime))
 
-    out = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
+    out, _ = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
 
     assert out.startswith("〔外部资料·记忆 ") and out.endswith("〕")
     assert "准备考研" in out and "喜欢先看例子" not in out
@@ -136,8 +136,8 @@ def test_temporary_session_blocks_read_and_write() -> None:
         tools=[],
     )
 
-    written = asyncio.run(save_memory.coroutine(content="准备考研", runtime=runtime))
-    recalled = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
+    written, _ = asyncio.run(save_memory.coroutine(content="准备考研", runtime=runtime))
+    recalled, _ = asyncio.run(recall_memory.coroutine(query="考研", runtime=runtime))
 
     assert "临时会话" in written
     assert "临时会话" in recalled
@@ -148,7 +148,7 @@ def test_memory_requires_user_identity() -> None:
     store = InMemoryStore()
     runtime = _runtime(store, user_id=None)
 
-    content = asyncio.run(save_memory.coroutine(content="事实", runtime=runtime))
+    content, _ = asyncio.run(save_memory.coroutine(content="事实", runtime=runtime))
 
     assert "缺少用户身份" in content
     assert asyncio.run(store.asearch(("7", "memories"), limit=10)) == []

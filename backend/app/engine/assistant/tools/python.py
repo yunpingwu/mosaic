@@ -37,7 +37,7 @@ async def run_python(
     outputs: list[str] | None = None,
 ) -> tuple[str, dict]:
     """直接用于计算、模拟、批量处理任务文件，可一次完成数据分析和结果导出，无需加载技能。审批后在离线 Python 3.13 容器中运行，支持标准库和 openpyxl。
-    inputs 传任务相对路径列表，从 /input/原文件名 读取。尽量一次完成计算和校验，print 简短结论。
+    inputs 传任务相对路径列表，从 /input/原文件名 读取。同次运行用独立口径交叉校验并 assert，最后 print 样本数、关键值、单位和校验依据。
     仅计算时省略 outputs。交付时在当前目录写入 outputs 声明的单层文件名，复读核对，另行确认发布到 artifacts/。用户拒绝后停止。"""
     if not runtime.enabled():
         return "沙箱未启用，未执行。", {}
@@ -48,14 +48,18 @@ async def run_python(
         if len(selected) != len(inputs or []):
             return "输入文件名重复，未执行。", {}
         result = await asyncio.to_thread(runner.run_python, root, code, inputs=selected, outputs=tuple(outputs or []), cancel=cancel)
-        summary = wrap_untrusted(result.log[:1600], "Python输出")
+        log = result.log
+        excerpt = log if len(log) <= 1600 else log[:800] + "\n…\n" + log[-800:]
+        summary = wrap_untrusted(excerpt, "Python输出")
         if result.truncated or len(result.log) > 1600:
             summary += "（日志已截断）"
         if result.code:
             return f"执行失败，退出码 {result.code}，无交付。\n{summary}", {}
+        evidence = {"python_output": log[-500:], "truncated": result.truncated or len(log) > 500}
         if not result.outputs:
-            return f"计算完成。\n{summary}", {"type": "calculation"}
+            return f"计算完成。\n{summary}", {"type": "calculation", "exit_code": result.code, "verification": evidence}
         pending = candidates.stage(root, user_id, result.outputs)
+        pending["verification"] = evidence
         return f"计算完成，等待发布确认。\n{summary}", pending
     except asyncio.CancelledError:
         cancel.set()
@@ -98,7 +102,12 @@ def publish_python(state, runtime):
         if 0 < published < count:
             artifact["partial"] = True
             content += f"\n仅发布 {published}/{count} 个文件，请分别说明已发布和未发布项。"
+        if published and "verification" in msg.artifact:
+            artifact["verification"] = msg.artifact["verification"]
         if published:
             content += "\n已结束本次容器。以后读取已发布文件时 inputs 用完整任务相对路径，代码读 /input/文件名。"
-        messages.append(msg.model_copy(update={"content": content, "artifact": artifact, "status": "success" if published else "error"}))
+        updated = msg.model_copy(update={"content": content, "artifact": artifact, "status": "success" if published else "error"})
+        messages.append(updated)
+        # messages 流会按 ID 去重，发布更新沿用原消息 ID，需单独通知展示层。
+        runtime.stream_writer(updated)
     return {"messages": messages}

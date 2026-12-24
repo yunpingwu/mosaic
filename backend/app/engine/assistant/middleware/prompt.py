@@ -85,6 +85,7 @@ async def record_turn_instruction(state: AssistantState, runtime: Runtime) -> di
         ):
             return {}
     return {
+        "completion_feedback": None,
         "messages": [
             SystemMessage(content=content, additional_kwargs={"lc_source": TURN_INSTRUCTION_SOURCE})
         ]

@@ -59,6 +59,9 @@ class AssistantState(TypedDict):
     # 多轮对话（create_agent 依赖；add_messages 每轮追加而非覆盖）
     messages: Annotated[list[AnyMessage], add_messages]
 
+    # None 尚未纠错，非空仅供下次调用，空串表示本轮已纠错。
+    completion_feedback: NotRequired[Annotated[str | None, PrivateStateAttr]]
+
     # —— 会话成本预算（per-session；由 SessionBudgetMiddleware 读写，口径见 app/engine/trace/llm_usage.weighted_cost）——
     # 已折叠的会话累计加权成本（PrivateStateAttr：不许 API 输入侧写入，只随 checkpoint 持久化）
     session_cost: NotRequired[Annotated[float, PrivateStateAttr]]

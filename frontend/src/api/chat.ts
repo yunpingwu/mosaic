@@ -12,6 +12,7 @@ import type {
   ModelConfig,
   SessionInfo,
   ShareResponse,
+  ToolOutcome,
   TurnArtifact,
 } from './types'
 import { API_BASE_URL, fetchWithSession, http, rawHttp } from './http'
@@ -47,14 +48,15 @@ export interface ConfirmAction {
 /** 流式对话事件回调 */
 export interface StreamHandlers {
   onToken?: (content: string) => void
-  onDone?: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[]) => void
+  onAnswerReset?: () => void
+  onDone?: (sessionId: string, citations?: Citation[], artifacts?: TurnArtifact[], answer?: string) => void
   onError?: (message: string) => void
   /** 写盘确认请求（助手要写文件生成资料时），actions 为待批准操作明细 */
   onNeedConfirm?: (info: { sessionId: string; message: string; actions: ConfirmAction[] }) => void
   /** 澄清反问请求（任务描述不明确时 助手追问用户；作答经 clarify_answers 续跑） */
   onClarify?: (info: { sessionId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => void
   /** 工具调用进度（检索结果等；从前端折叠展示，不混入正文） */
-  onTool?: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string }) => void
+  onTool?: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string; outcome?: ToolOutcome }) => void
   /** 模型思考/推理内容（前端折叠展示，帮助看清思路） */
   onThought?: (content: string) => void
 }
@@ -69,11 +71,15 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
       case 'token':
         handlers.onToken?.((ev.content as string) ?? '')
         break
+      case 'answer_reset':
+        handlers.onAnswerReset?.()
+        break
       case 'done':
         handlers.onDone?.(
           (ev.session_id as string) ?? '',
           (ev.citations as Citation[]) ?? [],
           (ev.artifacts as TurnArtifact[]) ?? [],
+          ev.answer_content as string | undefined,
         )
         break
       case 'ask_confirm':
@@ -102,6 +108,7 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
           status: ev.status === 'done' ? 'done' : 'start',
           name: (ev.name as string) ?? 'tool',
           id: (ev.id as string) ?? undefined,
+          outcome: ev.outcome as ToolOutcome | undefined,
           content: (ev.content as string) ?? '',
         })
         break

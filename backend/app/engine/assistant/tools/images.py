@@ -16,13 +16,13 @@ import uuid
 from pathlib import Path
 from typing import Annotated
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 from PIL import Image, ImageOps
 
 from app.engine.assistant.exporters.assets import ASSET_DIR
 from app.engine.assistant.tools import files as file_tools
 from app.engine.assistant.tools.attachments import resolve_attachment_asset
+from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.core import logger
 from app.engine.infra import minio_client
 from app.engine.trace import mark_tool
@@ -106,14 +106,14 @@ def _kb_source_error(raw: str) -> str:
     )
 
 
-@tool
+@receipt_tool
 async def image_import(
     source: str,
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
     kb_catalog: Annotated[list[dict] | None, InjectedState("kb_catalog")] = None,
     workspace: Annotated[str | None, InjectedState("workspace")] = None,
     task_id: Annotated[str | None, InjectedState("task_id")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """导入知识库或附件里的图片到任务 assets/，返回相对路径供 deck/document 引用。
 
     只接受两种 source：
@@ -128,55 +128,55 @@ async def image_import(
     if raw.startswith("/kb-images/"):
         match = _KB_IMAGE_SOURCE_RE.fullmatch(raw)
         if match is None:
-            return _kb_source_error(raw)
+            return _kb_source_error(raw), {}
         kb_id, doc_id, filename = match.group("kb_id"), match.group("doc_id"), match.group("filename")
         allowed = {str(entry.get("kb_id")) for entry in (kb_catalog or []) if entry.get("kb_id")}
         if kb_id not in allowed:
-            return f"（无权导入该知识库图片：{kb_id} 不在你的知识库目录中，请用 knowledge_list 确认可访问的库）"
+            return f"（无权导入该知识库图片：{kb_id} 不在你的知识库目录中，请用 knowledge_list 确认可访问的库）", {}
         # 与 ingestion/utils/images.py 的 build_kb_image_key 保持同一布局（分层约束禁 assistant→ingestion）
         object_key = f"kb/{kb_id}/{doc_id}/images/{filename}"
         data, oversize = await asyncio.to_thread(_read_kb_object, object_key, MAX_IMAGE_BYTES)
         if oversize:
-            return "（知识库图片超过 20MB，无法导入）"
+            return "（知识库图片超过 20MB，无法导入）", {}
         if data is None:
-            return f"（知识库图片不存在：{raw}，请确认图片仍在原知识库中）"
+            return f"（知识库图片不存在：{raw}，请确认图片仍在原知识库中）", {}
         suffix = Path(filename).suffix.lower()
         origin = "知识库图片"
     elif raw.startswith("attachment:"):
         match = _ATTACHMENT_SOURCE_RE.fullmatch(raw)
         if match is None:
-            return "（附件图片 source 格式应为 attachment:{attachment_id}:{asset_id}，asset_id 见 attachment_read 输出的 asset=...）"
+            return "（附件图片 source 格式应为 attachment:{attachment_id}:{asset_id}，asset_id 见 attachment_read 输出的 asset=...）", {}
         attachment_id, asset_id = match.groups()
         path, error = resolve_attachment_asset(attachment_id, asset_id, attachments)
         if error or path is None:
-            return error or "（附件图片不可用）"
+            return error or "（附件图片不可用）", {}
         try:
             size = path.stat().st_size
         except OSError as exc:
-            return f"（附件图片读取失败：{exc}）"
+            return f"（附件图片读取失败：{exc}）", {}
         if size > MAX_IMAGE_BYTES:
-            return "（附件图片超过 20MB，无法导入）"
+            return "（附件图片超过 20MB，无法导入）", {}
         try:
             data = await asyncio.to_thread(path.read_bytes)
         except OSError as exc:
-            return f"（附件图片读取失败：{exc}）"
+            return f"（附件图片读取失败：{exc}）", {}
         suffix = path.suffix.lower()
         origin = "附件图片"
     else:
-        return "（不支持的图片 source：只接受 /kb-images/{kb_id}/{doc_id}/{filename} 或 attachment:{attachment_id}:{asset_id}，不抓取任意 URL）"
+        return "（不支持的图片 source：只接受 /kb-images/{kb_id}/{doc_id}/{filename} 或 attachment:{attachment_id}:{asset_id}，不抓取任意 URL）", {}
 
     try:
         final_bytes, final_suffix, width, height = await asyncio.to_thread(_prepare_image, data, suffix)
     except ValueError as exc:
-        return f"（图片无法导入：{exc}）"
+        return f"（图片无法导入：{exc}）", {}
     try:
         root = file_tools._sandbox_root(workspace, task_id)
     except ValueError as exc:
-        return f"（无法写入任务目录：{exc}）"
+        return f"（无法写入任务目录：{exc}）", {}
     try:
         target = await asyncio.to_thread(_write_asset, root, final_bytes, final_suffix)
     except OSError as exc:
-        return f"（图片保存失败：{exc}）"
+        return f"（图片保存失败：{exc}）", {}
 
     rel_path = target.relative_to(root).as_posix()
     converted = "，已转为 PNG" if final_suffix != suffix else ""
@@ -185,7 +185,7 @@ async def image_import(
     return (
         f"已导入{origin}：{rel_path}（{width}×{height}，{len(final_bytes)} 字节{converted}）。"
         f"在 deck_create 的 image/image_text 页或 document_create 的 image 块里，把 image 填为 {rel_path}。"
-    )
+    ), {"type": "image_import", "rel_path": rel_path, "width": width, "height": height, "size": len(final_bytes)}
 
 
 __all__ = ["MAX_IMAGE_BYTES", "image_import"]

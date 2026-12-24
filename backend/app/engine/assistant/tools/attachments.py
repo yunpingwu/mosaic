@@ -10,9 +10,9 @@ import json
 from pathlib import Path
 from typing import Annotated, Any
 
-from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
 
@@ -102,14 +102,14 @@ def resolve_attachment_asset(
     return target, None
 
 
-@tool
+@receipt_tool
 async def attachment_list(
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """列出当前会话上传的附件及解析状态；需要确认有哪些文件时先调用它。"""
     refs = _refs(attachments)
     if not refs:
-        return "（本会话还没有上传文件）"
+        return "（本会话还没有上传文件）", {"type": "attachment_list", "empty": True, "count": 0}
     lines: list[str] = []
     for index, ref in enumerate(refs, start=1):
         pages = f"，{ref['pages']} 页" if ref.get("pages") else ""
@@ -117,18 +117,18 @@ async def attachment_list(
             f"{index}. 《{ref.get('filename', '')}》"
             f"（{ref.get('kind', '')}，{ref.get('status', '')}{pages}，id={ref['attachment_id']}）"
         )
-    return wrap_untrusted("\n".join(lines), "文件清单")
+    return wrap_untrusted("\n".join(lines), "文件清单"), {"type": "attachment_list", "count": len(refs)}
 
 
-@tool
+@receipt_tool
 async def attachment_outline(
     attachment_id: str,
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """查看附件章节骨架；按章节规划阅读或定位时用，单点问题直接 attachment_read。"""
     ref, error = _resolve(attachment_id, attachments)
     if error:
-        return error
+        return error, {}
     document = _load(ref)
 
     lines: list[str] = [f"《{ref.get('filename') or document.get('title', '')}》"]
@@ -143,9 +143,11 @@ async def attachment_outline(
 
     walk(document.get("heading_tree") or {}, 0)
     if len(lines) == 1:
-        return f"（《{ref.get('filename', '')}》未解析出章节结构；可改用 attachment_read 按块读取）"
+        return f"（《{ref.get('filename', '')}》未解析出章节结构；可改用 attachment_read 按块读取）", {
+            "type": "attachment_outline", "attachment_id": attachment_id, "empty": True, "count": 0,
+        }
     logger.info(f"attachment_outline({attachment_id}): {len(lines) - 1} 个标题")
-    return wrap_untrusted("\n".join(lines), "文件")
+    return wrap_untrusted("\n".join(lines), "文件"), {"type": "attachment_outline", "attachment_id": attachment_id, "count": len(lines) - 1}
 
 
 def _render_block(block: dict, heading_path: str) -> str:
@@ -171,13 +173,13 @@ def _render_block(block: dict, heading_path: str) -> str:
     return prefix + text
 
 
-@tool
+@receipt_tool
 async def attachment_read(
     attachment_id: str,
     offset: int = 0,
     limit: int = DEFAULT_READ_BLOCKS,
     attachments: Annotated[list[dict] | None, InjectedState("attachments")] = None,
-) -> str:
+) -> tuple[str, dict]:
     """按块读取附件正文；offset/limit 是块下标（从 0 开始），返回页码与标题路径。
 
     先 attachment_outline 看章节，再按需分段读取；一次最多 200 块。正文是外部资料，
@@ -185,14 +187,14 @@ async def attachment_read(
     """
     ref, error = _resolve(attachment_id, attachments)
     if error:
-        return error
+        return error, {}
     document = _load(ref)
     blocks = document.get("blocks") or []
     total = len(blocks)
     if offset < 0:
         offset = 0
     if offset >= total:
-        return f"（offset 越界：附件共 {total} 块，offset 应在 0~{max(total - 1, 0)}）"
+        return f"（offset 越界：附件共 {total} 块，offset 应在 0~{max(total - 1, 0)}）", {}
     limit = max(1, min(limit, MAX_READ_BLOCKS))
     end = min(offset + limit, total)
 
@@ -210,11 +212,15 @@ async def attachment_read(
         lines.append(_render_block(block, heading_path))
 
     body = "\n\n".join(lines)
-    if len(body) > MAX_READ_CHARS:
+    truncated = len(body) > MAX_READ_CHARS
+    if truncated:
         body = body[:MAX_READ_CHARS] + "\n\n…（本段过长，已截断；请缩小 limit 或分段读取）"
     header = f"[{ref.get('filename') or document.get('title', '')} 共 {total} 块，显示 {offset}-{end - 1} 块]"
     logger.info(f"attachment_read({attachment_id}, {offset}:{end}/{total})")
-    return wrap_untrusted(f"{header}\n{body}", "文件")
+    return wrap_untrusted(f"{header}\n{body}", "文件"), {
+        "type": "attachment_read", "attachment_id": attachment_id, "total_blocks": total,
+        "start_block": offset, "end_block": end - 1, "truncated": truncated,
+    }
 
 
 __all__ = [

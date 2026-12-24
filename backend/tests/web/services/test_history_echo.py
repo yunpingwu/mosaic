@@ -46,7 +46,7 @@ def test_history_shows_original_text_from_artifact() -> None:
     items = svc.build_history(messages)
 
     assert [i["role"] for i in items] == ["user", "assistant"]
-    assert items[1]["steps"][-1] == {"type": "tool", "name": "search_textbook", "content": _ORIGINAL}
+    assert items[1]["steps"][-1] == {"type": "tool", "name": "search_textbook", "content": _ORIGINAL, "outcome": "success"}
 
 
 def test_history_attaches_citations_to_assistant_message() -> None:
