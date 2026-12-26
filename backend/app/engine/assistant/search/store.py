@@ -120,15 +120,15 @@ KB_SEARCH_OUTPUT_FIELDS = [
 
 def create_hybrid_search_requests(
     dense_vector: list[float],
-    sparse_vector: dict[int, float],
+    query_text: str,
     limit: int = 10,
     expr: str | None = None,
 ) -> list[AnnSearchRequest]:
-    """构造 dense（COSINE）+ sparse（IP）两路混合检索请求，顺序与权重一一对应。"""
+    """构造 dense（COSINE）+ BM25 两路混合检索请求，顺序与权重一一对应。"""
     if not dense_vector:
         raise ValueError("dense_vector 不能为空")
-    if not sparse_vector:
-        raise ValueError("sparse_vector 不能为空")
+    if not query_text:
+        raise ValueError("query_text 不能为空")
 
     return [
         AnnSearchRequest(
@@ -141,10 +141,9 @@ def create_hybrid_search_requests(
             expr=expr or "",
         ),
         AnnSearchRequest(
-            # 同理，稀疏向量需以「列表套字典」形式传入
-            data=[sparse_vector],
+            data=[query_text],
             anns_field=SPARSE_FIELD,
-            param={"metric_type": "IP"},
+            param={"metric_type": "BM25"},
             limit=limit,
             expr=expr or "",
         ),
@@ -154,7 +153,7 @@ def create_hybrid_search_requests(
 @retry(**RETRY_SEARCH, name="milvus_hybrid_search")
 def hybrid_search(
     dense_vector: list[float],
-    sparse_vector: dict[int, float],
+    query_text: str,
     collection_name: str,
     *,
     expr: str | None = None,
@@ -162,14 +161,13 @@ def hybrid_search(
     weights: tuple[float, float] = (0.8, 0.2),
     output_fields: list[str] | None = None,
 ) -> list[dict]:
-    """用已算好的 dense/sparse 向量做混合检索，返回 TOP 命中列表。
+    """用已算好的稠密向量和查询文本做混合检索，返回 TOP 命中列表。
 
-    ``weights`` 是 WeightedRanker 的 (dense, sparse) 权重，eval/rag 借此对齐
-    不同配置；``output_fields`` 缺省取 KB collection 的字段集。
+    ``weights`` 依次指定稠密向量与 BM25 的权重，``output_fields`` 默认使用知识库字段。
     """
     reqs = create_hybrid_search_requests(
         dense_vector=dense_vector,
-        sparse_vector=sparse_vector,
+        query_text=query_text,
         # 底层单路召回数至少覆盖融合返回数：候选池（limit≥10）时按池子大小扩容，
         # 精排才有候选空间
         limit=max(limit, 10),

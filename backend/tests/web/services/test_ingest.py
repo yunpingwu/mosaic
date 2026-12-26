@@ -179,8 +179,7 @@ def test_stage_and_summary_helpers() -> None:
     assert ingest_module._stage_from_state({}) == "queued"
     assert ingest_module._stage_from_state({"files_by_type": {"md": ["a"]}}) == "parsing"
     assert ingest_module._stage_from_state({"results": [{"status": "ok"}]}) == "chunking"
-    assert ingest_module._stage_from_state({"chunk_results": [{"status": "ok"}]}) == "enriching"
-    assert ingest_module._stage_from_state({"enrich_results": [{"status": "ok"}]}) == "indexing"
+    assert ingest_module._stage_from_state({"chunk_results": [{"status": "ok"}]}) == "indexing"
     # index 结果先停在 indexing，终态由任务更新统一写 finished
     assert ingest_module._stage_from_state({"index_results": [{"status": "ok"}]}) == "indexing"
 
@@ -259,7 +258,6 @@ def test_run_task_success_updates_task_and_count(monkeypatch) -> None:
                 "files_by_type": {"md": ["a"]},
                 "results": [{"doc_id": "d1", "status": "ok"}],
                 "chunk_results": [{"doc_id": "d1", "status": "ok"}],
-                "enrich_results": [{"doc_id": "d1", "status": "ok"}],
                 "index_results": [{"doc_id": "d1", "status": "ok"}],
                 "status": "ok",
             },
@@ -270,14 +268,14 @@ def test_run_task_success_updates_task_and_count(monkeypatch) -> None:
     monkeypatch.setattr(ingest_module, "_sync_documents", fake_refresh)
     monkeypatch.setattr(ingest_module, "remove_task_files", lambda path: cleaned.append(path))
 
-    asyncio.run(ingest_module._run_task("ing_1", KB_ID, "/tmp/u", "/tmp/w", file_count=2))
+    asyncio.run(ingest_module._run_task("ing_1", KB_ID, "/tmp/u", "/tmp/w", file_count=1))
 
     assert updates[0] == {"status": "running", "stage": "parsing"}
     final = updates[-1]
     assert final["status"] == "succeeded"
     assert final["stage"] == "finished"
     assert final["success_count"] == 1
-    assert final["failed_count"] == 1
+    assert final["failed_count"] == 0
     assert final["error"] is None
     assert refreshed == [KB_ID]
     assert cleaned == ["/tmp/u"]
@@ -339,3 +337,9 @@ def test_clear_base_removes_tasks_and_files(context, monkeypatch) -> None:
     assert dropped == ["kb_phys"]
     assert removed == [(OWNER_ID, KB_ID)]
     assert removed_images == [KB_ID]
+
+
+def test_terminal_status_counts_indexed_files_only():
+    assert ingest_module._terminal_status(0, 2) == "failed"
+    assert ingest_module._terminal_status(1, 2) == "partial"
+    assert ingest_module._terminal_status(2, 2) == "succeeded"

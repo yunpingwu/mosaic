@@ -3,6 +3,7 @@
 import asyncio
 import json
 from typing import get_type_hints
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -359,7 +360,7 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
     """kb_id="all"：每库召回 10 条 → 合并 → 精排，片段保留各自知识库名。"""
     calls: list[dict] = []
 
-    async def _per_collection(collection_name: str, search_query: str, **kwargs) -> list[dict]:
+    async def _per_collection(collection_name: str, dense, search_query: str, **kwargs) -> list[dict]:
         calls.append({"collection": collection_name, **kwargs})
         return [
             {
@@ -368,7 +369,9 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
             }
         ]
 
-    monkeypatch.setattr(search, "search_by_query_in_collection", _per_collection)
+    embed = AsyncMock(return_value={"dense": [[0.1]]})
+    monkeypatch.setattr(search, "agenerate_embeddings", embed)
+    monkeypatch.setattr(search, "search_hybrid_in_collection", _per_collection)
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
     content, artifact = asyncio.run(
@@ -377,6 +380,7 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
         )
     )
 
+    embed.assert_awaited_once_with(["对比两库"])
     assert {call["collection"] for call in calls} == {"tb_c", "tb_t"}
     assert all(call["limit"] == 10 for call in calls), f"跨库每库应召回 10 条: {calls}"
     assert "｜C语言程序设计｜" in content and "｜T｜" in content
@@ -388,7 +392,7 @@ def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
     """跨库每库 10 条合并后可能超过候选池，送精排前应截到 candidate_pool=20。"""
     seen: dict = {}
 
-    async def _per_collection(collection_name: str, search_query: str, **kwargs) -> list[dict]:
+    async def _per_collection(collection_name: str, dense, search_query: str, **kwargs) -> list[dict]:
         return [
             {"id": f"{collection_name}_{i}", "entity": {"text": f"正文{i}", "chapter": "第1章"}}
             for i in range(15)
@@ -399,7 +403,9 @@ def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
         seen["top_k"] = top_k
         return [{**hit, "rerank_score": 1.0} for hit in candidates[:top_k]]
 
-    monkeypatch.setattr(search, "search_by_query_in_collection", _per_collection)
+    embed = AsyncMock(return_value={"dense": [[0.1]]})
+    monkeypatch.setattr(search, "agenerate_embeddings", embed)
+    monkeypatch.setattr(search, "search_hybrid_in_collection", _per_collection)
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
     monkeypatch.setattr(search, "arerank_hits", _rerank)
 

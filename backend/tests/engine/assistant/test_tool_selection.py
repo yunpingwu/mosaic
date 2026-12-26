@@ -206,7 +206,7 @@ def test_catalog_and_web_configuration(monkeypatch):
     monkeypatch.setattr(policy.llm_config, "api_key", "test-only")
     monkeypatch.setattr(policy.web_search_config, "mcp_url", "https://example.invalid")
     monkeypatch.setattr(policy.milvus_config, "uri", "http://localhost:19530")
-    monkeypatch.setattr(policy.embedding_config, "model_path", "")
+    monkeypatch.setattr(policy.embedding_config, "api_key", "")
     state = dict(_input(), kb_catalog=None)
     assert "knowledge_list" in select.denials(state)
     state["kb_catalog"] = []
@@ -214,6 +214,8 @@ def test_catalog_and_web_configuration(monkeypatch):
     state["kb_catalog"] = [{"kb_id": "a", "collection_name": "abc", "document_count": 1}]
     denied = select.denials(state)
     assert "knowledge_search" in denied and "knowledge_outline" not in denied
+    monkeypatch.setattr(policy.embedding_config, "api_key", "test-only")
+    assert "knowledge_search" not in select.denials(state)
     assert "web_search" not in denied
 
 

@@ -86,7 +86,7 @@ def test_unknown_stop_after_raises() -> None:
 def test_full_graph_contains_later_stages() -> None:
     graph = build_ingestion_graph()
     nodes = graph.get_graph().nodes
-    for name in ("prepare", "finalize", "chunk", "enrich", "index"):
+    for name in ("prepare", "finalize", "chunk", "index"):
         assert name in nodes
 
 
@@ -125,7 +125,7 @@ def test_full_pipeline_runs_through_index(upload_dir, work_dir, monkeypatch) -> 
     monkeypatch.setattr(chunk_module, "get_token_counter", lambda: FakeCounter())
 
     async def fake_embeddings(texts):
-        return {"dense": [[0.1, 0.2] for _ in texts], "sparse": [{1: 0.5} for _ in texts]}
+        return {"dense": [[0.1, 0.2] for _ in texts]}
 
     calls: dict[str, object] = {}
     monkeypatch.setattr(index_module, "agenerate_embeddings", fake_embeddings)
@@ -151,5 +151,26 @@ def test_full_pipeline_runs_through_index(upload_dir, work_dir, monkeypatch) -> 
     assert out["status"] == "ok"
     assert {result["status"] for result in out["index_results"]} == {"ok"}
     assert calls["knowledge"] == knowledge_collection_name_for_kb("kb_test")
-    # enrich 在 index 之前跑过，每份文档都有增强清单
-    assert all((Path(path).parent / "enrich_manifest.json").is_file() for path in out["chunk_paths"])
+
+
+def test_same_format_parsing_has_bounded_concurrency(tmp_path, monkeypatch):
+    from app.engine.config import knowledge_config
+    from app.engine.ingestion.nodes.parsers import PARSERS
+
+    active = peak = 0
+
+    async def parse(state):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.02)
+        active -= 1
+        return {"results": [{"status": "ok"}]}
+
+    monkeypatch.setattr(knowledge_config, "concurrency", 2)
+    monkeypatch.setitem(PARSERS, "pdf", parse)
+    for i in range(5):
+        (tmp_path / f"{i}.pdf").touch()
+    out = _invoke(tmp_path, tmp_path / "work")
+    assert len(out["results"]) == 5
+    assert peak == 2

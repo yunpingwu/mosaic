@@ -36,12 +36,16 @@ class IngestionState(TypedDict, total=False):
     chunk_paths: Annotated[list[str], operator.add]
     chunk_results: Annotated[list[dict], operator.add]  # {doc_id, status, chunk_path, ...}
 
-    # enrich 产出：校验通过的 chunk 文件；index 优先读它，缺失时回退 chunk_paths
-    enriched_chunk_paths: list[str]
-    enrich_results: Annotated[list[dict], operator.add]
-
     # index 产出
     knowledge_collection: str
     index_results: Annotated[list[dict], operator.add]
 
     status: str
+
+
+def overall_status(*groups: list[dict]) -> str:
+    """汇总各阶段执行结果。Web 任务的成功数单独按入库文档计算。"""
+    statuses = {result["status"] for group in groups for result in group}
+    if "ok" not in statuses:
+        return "failed"
+    return "ok" if len(statuses) == 1 else "partial"

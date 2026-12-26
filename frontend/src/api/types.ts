@@ -48,12 +48,11 @@ export type IngestionTaskStatus =
   | 'failed'
   | 'cancelled'
 
-/** 摄入阶段：前端用于显示解析/切分/增强/索引进度 */
+/** 摄入阶段：前端用于显示解析/切分/索引进度 */
 export type IngestionStage =
   | 'queued'
   | 'parsing'
   | 'chunking'
-  | 'enriching'
   | 'indexing'
   | 'finished'
 

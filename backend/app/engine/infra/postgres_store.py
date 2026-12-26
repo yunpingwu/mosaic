@@ -14,7 +14,7 @@ from langgraph.store.postgres.aio import AsyncPostgresStore
 from app.engine.config import embedding_config, memory_config, postgres_config
 from app.engine.core import logger
 from app.engine.infra import postgres_client
-from app.engine.infra.store_embeddings import BgeM3Embeddings
+from app.engine.infra.rag.store_embeddings import BgeM3Embeddings
 
 _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 _store: AsyncPostgresStore | None = None

@@ -17,6 +17,7 @@ from langgraph.prebuilt import InjectedState
 from app.engine.assistant.search.dense import (
     heading_path_expr,
     search_by_query_in_collection,
+    search_hybrid_in_collection,
 )
 from app.engine.assistant.search.rerank import arerank_hits
 from app.engine.assistant.search.store import (
@@ -30,6 +31,7 @@ from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
+from app.engine.infra.rag import agenerate_embeddings
 from app.engine.trace import astage, mark_tool
 
 # 跨库时每个库的混合召回条数；合并后仍按 candidate_pool 截断再精排
@@ -421,10 +423,12 @@ async def knowledge_search(
         if cross_kb:
             # 跨库：每库混合召回 10 条 → 节内代码补拉 → RRF 合并 → 截断到候选池送精排
             scope_hits: list[tuple[dict, list[dict]]] = []
+            dense = (await agenerate_embeddings([search_query]))["dense"][0]
             for entry in scopes:
                 collection_name = entry["collection_name"]
-                chunks = await search_by_query_in_collection(
+                chunks = await search_hybrid_in_collection(
                     collection_name,
+                    dense,
                     search_query,
                     limit=_CROSS_KB_PER_KB_LIMIT,
                     expr=heading_path_expr(chapter),

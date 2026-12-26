@@ -60,7 +60,7 @@ def _setup(monkeypatch) -> FakeMilvus:
     fake = FakeMilvus()
 
     async def fake_embeddings(texts):
-        return {"dense": [[0.1, 0.2] for _ in texts], "sparse": [{1: 0.5} for _ in texts]}
+        return {"dense": [[0.1, 0.2] for _ in texts]}
 
     monkeypatch.setattr(index_module, "agenerate_embeddings", fake_embeddings)
     monkeypatch.setattr(index_module.knowledge_store, "ensure_knowledge_collection", fake.ensure_knowledge_collection)
@@ -94,14 +94,15 @@ def test_index_writes_rows_and_strips_raw_html(tmp_path, monkeypatch) -> None:
     rows = insert[2]
     assert [row["id"] for row in rows] == ["ch_0", "ch_1"]
     assert rows[0]["heading_path"] == "Ch"
+    assert "sparse_embedding" not in rows[0]
     assert rows[0]["page_start"] == -1
     assert "raw_html" not in rows[0]["metadata_json"]
     assert any(call[0] == "flush" for call in fake.calls)
 
 
-def test_index_batches_embeddings(tmp_path, monkeypatch) -> None:
+def test_index_batches_inserts(tmp_path, monkeypatch) -> None:
     fake = _setup(monkeypatch)
-    monkeypatch.setattr(index_module, "_EMBED_BATCH_SIZE", 2)
+    monkeypatch.setattr(index_module, "_INSERT_BATCH_SIZE", 2)
     chunk_path = _write_chunks(tmp_path, count=3)
 
     out = asyncio.run(
@@ -143,27 +144,26 @@ def test_index_isolates_bad_file(tmp_path, monkeypatch) -> None:
     assert [result["status"] for result in out["index_results"]] == ["ok", "failed"]
 
 
-def test_index_skips_chunks_rejected_by_enrich(tmp_path, monkeypatch) -> None:
+def test_index_skips_invalid_chunks(tmp_path, monkeypatch) -> None:
     fake = _setup(monkeypatch)
     good = _write_chunks(tmp_path, doc_id="good", count=1)
     bad = _write_chunks(tmp_path, doc_id="bad", count=1)
+    bad.write_text(bad.read_text().replace("embed_text", "missing"))
 
     out = asyncio.run(
         index_module.index(
             {
                 "chunk_paths": [str(good), str(bad)],
-                "enriched_chunk_paths": [str(good)],
                 "chunk_results": [{"status": "ok"}, {"status": "ok"}],
-                "enrich_results": [{"doc_id": "good", "status": "ok"}, {"doc_id": "bad", "status": "failed"}],
                 "results": [{"status": "ok"}, {"status": "ok"}],
                 "knowledge_collection": "kb_test",
             }
         )
     )
 
-    # 坏文档不进入 embedding/插入，但整批状态如实反映 enrich 失败
     assert out["status"] == "partial"
-    assert [result["doc_id"] for result in out["index_results"]] == ["good"]
+    assert [result["status"] for result in out["index_results"]] == ["ok", "failed"]
+    assert "embed_text" in out["index_results"][1]["error"]
     assert not any(call[0] == "insert" and call[2][0]["doc_id"] == "bad" for call in fake.calls)
 
 
@@ -435,3 +435,92 @@ def test_index_collection_init_failure_marks_all_failed(tmp_path, monkeypatch) -
     assert out["status"] == "failed"
     assert out["index_results"][0]["status"] == "failed"
     assert "Milvus 集合初始化失败" in out["index_results"][0]["error"]
+
+
+def test_embedding_failure_keeps_previous_document(tmp_path, monkeypatch):
+    fake = _setup(monkeypatch)
+
+    async def fail(texts):
+        raise TimeoutError("embedding timeout")
+
+    monkeypatch.setattr(index_module, "agenerate_embeddings", fail)
+    out = asyncio.run(index_module.index({
+        "chunk_paths": [str(_write_chunks(tmp_path))],
+        "knowledge_collection": "kb_test",
+    }))
+    assert out["status"] == "failed"
+    assert fake.calls == [("ensure", "kb_test")]
+
+
+def test_mixed_document_ids_do_not_replace_existing_rows(tmp_path, monkeypatch):
+    fake = _setup(monkeypatch)
+    path = _write_chunks(tmp_path)
+    path.write_text(path.read_text().replace('"doc1"', '"other"', 1))
+    out = asyncio.run(index_module.index({"chunk_paths": [str(path)], "knowledge_collection": "kb_test"}))
+    assert "doc_id" in out["index_results"][0]["error"]
+    assert fake.calls == [("ensure", "kb_test")]
+
+
+def test_large_metadata_preserves_valid_json_and_table_reference():
+    table = {"table_id": "tbl_test", "object_key": "ref"}
+    metadata = {"source_type": "md", "optional": "中" * 23000, "table": table}
+    row = index_module._row({"chunk_id": "a", "text": "正文", "metadata": metadata}, [0.1])
+    assert len(row["metadata_json"].encode()) <= 65535
+    assert json.loads(row["metadata_json"])["table"] == table
+    assert row["source_type"] == "md"
+
+
+def test_short_insert_is_not_reported_as_success(tmp_path, monkeypatch):
+    _setup(monkeypatch)
+    monkeypatch.setattr(index_module.milvus_client, "batch_insert", lambda *a, **kw: 1)
+    out = asyncio.run(index_module.index({"chunk_paths": [str(_write_chunks(tmp_path))], "knowledge_collection": "kb_test"}))
+    assert out["index_results"][0]["status"] == "failed"
+    assert "写入数量" in out["index_results"][0]["error"]
+
+
+def test_flush_once_per_task(tmp_path, monkeypatch):
+    fake = _setup(monkeypatch)
+    paths = [str(_write_chunks(tmp_path, name)) for name in ("a", "b")]
+    out = asyncio.run(index_module.index({"chunk_paths": paths, "knowledge_collection": "kb_test"}))
+    assert out["status"] == "ok"
+    actions = [call[0] for call in fake.calls]
+    assert actions[-1] == "flush" and actions.count("flush") == 1
+    assert actions.count("insert") == actions.count("delete") == 2
+
+
+def test_flush_failure_keeps_old_assets(tmp_path, monkeypatch):
+    _setup(monkeypatch)
+    pruned = []
+
+    def fail(collection):
+        raise TimeoutError("flush timeout")
+
+    monkeypatch.setattr(index_module.milvus_client, "flush_collection", fail)
+    monkeypatch.setattr(index_module.table_assets, "upload_table", lambda *args: {"table_id": "tbl", "object_key": "ref"})
+    monkeypatch.setattr(index_module.table_assets, "prune_doc_tables", lambda *args: pruned.append(args))
+    paths = [str(_write_table_chunk(tmp_path))]
+    out = asyncio.run(index_module.index({"chunk_paths": paths, "knowledge_collection": "kb_test", "kb_id": "kb_test"}))
+    assert out["status"] == "failed"
+    assert "flush timeout" in out["index_results"][0]["error"]
+    assert not pruned
+
+
+def test_index_limits_parallel_documents_and_preserves_result_order(tmp_path, monkeypatch):
+    _setup(monkeypatch)
+    active = peak = 0
+
+    async def embed(texts):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.02)
+        active -= 1
+        return {"dense": [[0.1] for _ in texts]}
+
+    monkeypatch.setattr(index_module.knowledge_config, "concurrency", 2)
+    monkeypatch.setattr(index_module, "agenerate_embeddings", embed)
+    names = ["a", "b", "c", "d"]
+    paths = [str(_write_chunks(tmp_path, name)) for name in names]
+    out = asyncio.run(index_module.index({"chunk_paths": paths, "knowledge_collection": "kb_test"}))
+    assert peak == 2
+    assert [r["doc_id"] for r in out["index_results"]] == names

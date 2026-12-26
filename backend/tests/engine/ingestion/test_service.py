@@ -63,7 +63,7 @@ def test_parse_attachment_rejects_unknown_suffix(tmp_path) -> None:
 
 def test_suffix_whitelist_matches_parsers() -> None:
     """上传白名单与解析注册表必须同源；新增格式漏一处会在这里失败。"""
-    from app.engine.ingestion.service import _PARSERS
+    from app.engine.ingestion.nodes.parsers import PARSERS
     from app.engine.ingestion.utils.formats import SUFFIX_TO_TYPE
 
-    assert set(SUFFIX_TO_TYPE) == set(_PARSERS)
+    assert set(SUFFIX_TO_TYPE.values()) == set(PARSERS) - {"unknown"}

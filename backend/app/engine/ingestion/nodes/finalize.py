@@ -7,19 +7,10 @@ finalize 只负责给整批文件一个 ok/partial/failed 状态，然后交给�
 from __future__ import annotations
 
 from app.engine.core import logger
-from app.engine.ingestion.pipeline.state import IngestionState
+from app.engine.ingestion.pipeline.state import IngestionState, overall_status
 
 
 def finalize(state: IngestionState) -> dict:
-    results = state.get("results") or []
-    if not results:
-        status = "failed"
-    elif all(result["status"] == "ok" for result in results):
-        status = "ok"
-    elif any(result["status"] == "ok" for result in results):
-        status = "partial"
-    else:
-        status = "failed"
-
+    status = overall_status(state.get("results") or [])
     logger.info(f"finalize: {len(state.get('ir_paths') or [])} 份 IR, status={status}")
     return {"status": status}

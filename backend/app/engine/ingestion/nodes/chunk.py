@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from app.engine.core import logger
+from app.engine.infra.rag.tokens import TokenCounter, get_token_counter
 from app.engine.ingestion.ir import Block, ParsedDocument, load_ir, write_json_atomic
-from app.engine.ingestion.pipeline.state import IngestionState
-from app.engine.ingestion.utils.tokens import TokenCounter, get_token_counter
+from app.engine.ingestion.pipeline.state import IngestionState, overall_status
 
 _SEPARATORS = (
     r"\n\n+",
@@ -146,7 +146,7 @@ def chunk(state: IngestionState) -> dict:
             }
         )
 
-    status = _overall_status(state.get("results") or [], results)
+    status = overall_status(state.get("results") or [], results)
     logger.info(f"chunk: {len(chunk_paths)} 份 chunk 文件, status={status}")
     return {"chunk_paths": chunk_paths, "chunk_results": results, "status": status}
 
@@ -615,14 +615,3 @@ def _write_chunks(chunks: list[dict[str, Any]], path: Path) -> None:
         for chunk in chunks:
             fh.write(json.dumps(chunk, ensure_ascii=False, sort_keys=True) + "\n")
     tmp.replace(path)
-
-
-def _overall_status(parse_results: list[dict[str, Any]], chunk_results: list[dict[str, Any]]) -> str:
-    results = list(parse_results) + list(chunk_results)
-    if not results:
-        return "failed"
-    if all(result["status"] == "ok" for result in results):
-        return "ok"
-    if any(result["status"] == "ok" for result in results):
-        return "partial"
-    return "failed"

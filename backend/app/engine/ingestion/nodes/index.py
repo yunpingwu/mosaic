@@ -1,14 +1,13 @@
-"""索引节点：流式读 chunks.jsonl，批量 embedding 后写入 Milvus。
+"""索引节点：按文档读取 chunks.jsonl，批量 embedding 后写入 Milvus。
 
-不把 chunk 正文放进 LangGraph state；按 64 条一批 embedding，按 doc_id
-先删后插保证重灌幂等，最后 flush。
+不把 chunk 正文放进 LangGraph state；按 64 条一批写入，按 doc_id
+先删后插，整个任务只 flush 一次。
 
 图片在写入 Milvus 前上传 MinIO 并把 metadata 从本地 ``assets/...`` 改写成
 ``object_key/filename``（不拼直读 URL）。上传失败只降级该图，不阻断文本索引；
 成功任务的临时目录随后会被 Web 侧删除，MinIO 是图片唯一持久化位置。
 
-chunk 清单优先取 enrich 校验后的 ``enriched_chunk_paths``（直接调本节点或只跑到
-chunk 的测试没有该键，回退 ``chunk_paths``）；enrich 的失败结果计入整体状态。
+读取 chunks.jsonl 时校验字段、文档归属与重复 ID，单个文件失败不阻断同批其他文件。
 """
 
 from __future__ import annotations
@@ -18,30 +17,31 @@ import json
 from pathlib import Path
 from typing import Any
 
+from langchain_core.runnables.utils import gather_with_concurrency
+
+from app.engine.config import knowledge_config
 from app.engine.core import logger
 from app.engine.infra import milvus_client
-from app.engine.ingestion.pipeline.state import IngestionState
+from app.engine.infra.rag import agenerate_embeddings
+from app.engine.ingestion.ir.chunks import read_chunks
+from app.engine.ingestion.pipeline.state import IngestionState, overall_status
 from app.engine.ingestion.utils import images, knowledge_store, table_assets
-from app.engine.ml import agenerate_embeddings
 
-_EMBED_BATCH_SIZE = 64
-_MAX_METADATA_CHARS = 60_000
+_INSERT_BATCH_SIZE = 64
+_MAX_METADATA_BYTES = 65535
 
 
 async def index(state: IngestionState) -> dict:
-    chunk_paths = state.get("enriched_chunk_paths")
-    if chunk_paths is None:
-        chunk_paths = state.get("chunk_paths") or []
+    chunk_paths = state.get("chunk_paths") or []
     collection = str(state.get("knowledge_collection") or "")
     results: list[dict[str, Any]] = []
 
     if not chunk_paths:
         return {
             "index_results": results,
-            "status": _overall_status(
+            "status": overall_status(
                 state.get("results") or [],
                 state.get("chunk_results") or [],
-                state.get("enrich_results") or [],
             ),
         }
 
@@ -64,32 +64,44 @@ async def index(state: IngestionState) -> dict:
         }
 
     kb_id = str(state.get("kb_id") or "")
-    for chunk_path_str in chunk_paths:
-        chunk_path = Path(chunk_path_str)
-        doc_id = chunk_path.parent.name
-        try:
-            chunk_count, indexed_count = await _index_file(chunk_path, collection, kb_id)
-        except Exception as exc:
-            logger.exception(f"索引失败: {chunk_path}: {exc}")
-            results.append(_failed(doc_id, str(chunk_path), collection, str(exc)))
-            continue
-        results.append(
-            {
-                "doc_id": doc_id,
-                "status": "ok",
-                "chunk_path": str(chunk_path),
-                "collection": collection,
-                "chunk_count": chunk_count,
-                "indexed_count": indexed_count,
-                "error": None,
-            }
-        )
-        logger.info(f"索引完成: {doc_id} -> {collection}（{indexed_count}/{chunk_count}）")
+    pending: list[tuple[str, set[str], set[str]]] = []
 
-    status = _overall_status(
+    async def process(path: Path) -> dict:
+        doc_id = path.parent.name
+        try:
+            count, image_keys, table_keys = await _index_file(path, collection, kb_id)
+        except Exception as exc:
+            logger.exception(f"索引失败: {path}: {exc}")
+            return _failed(doc_id, str(path), collection, str(exc))
+        pending.append((doc_id, image_keys, table_keys))
+        return {
+            "doc_id": doc_id,
+            "status": "ok",
+            "chunk_path": str(path),
+            "collection": collection,
+            "chunk_count": count,
+            "indexed_count": count,
+            "error": None,
+        }
+
+    results = await gather_with_concurrency(knowledge_config.concurrency, *(process(Path(path)) for path in chunk_paths))
+
+    # 逐文档 flush 会反复等待同一集合。确认写入后才清理旧资产。
+    if pending:
+        try:
+            await asyncio.to_thread(milvus_client.flush_collection, collection)
+        except Exception as exc:
+            logger.exception(f"Milvus 刷新失败: {collection}: {exc}")
+            for result in results:
+                if result["status"] == "ok":
+                    result.update(status="failed", indexed_count=0, error=f"Milvus 刷新失败: {exc}")
+            return {"index_results": results, "status": "failed"}
+        for doc_id, image_keys, table_keys in pending:
+            await _prune_assets(kb_id, doc_id, image_keys, table_keys)
+
+    status = overall_status(
         state.get("results") or [],
         state.get("chunk_results") or [],
-        state.get("enrich_results") or [],
         results,
     )
     logger.info(f"index: {len(results)} 份文档, status={status}")
@@ -98,60 +110,50 @@ async def index(state: IngestionState) -> dict:
 
 async def _ensure_collection(collection: str) -> bool:
     try:
-        knowledge_store.ensure_knowledge_collection(collection)
+        await asyncio.to_thread(knowledge_store.ensure_knowledge_collection, collection)
     except Exception as exc:
         logger.exception(f"Milvus 集合初始化失败: {collection}: {exc}")
         return False
     return True
 
 
-async def _index_file(chunk_path: Path, collection: str, kb_id: str) -> tuple[int, int]:
-    chunks = _read_chunks(chunk_path)
-    if not chunks:
-        raise ValueError("chunks.jsonl 为空")
-
-    doc_id = str(chunks[0].get("doc_id") or chunk_path.parent.name)
+async def _index_file(chunk_path: Path, collection: str, kb_id: str) -> tuple[int, set[str], set[str]]:
+    chunks = await asyncio.to_thread(read_chunks, chunk_path)
+    doc_id = chunk_path.parent.name
     # 表格是数据资产：先完整上传 MinIO，失败就让本文档索引失败，不写半套引用。
     table_keys = await _publish_tables(chunks, kb_id, doc_id)
     image_keys, images_ok = await _publish_images(chunks, chunk_path.parent, kb_id, doc_id)
+    # 所有远程批次成功后再替换，避免限流或超时清空已有文档。
+    texts = [str(chunk["embed_text"]) for chunk in chunks]
+    dense = (await agenerate_embeddings(texts))["dense"]
+    rows = [_row(chunk, vector) for chunk, vector in zip(chunks, dense, strict=True)]
+    indexed = await asyncio.to_thread(_replace_rows, collection, doc_id, rows)
+    return indexed, image_keys if images_ok else set(), table_keys
+
+
+async def _prune_assets(kb_id: str, doc_id: str, image_keys: set[str], table_keys: set[str]) -> None:
+    if not kb_id:
+        return
+    for keys, prune in ((image_keys, images.prune_doc_images), (table_keys, table_assets.prune_doc_tables)):
+        if not keys:
+            continue
+        try:
+            await asyncio.to_thread(prune, kb_id, doc_id, keys)
+        except Exception as exc:
+            logger.warning(f"清理旧资产失败（不影响索引）: {doc_id}: {exc}")
+
+
+def _replace_rows(collection: str, doc_id: str, rows: list[dict]) -> int:
     milvus_client.delete_by_expr(collection, f'doc_id == "{_escape_expr(doc_id)}"')
-
     indexed = 0
-    for start in range(0, len(chunks), _EMBED_BATCH_SIZE):
-        batch = chunks[start : start + _EMBED_BATCH_SIZE]
-        texts = [str(chunk["embed_text"]) for chunk in batch]
-        embeddings = await agenerate_embeddings(texts)
-        dense = embeddings["dense"]
-        sparse = embeddings["sparse"]
-        rows = [
-            _row(chunk, dense[index], sparse[index] if index < len(sparse) else {})
-            for index, chunk in enumerate(batch)
-        ]
-        milvus_client.batch_insert(collection, rows, flush=False)
-        indexed += len(rows)
+    for start in range(0, len(rows), _INSERT_BATCH_SIZE):
+        batch = rows[start : start + _INSERT_BATCH_SIZE]
+        count = milvus_client.batch_insert(collection, batch, flush=False)
+        if count != len(batch):
+            raise RuntimeError(f"Milvus 写入数量不匹配，预期 {len(batch)}，实际 {count}")
+        indexed += count
 
-    milvus_client.flush_collection(collection)
-    # 重灌后清掉本 doc 下不再被引用的旧图/旧表；有一张图片上传失败就不 prune，
-    # 避免把仍可能被旧回答引用的对象删掉。表格上传失败会让本函数提前失败。
-    if kb_id and images_ok and image_keys:
-        try:
-            removed = await asyncio.to_thread(
-                images.prune_doc_images, kb_id, doc_id, image_keys
-            )
-            if removed:
-                logger.info(f"清理旧图片: {doc_id} 删除 {removed} 个对象")
-        except Exception as exc:
-            logger.warning(f"清理旧图片失败（不影响索引）: {doc_id}: {exc}")
-    if kb_id and table_keys:
-        try:
-            removed = await asyncio.to_thread(
-                table_assets.prune_doc_tables, kb_id, doc_id, table_keys
-            )
-            if removed:
-                logger.info(f"清理旧表格: {doc_id} 删除 {removed} 个对象")
-        except Exception as exc:
-            logger.warning(f"清理旧表格失败（不影响索引）: {doc_id}: {exc}")
-    return len(chunks), indexed
+    return indexed
 
 
 async def _publish_tables(chunks: list[dict[str, Any]], kb_id: str, doc_id: str) -> set[str]:
@@ -294,20 +296,14 @@ def _resolve_asset(doc_dir: Path, url: str) -> Path:
     return candidate
 
 
-def _read_chunks(path: Path) -> list[dict[str, Any]]:
-    with path.open(encoding="utf-8") as fh:
-        return [json.loads(line) for line in fh if line.strip()]
-
-
-def _row(chunk: dict[str, Any], dense: list[float], sparse: dict[int, float]) -> dict[str, Any]:
-    metadata = _slim_metadata(chunk.get("metadata") or {})
+def _row(chunk: dict[str, Any], dense: list[float]) -> dict[str, Any]:
+    metadata = chunk.get("metadata") or {}
     page_start = chunk.get("page_start")
     page_end = chunk.get("page_end")
     return {
         "id": str(chunk["chunk_id"]),
         "text": _milvus_text(chunk),
         "embedding": dense,
-        "sparse_embedding": sparse,
         "doc_id": str(chunk.get("doc_id", "")),
         "source_type": str(metadata.get("source_type", ""))[:32],
         "block_type": str(chunk.get("block_type", ""))[:20],
@@ -317,22 +313,26 @@ def _row(chunk: dict[str, Any], dense: list[float], sparse: dict[int, float]) ->
         "page_start": int(page_start) if page_start is not None else -1,
         "page_end": int(page_end) if page_end is not None else -1,
         "parent_chunk_id": str(chunk.get("parent_chunk_id") or ""),
-        "metadata_json": json.dumps(metadata, ensure_ascii=False)[:_MAX_METADATA_CHARS],
+        "metadata_json": _metadata_json(metadata),
     }
 
 
-def _slim_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+def _metadata_json(metadata: dict[str, Any]) -> str:
     slim = dict(metadata)
     table = slim.get("table")
     if isinstance(table, dict):
         slim["table"] = {key: value for key, value in table.items() if key != "raw_html"}
-    if len(json.dumps(slim, ensure_ascii=False)) > _MAX_METADATA_CHARS:
+    encoded = json.dumps(slim, ensure_ascii=False)
+    if len(encoded.encode()) > _MAX_METADATA_BYTES:
         slim = {
             key: value
             for key, value in slim.items()
-            if key in {"strategy", "source_type", "parser", "images", "code", "merged_sections"}
+            if key in {"strategy", "source_type", "parser", "images", "code", "merged_sections", "table"}
         }
-    return slim
+        encoded = json.dumps(slim, ensure_ascii=False)
+        if len(encoded.encode()) > _MAX_METADATA_BYTES:
+            raise ValueError("图片或表格等元数据超过 Milvus 字段字节上限")
+    return encoded
 
 
 def _escape_expr(value: str) -> str:
@@ -349,14 +349,3 @@ def _failed(doc_id: str, chunk_path: str, collection: str, error: str) -> dict[s
         "indexed_count": 0,
         "error": error,
     }
-
-
-def _overall_status(*result_groups: list[dict[str, Any]]) -> str:
-    results = [result for group in result_groups for result in group]
-    if not results:
-        return "failed"
-    if all(result["status"] == "ok" for result in results):
-        return "ok"
-    if any(result["status"] == "ok" for result in results):
-        return "partial"
-    return "failed"

@@ -34,7 +34,6 @@ const STAGE_LABELS: Record<IngestionStage, string> = {
   queued: '排队中',
   parsing: '解析中',
   chunking: '切分中',
-  enriching: '校验/增强中',
   indexing: '索引中',
   finished: '已完成',
 }
@@ -50,7 +49,6 @@ const STAGE_PROGRESS: Record<IngestionStage, number> = {
   queued: 5,
   parsing: 20,
   chunking: 45,
-  enriching: 65,
   indexing: 85,
   finished: 100,
 }

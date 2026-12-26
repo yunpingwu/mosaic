@@ -14,7 +14,7 @@ def load_prompt(name: str, prompts_dir: Path) -> str:
     """读取 ``{prompts_dir}/{name}.prompt``；带 lru_cache，开发期改完需重启进程。
 
     ``prompts_dir`` 必须由调用方显式给出：助手提示词在 ``assistant/prompts/``，
-    HyDE 提示词在 ``assistant/search/prompts/``，评测提示词在 ``eval/rag/prompts/``。
+    HyDE 提示词在 ``assistant/search/prompts/``。
     """
     path = prompts_dir / f"{name}{PROMPT_SUFFIX}"
     if not path.exists():

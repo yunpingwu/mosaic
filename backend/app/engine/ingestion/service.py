@@ -12,21 +12,8 @@ from pathlib import Path
 
 from app.engine.config import attachment_config
 from app.engine.ingestion.ir import IngestionError, ParsedDocument, load_ir
-from app.engine.ingestion.nodes.parsers import docx, html, md, pdf, pptx, txt, xlsx
-
-# 后缀 → 解析节点；新增格式在这里登记，聊天附件与摄入链路同步生效
-_PARSERS = {
-    ".pdf": pdf.parse_pdf,
-    ".docx": docx.parse_docx,
-    ".pptx": pptx.parse_pptx,
-    ".xlsx": xlsx.parse_xlsx,
-    ".md": md.parse_md,
-    ".markdown": md.parse_md,
-    ".txt": txt.parse_txt,
-    ".text": txt.parse_txt,
-    ".html": html.parse_html,
-    ".htm": html.parse_html,
-}
+from app.engine.ingestion.nodes.parsers import PARSERS
+from app.engine.ingestion.utils.formats import SUFFIX_TO_TYPE
 
 
 async def parse_attachment_file(
@@ -37,7 +24,7 @@ async def parse_attachment_file(
     timeout_seconds: float | None = None,
 ) -> tuple[ParsedDocument, Path]:
     """解析单个附件，返回 ``(ParsedDocument, ir_path)``；不支持/失败抛 ``IngestionError``。"""
-    parser = _PARSERS.get(path.suffix.lower())
+    parser = PARSERS.get(SUFFIX_TO_TYPE.get(path.suffix.lower(), ""))
     if parser is None:
         raise IngestionError(f"暂不支持该文件格式: {path.suffix or '(无后缀)'}")
 

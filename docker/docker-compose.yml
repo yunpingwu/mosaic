@@ -64,7 +64,7 @@ services:
       retries: 10
 
   milvus:
-    image: milvusdb/milvus:v2.6.15
+    image: milvusdb/milvus:v2.6.28
     container_name: milvus-standalone
     restart: always
     command: ["milvus", "run", "standalone"]

@@ -1,7 +1,6 @@
 """工具可见性和执行资格共用的规则。只读状态与配置，不探测网络服务。"""
 
 from dataclasses import dataclass
-from importlib.util import find_spec
 from pathlib import Path
 
 from langchain_core.messages import ToolMessage
@@ -54,7 +53,7 @@ def capabilities(state: AssistantState, *, has_store: bool) -> set[str]:
             caps.add("image_source")
         if milvus_config.uri and any(entry.get("collection_name") and entry.get("document_count", 0) > 0 for entry in catalog):
             caps.add("collection")
-            if embedding_config.model_path and Path(embedding_config.model_path).is_dir() and find_spec("FlagEmbedding"):
+            if embedding_config.api_key.strip():
                 caps.add("searchable")
 
     for ref in state.get("attachments") or []:

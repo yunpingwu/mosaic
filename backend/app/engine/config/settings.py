@@ -52,15 +52,16 @@ class DeepSeekSettings(BaseSettings):
 
 
 class EmbeddingSettings(BaseSettings):
-    """嵌入模型配置（FlagEmbedding BGE-M3）。"""
+    """硅基流动嵌入和精排共用 API 密钥。"""
 
     model_config = SettingsConfigDict(extra="ignore")
 
-    # 本地模型路径（优先使用），缺省为空字符串
+    api_key: str = Field(default="", validation_alias="SILICONFLOW_API_KEY", repr=False)
+    rpm: int = Field(default=1800, gt=0, validation_alias="SILICONFLOW_RPM")
+    tpm: int = Field(default=450000, ge=64, validation_alias="SILICONFLOW_TPM")
+    # 可选的本地 tokenizer，用于切分和限流
     model_path: str = Field(default="", validation_alias="EMBEDDING_MODEL_PATH")
-    # HuggingFace ID（本地路径不存在时使用）
     model_name: str = Field(default="BAAI/bge-m3", validation_alias="EMBEDDING_MODEL")
-    device: str = Field(default="cpu", validation_alias="EMBEDDING_DEVICE")
     dim: int = Field(default=1024, validation_alias="EMBEDDING_DIM")
 
 
@@ -180,6 +181,7 @@ class KnowledgeSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore")
 
+    concurrency: int = Field(default=3, ge=1, le=16, validation_alias="KNOWLEDGE_CONCURRENCY")
     upload_max_files: int = Field(default=50, gt=0, validation_alias="KNOWLEDGE_UPLOAD_MAX_FILES")
     upload_max_file_mb: int = Field(default=500, gt=0, validation_alias="KNOWLEDGE_UPLOAD_MAX_FILE_MB")
     upload_max_total_mb: int = Field(default=500, gt=0, validation_alias="KNOWLEDGE_UPLOAD_MAX_TOTAL_MB")
@@ -208,7 +210,7 @@ class AttachmentSettings(BaseSettings):
 class MemorySettings(BaseSettings):
     """长期记忆：语义索引与轮首选择。
 
-    语义检索依赖 pgvector + 本地 BGE-M3；索引初始化失败时 Store 会降级为无索引，
+    语义检索依赖 pgvector + 硅基流动 BGE-M3；索引初始化失败时 Store 会降级为无索引，
     记忆仍可读写，只是检索退回关键词/最近条目。
     """
 
@@ -253,22 +255,15 @@ class WebSearchSettings(BaseSettings):
 
 
 class RerankSettings(BaseSettings):
-    """重排序（Rerank）模型配置（FlagEmbedding BGE-Reranker）。
-
-    与 embedding 同源：优先加载本地模型路径，缺省回退 HuggingFace ID。
-    """
+    """硅基流动精排。"""
 
     model_config = SettingsConfigDict(extra="ignore")
 
-    # 本地模型路径（优先使用），缺省为空字符串
-    model_path: str = Field(default="", validation_alias="RERANKER_MODEL_PATH")
-    # HuggingFace ID（本地路径不存在时使用）
-    model_name: str = Field(default="BAAI/bge-reranker-large", validation_alias="RERANKER_MODEL")
-    device: str = Field(default="cpu", validation_alias="RERANKER_DEVICE")
+    model_name: str = Field(default="BAAI/bge-reranker-v2-m3", validation_alias="RERANKER_MODEL")
     top_k: int = Field(default=5, validation_alias="RERANKER_TOP_K")
     # 首阶段混合召回送到精排的候选条数（单库 20；跨库合并后同样截到 20）
     candidate_pool: int = Field(default=20, validation_alias="RERANKER_CANDIDATE_POOL")
-    # 旧 RRF+精排加权融合权重：仅 eval/rag 历史配置复现旧结果使用，生产链路已改为纯精排排序
+    # 旧 RRF+精排加权融合权重：仅用于复现历史配置，生产链路已改为纯精排排序
     fusion_alpha: float = Field(default=0.6, validation_alias="RERANKER_FUSION_ALPHA")
 
 

@@ -330,9 +330,9 @@ async def _run_task(
                 await _update_task(task_id, {"stage": stage})
                 last_stage = stage
 
-        status = _terminal_status(final_state)
-        final_status = status
         success = _success_count(final_state)
+        status = _terminal_status(success, file_count)
+        final_status = status
         error = _error_summary(final_state)
         if status != "succeeded" and not error:
             error = "摄入未完全成功"
@@ -382,12 +382,8 @@ async def _run_task(
 
 
 def _stage_from_state(state: dict[str, Any]) -> str:
-    if state.get("index_results"):
+    if state.get("chunk_results") or state.get("index_results"):
         return "indexing"
-    if state.get("enrich_results"):
-        return "indexing"
-    if state.get("chunk_results"):
-        return "enriching"
     if state.get("results"):
         return "chunking"
     if state.get("files_by_type"):
@@ -395,10 +391,11 @@ def _stage_from_state(state: dict[str, Any]) -> str:
     return "queued"
 
 
-def _terminal_status(state: dict[str, Any]) -> str:
-    return {"ok": "succeeded", "partial": "partial", "failed": "failed"}.get(
-        str(state.get("status") or ""), "failed"
-    )
+def _terminal_status(success: int, file_count: int) -> str:
+    """任务按实际入库文件计数，解析成功不代表资料可检索。"""
+    if not success:
+        return "failed"
+    return "succeeded" if success == file_count else "partial"
 
 
 def _success_count(state: dict[str, Any]) -> int:
@@ -426,7 +423,6 @@ def _error_summary(state: dict[str, Any]) -> str | None:
     for group in (
         parse_results,
         state.get("chunk_results") or [],
-        state.get("enrich_results") or [],
         state.get("index_results") or [],
     ):
         for result in group:
@@ -496,7 +492,7 @@ async def _sync_documents(kb_id: str, state: dict[str, Any]) -> None:
             chunk_counts = {**milvus_counts, **_chunk_counts_by_doc_id(state)}
             await knowledge.sync_documents(
                 kb_id,
-                set(milvus_counts),
+                set(chunk_counts),
                 _filenames_by_doc_id(state),
                 chunk_counts,
             )

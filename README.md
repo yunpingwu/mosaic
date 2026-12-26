@@ -12,7 +12,7 @@
 | 多轮会话评测 | **50 会话 × 200 轮全部通过** | 无会话串扰；检索触发率 88% → 99%，追问轮 hit@5 0.662 → 0.887 |
 | 跨轮缓存命中率 | 49% → **92%** | 13 轮会话逐次调用实测：静态壳 + 尾部本轮指令 + 往轮原文回收让断裂点只随轮首前移（数据口径见 `logs/<日期>/metrics.log` 的 `cached`/`input_digest`） |
 
-评测脚本与指标计算均在 [backend/eval/](backend/eval) 内，可离线复现（评测集与原始 PDF 因体积与版权未随仓库分发，见「评测复现」）。
+以上数据来自历史评测。新题集待重建，当前摄入验证见[并发测试记录](docs/ingestion-load-check.md)。
 
 ## 架构
 
@@ -21,9 +21,10 @@
 ```mermaid
 flowchart LR
   subgraph ingest [文档摄入流水线 ingestion]
-    PDF[扫描版 PDF] --> MinerU[MinerU 解析]
-    MinerU --> Enrich[图片/代码语义富化<br/>视觉模型生成描述]
-    Enrich --> Store[(Milvus + MinIO<br/>章节溯源元数据)]
+    Files[上传文件] --> Parse[按格式解析为统一文档]
+    Parse --> Chunk[按标题或段落切块]
+    Chunk --> Index[校验分块、上传资产与远程嵌入]
+    Index --> Store[(Milvus + MinIO)]
   end
 
   subgraph assistant [问答助手 assistant]
@@ -32,14 +33,14 @@ flowchart LR
     React --> R[FastAPI SSE 流式输出]
   end
 
-  Store -.search_textbook.-> React
+  Store -.knowledge_search.-> React
 ```
 
 ### 检索链路（混合召回 + 精排）
 
 - **检索问句**：由模型在 ReAct 循环里结合对话历史自行组织成自包含问句（检索侧无状态，不读历史），不做前置改写，省一次 LLM 往返；
-- **混合召回**：BGE-M3 dense + sparse 混合召回（WeightedRanker 0.8/0.2），Milvus 单请求完成，单库召回 20 条候选；
-- **精排**：BGE-Reranker-large 对 20 条候选纯精排取 top-5；跨库检索每库召回 10 条 → RRF 合并取前 20 条 → 精排取 5 条，精排失败时回退首阶段顺序；
+- **混合召回**：硅基流动 BGE-M3 稠密向量 + Milvus BM25 中文全文检索（WeightedRanker 0.8/0.2），Milvus 单请求完成，单库召回 20 条候选；
+- **精排**：BGE-Reranker-v2-m3 对 20 条候选纯精排取 top-5；跨库检索每库召回 10 条 → RRF 合并取前 20 条 → 精排取 5 条，精排失败时回退首阶段顺序；
 - **上下文控制**（三层，逐层都只动「发给模型的视图」，不动 state 台账）：
   1. **静态壳 + 尾部本轮指令**：system prompt 只装全局静态内容，知识库名/任务目标每轮作为一条尾部 SystemMessage 追加一次——前缀缓存从第一条 token 起命中；
   2. **往轮原文回收**：轮首把上一轮用过的工具原文换成一句占位（判据是「体积过线 + `artifact` 里存着干净原文」，不认工具名单）；原文随 ToolMessage 的 artifact 落 checkpoint 但不进请求，`/assistant/history` 回显仍读得到原文；
@@ -54,7 +55,7 @@ flowchart LR
 
 ## 技术栈
 
-LangGraph / LangChain · FastAPI (SSE) · Milvus 2.6 · PostgreSQL · MinIO · BGE-M3 · BGE-Reranker-large · MinerU · Vue 3 / TypeScript · Docker · uv · pytest / ruff
+LangGraph / LangChain · FastAPI (SSE) · Milvus 2.6 · PostgreSQL · MinIO · BGE-M3 · BGE-Reranker-v2-m3 · MinerU · Vue 3 / TypeScript · Docker · uv · pytest / ruff
 
 ## 快速开始
 
@@ -93,7 +94,19 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 
 若使用本地 compose 的 Milvus / MinIO，`.env` 里 `MILVUS_URI` 用 `http://localhost:19530`、`MINIO_ENDPOINT` 用 `localhost:9000`，MinIO 凭据与 compose 的 `MINIO_ROOT_USER/PASSWORD` 保持一致；继续用远程存储则保留原值。
 
-默认安装不包含 Torch、FlagEmbedding 和 Transformers。基础对话和普通长期记忆无需本地模型。语义记忆默认关闭，知识库向量化和精排仍依赖旧的本地模型实现，尚未接入远程 API。
+知识库和语义记忆使用 `SILICONFLOW_API_KEY`。入库文本、查询、精排候选和启用语义记忆后的记忆文本会发送至硅基流动。默认使用 `BAAI/bge-m3`（1024 维）和 `BAAI/bge-reranker-v2-m3`。基础对话无需该密钥。
+
+Milvus 2.6.28 根据 `text` 自动生成 BM25 稀疏向量。旧 BGE 稀疏索引无法原地复用，请保留旧集合，在新知识库重新导入原文件，验证后再切换。升级容器本身不会转换已有集合。
+
+### 摄入并发与硅基流动额度
+
+每个任务按文件并行解析，切分完成后并行索引，最后统一刷新一次 Milvus。解析和索引分别受 `KNOWLEDGE_CONCURRENCY` 限制，默认每个任务同时处理 3 个文件。单份文档每批最多嵌入 32 个分块，按顺序提交。单次上传仍受 50 个文件和 500 MB 总量限制。
+
+`limits` 用 60 秒滑动窗口统计进程内所有硅基流动嵌入和精排请求，包含检索、记忆和重试。默认 `SILICONFLOW_RPM=1800` 和 `SILICONFLOW_TPM=450000`，给 2000 RPM、500000 TPM 留出 10% 余量。可选的本地 BGE-M3 分词器用于预估 token，用不了时按 UTF-8 字节保守估算。每次请求按 64 token 向上取整。等待额度时可取消任务。
+
+`tenacity` 对网络错误、408、429 和 5xx 最多尝试 4 次，优先采用秒数形式的 `Retry-After`。429 缺少秒数时等待 60 秒，其他瞬时错误采用指数退避和抖动。单批重试不会重发已成功的批次。服务重启后需要在任务列表重试中断任务，仍会重新生成向量。Milvus 按文档先删后插，写入中断时可能需要重新入库。
+
+多进程或其他应用共用密钥时，先按总额度分配各进程预算。进程内计数无法约束其他进程。若部署多个副本，优先改用跨进程共享限流。若要求重启后自动续跑，再引入持久化任务队列与文档级检查点。
 
 ### 后端镜像（可选）
 
@@ -115,25 +128,6 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 | GET/POST | `/knowledge-bases/{kb_id}/tasks...` | 摄入任务状态、取消、重试与清空 |
 | GET | `/kb-images/...` `/kb-tables/...` | 受属主保护的图片与表格资产 |
 
-## 评测复现
-
-```bash
-cd backend
-
-# 生成样本（检索 → 单轮生成），两个配置二选一
-uv run python -m eval.rag.rag hyb_50
-uv run python -m eval.rag.rag rerank
-
-# ragas 四指标评测
-uv run python -m eval.rag.evals hyb_50
-uv run python -m eval.rag.evals rerank
-```
-
-> 评测依赖 `eval/rag/datasets/` 下的题集与题集里 `collection` 指向的已入库知识库。原始 PDF
-> 与评测集全量数据因版权和体积未上传；如需复现，先用 `/knowledge-bases/{id}/documents`
-> 上传资料，参照 [eval/rag/datasets/README.md](backend/eval/rag/datasets/README.md) 的格式
-> 构造题目。旧的自研消融 `eval/retrieval/` 已删除，评测口径以 `eval/rag/README.md` 为准。
-
 ## 目录结构
 
 ```
@@ -143,15 +137,13 @@ backend/
 │   ├── web/          # Web 分层 + 按域分包：auth / assistant / ingest（api、services、repo、models、exceptions、schemas）
 │   └── engine/       # 业务运行时
 │       ├── assistant/    # 问答助手：图、中间件、工具、提示词与知识库检索（search/）
-│       ├── ingestion/    # 文档摄入流水线：解析、富化、切分入库
-│       ├── infra/        # Milvus / PostgreSQL / MinIO / LLM 适配
-│       ├── ml/           # BGE-M3 / Reranker 模型加载与动态攒批
+│       ├── ingestion/    # 文档摄入流水线：解析、切分、校验、入库
+│       ├── infra/        # Milvus / PostgreSQL / MinIO / LLM
+│       │   └── rag/      # 嵌入、精排、限流、分词与长期记忆向量适配
 │       ├── core/         # 横切基础件：日志、提示词加载、安全边界、消息标记
 │       └── trace/        # 请求级观测
-├── eval/             # 离线评测：ragas 四指标（eval/rag）
 ├── tools/            # 开发期探针（chat_probe 等，不参与服务进程）
 ├── tests/            # pytest 单测（engine/ 镜像运行时包，web/ 镜像 Web 层）
-├── data/             # 评测集与结果（不入库）
 ├── textbooks/        # 历史 PDF 与解析产物（不入库）
 ├── assistant/        # 助手产物（不入库）
 └── logs/             # 运行日志（不入库）

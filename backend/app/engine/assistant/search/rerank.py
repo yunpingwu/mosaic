@@ -2,13 +2,13 @@
 
 当前线上链路是「单路 hybrid 召回 20 条 → 纯精排 → 5 条」：首阶段只负责找全候选，
 精排分独立决定最终顺序（不再与 RRF/首阶段分数加权）。``arerank_chunks_weighted``
-保留给 eval/rag 历史配置复现旧结果。
+用于复现历史配置。
 """
 
 from __future__ import annotations
 
 from app.engine.core import logger
-from app.engine.ml.reranker import arerank_scores
+from app.engine.infra.rag import arerank_scores
 
 
 def _extract_texts(chunks: list[dict]) -> list[str]:
@@ -79,7 +79,7 @@ async def arerank_chunks_weighted(
     top_k: int,
     alpha: float,
 ) -> list[dict]:
-    """异步加权融合精排：打分走动态攒批器，再与 RRF 分数融合；merged 须为 ``rrf_merge`` 的产物。"""
+    """异步加权融合精排：打分走硅基流动，再与 RRF 分数融合；merged 须为 ``rrf_merge`` 的产物。"""
     if not merged:
         raise ValueError("无候选片段可精排")
     if not query:

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from pymilvus import CollectionSchema, DataType, FieldSchema
+from pymilvus import CollectionSchema, DataType, FieldSchema, Function, FunctionType
 from pymilvus.milvus_client.index import IndexParams
 
 from app.engine.config import embedding_config
@@ -22,7 +22,13 @@ def create_knowledge_collection(collection_name: str) -> None:
 
     fields = [
         FieldSchema(name="id", dtype=DataType.VARCHAR, is_primary=True, max_length=256),
-        FieldSchema(name="text", dtype=DataType.VARCHAR, max_length=65535),
+        FieldSchema(
+            name="text",
+            dtype=DataType.VARCHAR,
+            max_length=65535,
+            enable_analyzer=True,
+            analyzer_params={"type": "chinese"},
+        ),
         FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=embedding_config.dim),
         FieldSchema(name="sparse_embedding", dtype=DataType.SPARSE_FLOAT_VECTOR),
         FieldSchema(name="doc_id", dtype=DataType.VARCHAR, max_length=64),
@@ -37,6 +43,14 @@ def create_knowledge_collection(collection_name: str) -> None:
         FieldSchema(name="metadata_json", dtype=DataType.VARCHAR, max_length=65535),
     ]
     schema = CollectionSchema(fields, description="通用知识库 chunk 集合")
+    schema.add_function(
+        Function(
+            name="text_bm25",
+            function_type=FunctionType.BM25,
+            input_field_names=["text"],
+            output_field_names=["sparse_embedding"],
+        )
+    )
     milvus_client.get_client().create_collection(collection_name, schema=schema)
     logger.info(f"知识库集合 {collection_name} 创建成功")
 
@@ -54,9 +68,8 @@ def create_knowledge_indexes(collection_name: str) -> None:
     params.add_index(
         field_name="sparse_embedding",
         index_type="SPARSE_INVERTED_INDEX",
-        metric_type="IP",
+        metric_type="BM25",
         index_name="idx_sparse",
-        params={"drop_ratio_build": 0.2},
     )
     params.add_index(field_name="doc_id", index_type="TRIE", index_name="idx_doc_id")
     params.add_index(field_name="source_type", index_type="TRIE", index_name="idx_source_type")
@@ -72,6 +85,9 @@ def ensure_knowledge_collection(collection_name: str) -> None:
         create_knowledge_collection(collection_name)
         create_knowledge_indexes(collection_name)
         return
+    functions = milvus_client.get_client().describe_collection(collection_name).get("functions") or []
+    if not any(fn["type"] == FunctionType.BM25 and fn["output_field_names"] == ["sparse_embedding"] for fn in functions):
+        raise ValueError(f"{collection_name} 缺少 BM25 函数，请使用新集合重新入库")
     if not milvus_client.list_indexes(collection_name):
         create_knowledge_indexes(collection_name)
     else:

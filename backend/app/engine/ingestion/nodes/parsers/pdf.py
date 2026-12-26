@@ -7,6 +7,7 @@ MinerU 负责版面/OCR/表格/公式；本模块只把 content_list 映射成�
 from __future__ import annotations
 
 import ast
+import asyncio
 import hashlib
 import json
 import re
@@ -92,7 +93,7 @@ def _needs_split(pages: int, size: int) -> bool:
 
 
 async def _extract_pdf(path: Path, builder: DocumentBuilder, doc_dir: Path) -> None:
-    pages, size = _pdf_info(path)
+    pages, size = await asyncio.to_thread(_pdf_info, path)
     asset_dir = doc_dir / "assets"
     if pages == 0:
         raise IngestionError(f"PDF 没有页面: {path}")
@@ -106,7 +107,7 @@ async def _extract_pdf(path: Path, builder: DocumentBuilder, doc_dir: Path) -> N
             f"PDF 超过 MinerU 限制（{pages} 页 / {size / 1000 / 1000:.1f}MB），"
             f"开始按 {MINERU_MAX_PAGES} 页 / {MINERU_MAX_BYTES // 1000 // 1000}MB 裁剪"
         )
-        parts = _split_pdf(path, doc_dir / "split")
+        parts = await asyncio.to_thread(_split_pdf, path, doc_dir / "split")
         logger.info(f"PDF 裁剪为 {len(parts)} 片: " + ", ".join(f"{p.name}[{s + 1}-{e}]" for p, s, e in parts))
         artifacts = await _mineru_parse_parts(parts, doc_dir / "mineru")
         for (part, start, end), artifact in zip(parts, artifacts, strict=True):
