@@ -63,7 +63,7 @@ async def chat(
         ),
     )
     return StreamingResponse(
-        assistant_service.chat_events(assistant_input, config, session_id, req.query),
+        assistant_service.chat_events(assistant_input, config, session_id, req.query, owner_id=user_id),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

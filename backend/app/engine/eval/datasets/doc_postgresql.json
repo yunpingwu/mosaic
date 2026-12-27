@@ -1,0 +1,703 @@
+{
+  "schema": 1,
+  "kb_key": "doc_postgresql",
+  "kb_name": "技术文档-PostgreSQL",
+  "revision": "2026-12-27.4",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-27T09:10:04+00:00",
+  "questions": [
+    {
+      "id": "PG-001",
+      "question": "在 PostgreSQL 17 中，如果要创建一个从 UTF8 到 LATIN1 的编码转换，转换函数最后一个参数为 false 时，在遇到无效输入时应当如何表现？另外，若希望该转换能被用于客户端与服务器之间的自动编码转换，还需要满足哪些条件？",
+      "reference_answer": "转换函数的最后一个参数为 false 时，遇到无效输入必须抛出错误，且返回值始终等于源字符串长度。若要让转换用于客户端与服务器之间的自动编码转换，必须将其标记为 DEFAULT，并同时定义从 A 到 B 和从 B 到 A 两个方向的转换。",
+      "answer_points": [
+        "转换函数最后一个参数为 false 时，遇到无效输入必须抛出错误",
+        "此时返回值始终等于源字符串长度",
+        "自动编码转换要求转换被标记为 DEFAULT",
+        "必须同时定义 A 到 B 和 B 到 A 两个方向的转换"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_839cfd2225c537b8",
+        "ch_ace7d4b45239ff95"
+      ]
+    },
+    {
+      "id": "PG-002",
+      "question": "在 PostgreSQL 17 中，若要把自定义运算符 &&（作用于 int[] 类型）的 restriction 和 join 选择性估计函数分别改为 _int_contsel 和 _int_contjoinsel，应使用哪条 ALTER OPERATOR 语句？",
+      "reference_answer": "使用语句：ALTER OPERATOR && (int[], int[]) SET (RESTRICT = _int_contsel, JOIN = _int_contjoinsel);",
+      "answer_points": [
+        "使用 ALTER OPERATOR 语句修改运算符属性",
+        "运算符为 &&，参数类型为 (int[], int[])",
+        "RESTRICT 设为 _int_contsel，JOIN 设为 _int_contjoinsel"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_36d41666bff222f9"
+      ]
+    },
+    {
+      "id": "PG-003",
+      "question": "在 PostgreSQL 17 中，使用 ALTER EXTENSION 更新一个已安装扩展的版本时，需要满足哪些条件？如果命令中没有指定新版本，会发生什么？",
+      "reference_answer": "使用 ALTER EXTENSION 更新扩展版本时，扩展必须提供合适的更新脚本（或一系列脚本），能够把当前已安装版本修改为目标版本；执行者还必须拥有该扩展。若未指定新版本，ALTER EXTENSION UPDATE 会尝试更新到扩展控制文件中显示的默认版本。",
+      "answer_points": [
+        "扩展必须提供合适的更新脚本或一系列脚本，以将当前已安装版本修改为目标版本",
+        "执行 ALTER EXTENSION 的用户必须拥有该扩展",
+        "未指定新版本时，ALTER EXTENSION UPDATE 会尝试更新到扩展控制文件中的默认版本"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_659806402352b3b5"
+      ]
+    },
+    {
+      "id": "PG-004",
+      "question": "在 PostgreSQL 17 中，用 ALTER OPERATOR FAMILY 向操作符族添加操作符或支持函数时，为什么这些成员通常只是族内的“松散”成员，而不是某个操作符类的一部分？这种安排对后续删除成员有什么影响？",
+      "reference_answer": "通过 ALTER OPERATOR FAMILY 添加的操作符和支持函数不属于族内任何特定操作符类，只表示它们与操作符族的语义兼容，并非某个特定索引正确运行所必需。因此 PostgreSQL 允许随时将这些松散成员从族中删除；而操作符类成员不能单独删除，必须连同整个操作符类及依赖它的索引一起删除。通常单数据类型操作符和函数属于操作符类，跨数据类型操作符和函数则作为族的松散成员。",
+      "answer_points": [
+        "通过 ALTER OPERATOR FAMILY 添加的成员不属于任何特定操作符类，只是族内的松散成员",
+        "松散成员表示与操作符族语义兼容，但不是任何特定索引正确运行所必需",
+        "松散成员可随时从族中删除，而操作符类成员必须连同整个操作符类及依赖索引一起删除",
+        "通常单数据类型操作符和函数属于操作符类，跨数据类型操作符和函数作为松散成员"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3841a2da6fefed2b"
+      ]
+    },
+    {
+      "id": "PG-005",
+      "question": "在 PostgreSQL 17 中，如果要把文本搜索配置 my_config 里所有使用 english 词典的位置都替换成 swedish 词典，应该执行什么 SQL 语句？",
+      "reference_answer": "执行 ALTER TEXT SEARCH CONFIGURATION my_config ALTER MAPPING REPLACE english WITH swedish; 即可将 my_config 中所有使用 english 词典的位置替换为 swedish 词典。",
+      "answer_points": [
+        "使用 ALTER TEXT SEARCH CONFIGURATION 语句指定配置 my_config",
+        "使用 ALTER MAPPING REPLACE 子句",
+        "将 english 替换为 swedish，即 ALTER MAPPING REPLACE english WITH swedish"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_59b74ca597804238"
+      ]
+    },
+    {
+      "id": "PG-006",
+      "question": "在 PostgreSQL 17 中，如果要创建一个大小写或重音不敏感的排序规则，需要把确定性比较设为非确定性；这种非确定性排序规则对 provider 有什么限制？另外，PostgreSQL 16 文档中给出的 ICU 自定义规则排序规则示例，其 locale 和 rules 分别是什么？",
+      "reference_answer": "PostgreSQL 17 中，非确定性排序规则仅支持 ICU provider。PostgreSQL 16 的 ICU 自定义规则示例使用 locale 'und'，rules 为 '&V << w << W'。",
+      "answer_points": [
+        "PostgreSQL 17：非确定性排序规则仅支持 ICU provider",
+        "PostgreSQL 16 示例：provider = icu",
+        "PostgreSQL 16 示例：locale = 'und'",
+        "PostgreSQL 16 示例：rules = '&V << w << W'"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_32d3ddf7f9c3b87a",
+        "ch_81aa79863c5de44c"
+      ]
+    },
+    {
+      "id": "PG-007",
+      "question": "在 PostgreSQL 17 的嵌入式 SQL 中，如果调用一个接收两个操作数指针、计算 n1/n2 并把结果写入 result 指针所指向变量的函数，那么除零、溢出和下溢时分别会返回什么？成功时又返回什么？",
+      "reference_answer": "成功时返回 0；除零时返回 ECPG_INFORMIX_DIVIDE_ZERO；溢出时返回 ECPG_INFORMIX_NUM_OVERFLOW；下溢时返回 ECPG_INFORMIX_NUM_UNDERFLOW。除法失败时返回负值。",
+      "answer_points": [
+        "成功返回 0",
+        "除零返回 ECPG_INFORMIX_DIVIDE_ZERO",
+        "溢出返回 ECPG_INFORMIX_NUM_OVERFLOW，下溢返回 ECPG_INFORMIX_NUM_UNDERFLOW",
+        "除法失败时返回负值"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_22c12e61f3976a52"
+      ]
+    },
+    {
+      "id": "PG-008",
+      "question": "在 PostgreSQL 17 中，如果希望某个过程不再自动设置 search_path，而是沿用调用者当前的 search_path，应该使用哪条 ALTER PROCEDURE 语句？请以 check_password(text) 为例说明，并指出该语句与 SQL 标准在 RESTRICT 关键字上的区别。",
+      "reference_answer": "应执行 ALTER PROCEDURE check_password(text) RESET search_path;，此后该过程将使用调用者所用的 search_path。SQL 标准要求 RESTRICT 关键字，而 PostgreSQL 中该关键字是可选的。",
+      "answer_points": [
+        "使用 ALTER PROCEDURE check_password(text) RESET search_path; 可禁用该过程自动设置 search_path",
+        "禁用后，过程执行时使用调用者所用的 search_path",
+        "SQL 标准要求 RESTRICT 关键字，PostgreSQL 中 RESTRICT 为可选"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_6947f65b240075e9"
+      ]
+    },
+    {
+      "id": "PG-009",
+      "question": "在 PostgreSQL 17 中，修改索引访问方法特有的存储参数后，索引内容会立刻变化吗？还可能需要做什么？",
+      "reference_answer": "索引内容不会立即改变。视参数而定，可能需要用 REINDEX 重建索引。",
+      "answer_points": [
+        "索引内容不会立即改变。",
+        "视参数而定，可能需要用 REINDEX 重建索引。"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_a46e4776ee6944d5"
+      ]
+    },
+    {
+      "id": "PG-010",
+      "question": "在 PostgreSQL 17 中，为什么对同一张内容未变的大表重复运行 ANALYZE 后，EXPLAIN 显示的规划器估算成本可能略有变化，甚至偶尔导致查询计划改变？应如何降低这种影响？",
+      "reference_answer": "因为 ANALYZE 对大表只随机抽样而非检查每一行，所得统计信息只是近似值，每次运行都可能略有不同，因此规划器估算成本会小幅变化，极少数情况下还会改变查询计划。可以通过提高 ANALYZE 收集的统计信息量来降低这种影响。",
+      "answer_points": [
+        "ANALYZE 对大表采用随机抽样，而不是检查所有行",
+        "统计信息只是近似值，即使表内容未变，每次运行也可能略有变化",
+        "这种非确定性可能使 EXPLAIN 中的估算成本变化，极少数情况下改变查询计划",
+        "提高 ANALYZE 收集的统计信息量可降低该影响"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_317340f119c62509"
+      ]
+    },
+    {
+      "id": "PG-011",
+      "question": "PostgreSQL 17 的 XML 实现与 SQL/XML 标准存在哪些主要差异？请从 XML 数据类型、相关函数使用的查询语言以及 RETURNING 子句三个方面说明。",
+      "reference_answer": "PostgreSQL 17 只提供单一的 xml 类型，可保存“document”或“content”，没有标准中用于保存任意 XML 内容片段的 XML(SEQUENCE) 类型。它提供的两个 SQL:2006 函数使用 XPath 1.0，而不是标准规定的 XML Query。此外，PostgreSQL 17 不支持 RETURNING CONTENT 或 RETURNING SEQUENCE 子句，标准中定义应返回这些内容的函数会隐式返回 content。",
+      "answer_points": [
+        "PostgreSQL 17 仅提供单一 xml 类型，可保存 document 或 content，没有 XML(SEQUENCE) 的等价类型。",
+        "PostgreSQL 17 提供的两个 SQL:2006 函数使用 XPath 1.0，而非标准规定的 XML Query。",
+        "PostgreSQL 17 不支持 RETURNING CONTENT 或 RETURNING SEQUENCE 子句。",
+        "标准中定义应返回这些内容的函数在 PostgreSQL 17 中隐式返回 content。"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_6ddc67d5b83290c6"
+      ]
+    },
+    {
+      "id": "PG-012",
+      "question": "在 PostgreSQL 17 中，如果要把表 emp 上的触发器 emp_stamp 标记为依赖于扩展 emplib，应使用哪条 ALTER TRIGGER 语句？另外，ALTER TRIGGER 与 SQL 标准是什么关系？",
+      "reference_answer": "应执行 ALTER TRIGGER emp_stamp ON emp DEPENDS ON EXTENSION emplib;。ALTER TRIGGER 是 PostgreSQL 对 SQL 标准的扩展。",
+      "answer_points": [
+        "语句为 ALTER TRIGGER emp_stamp ON emp DEPENDS ON EXTENSION emplib;",
+        "该语句用于把触发器标记为依赖于扩展",
+        "ALTER TRIGGER 是 PostgreSQL 对 SQL 标准的扩展"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_c13abf9bdbe4a063"
+      ]
+    },
+    {
+      "id": "PG-013",
+      "question": "在 PostgreSQL 17 中，如果想撤销 PUBLIC 对函数默认拥有的 EXECUTE 权限，为什么写成 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC 通常不起作用？应该怎样写才能达到目的？",
+      "reference_answer": "因为按模式设置的默认权限只能向全局设置添加权限，不能移除全局设置授予的权限，所以限定在单个模式内的 REVOKE 通常无效，除非它是在撤销一个与之匹配的 GRANT。要移除 PUBLIC 对函数默认拥有的 EXECUTE 权限，应使用不带 IN SCHEMA 的语句，例如 ALTER DEFAULT PRIVILEGES FOR ROLE admin REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC。",
+      "answer_points": [
+        "按模式设置的默认权限只能向全局设置添加权限，不能移除全局设置授予的权限",
+        "限定在单个模式内的 REVOKE 通常无效，除非是在撤销一个匹配的 GRANT",
+        "应使用不带 IN SCHEMA 的 ALTER DEFAULT PRIVILEGES 语句，例如 FOR ROLE admin REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ac2c8cdecd8b83dc"
+      ]
+    },
+    {
+      "id": "PG-014",
+      "question": "在 PostgreSQL 17 中，如果修改了某个文本搜索词典的配置文件，但已有的数据库会话不会自动重新读取这些配置，可以用什么 ALTER TEXT SEARCH DICTIONARY 语句强制它们重新读取？请说明该语句的写法及原理。",
+      "reference_answer": "可执行 ALTER TEXT SEARCH DICTIONARY my_dict ( dummy );。该语句实际上不会改变词典定义，因为选项移除代码在不存在该选项时不会报错；但它会强制已有数据库会话重新读取词典的配置文件。",
+      "answer_points": [
+        "语句写法为 ALTER TEXT SEARCH DICTIONARY my_dict ( dummy );",
+        "该语句不会实际改变词典定义",
+        "选项移除代码在选项不存在时不会报错，因此该写法可行",
+        "执行后会强制已有数据库会话重新读取配置文件"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_e0cdafa3769eb3ab"
+      ]
+    },
+    {
+      "id": "PG-015",
+      "question": "在 PostgreSQL 17 中，如果某个排序规则（collation）的 provider 版本与创建时记录在系统目录中的版本不一致，会触发什么警告？要消除该警告，应执行什么命令？执行后是否会自动确认所有受影响对象都已正确重建？",
+      "reference_answer": "使用该排序规则时，PostgreSQL 17 会将当前版本与系统目录中记录的版本比较，不一致时发出版本不匹配警告（例如“collation ... has version mismatch”）。可先重建所有受影响对象（如使用 REINDEX），再执行 ALTER COLLATION ... REFRESH VERSION 刷新版本并消除警告。该命令只更新系统目录中记录的当前版本，并不会实际检查所有受影响对象是否已正确重建。",
+      "answer_points": [
+        "版本不一致时发出 collation 版本不匹配警告",
+        "重建受影响对象后执行 ALTER COLLATION ... REFRESH VERSION",
+        "REFRESH VERSION 会更新系统目录并消除警告",
+        "该命令不会检查受影响对象是否已正确重建"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_717fa8b5d1808c86"
+      ]
+    },
+    {
+      "id": "PG-016",
+      "question": "在 PostgreSQL 17 中，ALTER LANGUAGE 能完成哪些操作？执行它需要什么权限？",
+      "reference_answer": "在 PostgreSQL 17 中，ALTER LANGUAGE 只能重命名过程语言或为其指定新的所有者，不能修改其他定义。执行该语句的用户必须是超级用户或该语言的所有者。",
+      "answer_points": [
+        "ALTER LANGUAGE 的功能仅限于重命名语言或指定新的所有者",
+        "执行者必须是超级用户或该语言的所有者"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_280e2cb2ff416565"
+      ]
+    },
+    {
+      "id": "PG-017",
+      "question": "在 PostgreSQL 16 中调用 PQescapeStringConn 时，如果 error 参数不是 NULL，函数会如何设置 *error？出现错误时输出字符串和 conn 对象中的错误信息分别会怎样？函数返回值表示什么？",
+      "reference_answer": "成功时 *error 被置为 0，出错时置为非零；目前唯一的错误情形是源字符串包含无效的多字节编码。即使出错仍会生成输出字符串，但服务器可能将其视为格式错误而拒绝；无论 error 是否为 NULL，conn 对象中都会保存一条合适的错误消息。PQescapeStringConn 返回写入 to 的字节数，不包括结尾的零字节。",
+      "answer_points": [
+        "error 非 NULL 时，成功将 *error 置为 0，出错置为非零",
+        "出错时仍生成输出字符串，但服务器可能因格式错误而拒绝",
+        "无论 error 是否为 NULL，conn 对象中都会保存合适的错误消息",
+        "返回值是写入 to 的字节数，不包括结尾零字节"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_b4a793cfd80f821d"
+      ]
+    },
+    {
+      "id": "PG-018",
+      "question": "按 PostgreSQL 17 的 CREATE DATABASE 参数说明，新库默认有并发连接数上限吗？默认谁能克隆它，将允许克隆的布尔选项设为 true 后又有哪些用户能克隆？",
+      "reference_answer": "并发连接数默认为 -1，即不限制。默认仅超级用户或数据库所有者可以克隆。该选项设为 true 时，任何有 CREATEDB 权限的用户都可以克隆。",
+      "answer_points": [
+        "并发连接数默认为 -1，即不限制。",
+        "默认仅超级用户或数据库所有者可以克隆。",
+        "该选项设为 true 时，任何有 CREATEDB 权限的用户都可以克隆。"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_1d4032255763dc30"
+      ]
+    },
+    {
+      "id": "PG-019",
+      "question": "在 PostgreSQL 17 中，使用 ALTER CONVERSION 修改一个转换的所有者时，需要满足哪些权限条件？超级用户是否受这些条件限制？",
+      "reference_answer": "普通用户必须拥有该转换，并能 SET ROLE 到新所有者角色。新角色必须对转换所在模式有 CREATE 权限。超级用户可更改任意转换的所有者。",
+      "answer_points": [
+        "普通用户必须拥有该转换，并能 SET ROLE 到新所有者角色。",
+        "新角色必须对转换所在模式有 CREATE 权限。",
+        "超级用户可更改任意转换的所有者。"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_f058e131e97956c6"
+      ]
+    },
+    {
+      "id": "PG-020",
+      "question": "在 PostgreSQL 17 中，ALTER TABLE 加 IF EXISTS 后遇到不存在的表会怎样？修改有后代表的表时，写和不写 ONLY 有何区别？",
+      "reference_answer": "表不存在时发出 notice 而不报错。表名前写 ONLY 只修改该表，省略时还会修改其所有后代表。",
+      "answer_points": [
+        "表不存在时发出 notice 而不报错。",
+        "表名前写 ONLY 只修改该表，省略时还会修改其所有后代表。"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_916281be68a4df81"
+      ]
+    },
+    {
+      "id": "PG-021",
+      "question": "在 PostgreSQL 17 中，如果用户提供的表名或列名可能包含特殊字符或需要保留大小写，应使用哪个函数进行转义？该函数返回的字符串有什么特点、内存应如何释放？如果转义失败会怎样？",
+      "reference_answer": "应使用 PQescapeIdentifier 对 SQL 标识符进行转义。它返回的字符串中特殊字符已被替换，并会被双引号包围，内存由 malloc() 分配，使用完毕后必须用 PQfreemem() 释放。若发生错误，PQescapeIdentifier 返回 NULL，并在 conn 对象中保存相应的错误消息。",
+      "answer_points": [
+        "使用 PQescapeIdentifier 转义 SQL 标识符（如表名、列名或函数名）",
+        "返回字符串中的特殊字符已被替换，且整个结果被双引号包围",
+        "返回内存由 malloc() 分配，需用 PQfreemem() 释放",
+        "出错时返回 NULL，并在 conn 对象中保存错误消息"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_d2a387086c7506ff",
+        "ch_e51fc144a430584c"
+      ]
+    },
+    {
+      "id": "PG-022",
+      "question": "在 PostgreSQL 17 中配置时区规则时，dstdate 和 stddate 字段分别表示什么？其中日期字段的纯整数格式应如何理解？",
+      "reference_answer": "dstdate 和 dsttime 定义夏令时开始的时间，stddate 和 stdtime 定义标准时间开始的时间。日期字段若写成纯整数，表示一年中的第几天，从 0 开始计数，平年范围为 0 到 364，闰年范围为 0 到 365。",
+      "answer_points": [
+        "dstdate 和 dsttime 定义夏令时开始时间",
+        "stddate 和 stdtime 定义标准时间开始时间",
+        "纯整数日期表示从 0 开始计数的年内天数",
+        "平年范围为 0 到 364，闰年范围为 0 到 365"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_178b5c24b8180641"
+      ]
+    },
+    {
+      "id": "PG-023",
+      "question": "在 PostgreSQL 17 中，用 ALTER FOREIGN DATA WRAPPER 给外部数据包装器换上一个新的校验函数后，原来已经存在的选项会不会被自动检查一遍？如果不会，用户需要注意什么？",
+      "reference_answer": "不会。PostgreSQL 不会检查外部数据包装器自身以及依赖的服务器、用户映射或外部表上已有的选项是否符合新校验函数的要求，需要用户自己确保这些选项正确。不过，这条 ALTER FOREIGN DATA WRAPPER 命令中指定的选项会用新校验函数进行检查。",
+      "answer_points": [
+        "PostgreSQL 不会自动检查已有选项是否符合新校验函数",
+        "涉及外部数据包装器自身及依赖的服务器、用户映射、外部表上的选项",
+        "用户需自行确保这些已有选项正确",
+        "该 ALTER 命令中指定的选项会用新校验函数检查"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_1033380c83b29107"
+      ]
+    },
+    {
+      "id": "PG-024",
+      "question": "在 PostgreSQL 17 中，如果要修改一个已有表空间的名称，应使用什么语句？新名称有什么限制？",
+      "reference_answer": "使用 ALTER TABLESPACE 语句，语法为 ALTER TABLESPACE 表空间名 RENAME TO 新名称。新名称不能以 pg_ 开头，因为这类名称保留给系统表空间。执行者必须拥有该表空间。",
+      "answer_points": [
+        "使用 ALTER TABLESPACE ... RENAME TO ... 语句修改表空间名称",
+        "新名称不能以 pg_ 开头，该前缀保留给系统表空间",
+        "执行者必须拥有该表空间"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_a0ea8b620f7ff6a8"
+      ]
+    },
+    {
+      "id": "PG-025",
+      "question": "在 PostgreSQL 17 中，ALTER TEXT SEARCH PARSER 目前支持哪些修改操作？执行该语句需要什么权限？",
+      "reference_answer": "PostgreSQL 17 的 ALTER TEXT SEARCH PARSER 目前只支持修改文本搜索解析器的名称，语法为 ALTER TEXT SEARCH PARSER name RENAME TO new_name。执行该语句必须是超级用户。",
+      "answer_points": [
+        "目前唯一支持的功能是修改文本搜索解析器的名称（RENAME TO new_name）",
+        "执行 ALTER TEXT SEARCH PARSER 必须是超级用户",
+        "该语句在 SQL 标准中不存在"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_b8288f3311a18521"
+      ]
+    },
+    {
+      "id": "PG-026",
+      "question": "在 PostgreSQL 17 中，如果 configure 没有自动找到 xmllint 或 xsltproc，应如何配置才能构建文档？另外，构建 PDF 和 EPUB 格式文档分别还需要哪些程序？",
+      "reference_answer": "如果 configure 找不到 xmllint 或 xsltproc，就无法构建任何文档；必要时可以告诉 configure 这些程序所在的位置。构建 PDF 格式文档需要 fop，构建 EPUB 格式文档需要 dbtoepub。",
+      "answer_points": [
+        "configure 找不到 xmllint 或 xsltproc 时，无法构建任何文档",
+        "必要时可告知 configure 这些程序的位置",
+        "构建 PDF 格式文档需要 fop",
+        "构建 EPUB 格式文档需要 dbtoepub"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_9beb01557fa31e74"
+      ]
+    },
+    {
+      "id": "PG-027",
+      "question": "在 PostgreSQL 17 中，使用 verify_heapam 检查表时，如果希望一旦发现损坏就停止检查，应如何设置 on_error_stop？另外，若同时启用 check_toast，会带来什么代价和风险？",
+      "reference_answer": "将 on_error_stop 设为 true，检查会在发现任何损坏的第一个块结束时停止；该参数默认值为 false。启用 check_toast 会检查 TOAST 值，但该选项已知较慢；如果 TOAST 表或其索引已损坏，检查可能使服务器崩溃，不过多数情况下只会产生错误。",
+      "answer_points": [
+        "on_error_stop 设为 true 时，检查会在发现损坏的第一个块结束时停止",
+        "on_error_stop 默认值为 false",
+        "check_toast 会检查 TOAST 值，但已知较慢",
+        "若 TOAST 表或其索引损坏，检查可能使服务器崩溃，但多数情况下只会产生错误"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_acb4706b537ea0c1"
+      ]
+    },
+    {
+      "id": "PG-028",
+      "question": "在 PostgreSQL 17 中，如果系统目录里同时存在 integer 到 numeric 和 numeric 到 integer 的转换，并且两者都被标记为 AS IMPLICIT，那么执行 SELECT 2 + 4.0 时解析器会怎样处理？为什么？",
+      "reference_answer": "解析器会认为该查询存在歧义并放弃解析。因为 integer 到 numeric 的隐式转换可把 2 转成 numeric 后使用 numeric + numeric，而 numeric 到 integer 的隐式转换也可把 4.0 转成 integer 后使用 integer + integer；解析器没有内置规则判断应优先选择哪一种。",
+      "answer_points": [
+        "两种转换都标记为 AS IMPLICIT 时，解析器面对两种可行解释",
+        "一种解释是将 integer 常量转换为 numeric，使用 numeric + numeric",
+        "另一种解释是将 numeric 常量转换为 integer，使用 integer + integer",
+        "解析器缺乏判断优先级的依据，因此会判定查询有歧义并放弃"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_26c621957a720c49"
+      ]
+    },
+    {
+      "id": "PG-029",
+      "question": "在 PostgreSQL 17 中用 COPY FROM 导入固定宽度补空格的 CSV，为什么带引号的字段可能出错，导入前如何处理？若省略某些目标列，这些列取什么值？",
+      "reference_answer": "CSV 会保留引号外的填充空格，可能导致导入错误，可先预处理去掉行尾空白。未列入 COPY FROM 列清单的目标列使用默认值。",
+      "answer_points": [
+        "CSV 会保留引号外的填充空格，可能导致导入错误，可先预处理去掉行尾空白。",
+        "未列入 COPY FROM 列清单的目标列使用默认值。"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_fadffa7a6bd456b6",
+        "ch_004e4c2217c82858"
+      ]
+    },
+    {
+      "id": "PG-030",
+      "question": "在 PostgreSQL 17 中，为有序集聚合定义 HYPOTHETICAL 标志时，它具体约束什么？又是否会影响运行时的行为？",
+      "reference_answer": "HYPOTHETICAL 仅适用于有序集聚合，它要求最后几个直接参数的数据类型与聚合（WITHIN GROUP）参数的数据类型相匹配。该标志不影响运行时行为，只影响聚合参数数据类型和排序规则的解析期解析。",
+      "answer_points": [
+        "HYPOTHETICAL 仅适用于有序集聚合",
+        "要求最后几个直接参数的数据类型与 WITHIN GROUP 聚合参数的数据类型匹配",
+        "不影响运行时行为，只影响解析期对参数数据类型和排序规则的解析"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_32b0ca1f8b4b5e08"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_839cfd2225c537b8": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "CREATE CONVERSION — define a new encoding conversion",
+      "page_start": 1772,
+      "text_sha1": "7c37a63e91308f8fc9e720be0b54d78ece9d7b8c"
+    },
+    "ch_ace7d4b45239ff95": {
+      "doc_id": "061d9a14f390e592",
+      "heading_path": "CREATE CONVERSION — define a new encoding conversion",
+      "page_start": 1771,
+      "doc_filename": "postgresql-17-A4.pdf",
+      "text_sha1": "ebaf904b3e9f293e2b68c8fe0f8bf48591cf4463"
+    },
+    "ch_36d41666bff222f9": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER OPERATOR > Examples",
+      "page_start": 1653,
+      "text_sha1": "e42ad4172253fcc6591378865bbb7d82235a3512"
+    },
+    "ch_659806402352b3b5": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER EVENT TRIGGER",
+      "page_start": 1629,
+      "text_sha1": "8ce3cc97509a74a7b546ce889e38ab6d810c55c9"
+    },
+    "ch_3841a2da6fefed2b": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER OPERATOR FAMILY",
+      "page_start": 1655,
+      "text_sha1": "e8770498fb9609aa8bf8ffcd597fac8281c2a627"
+    },
+    "ch_59b74ca597804238": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER TEXT SEARCH CONFIGURATION",
+      "page_start": 1708,
+      "text_sha1": "b55ddff8b2842a8d56fdf9843cfefd1ec9e2629e"
+    },
+    "ch_32d3ddf7f9c3b87a": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "CREATE COLLATION",
+      "page_start": 1769,
+      "text_sha1": "7fa55b0ecfc255656c50017a11b928a086ce2b86"
+    },
+    "ch_81aa79863c5de44c": {
+      "doc_id": "3e01143078cb2785",
+      "doc_filename": "postgresql-16-A4.pdf",
+      "heading_path": "CREATE COLLATION",
+      "page_start": 1721,
+      "text_sha1": "e5daa00a7f3948c8de49ce8501d7480199145bc9"
+    },
+    "ch_22c12e61f3976a52": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "34.15.2. Additional/Missing Embedded SQL Statements",
+      "page_start": 1182,
+      "text_sha1": "c2d5ddf22c5dd8d53e881c0491e53f6df8d89992"
+    },
+    "ch_6947f65b240075e9": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER POLICY",
+      "page_start": 1662,
+      "text_sha1": "621ca138771cc9a85cf67d9ccbdb26102c70102e"
+    },
+    "ch_a46e4776ee6944d5": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER GROUP > ATTACH PARTITION index\\_name",
+      "page_start": 1646,
+      "text_sha1": "769c9f5e1b790b22c4ff7321a2de39542ab7c4b9"
+    },
+    "ch_317340f119c62509": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER USER MAPPING > Notes",
+      "page_start": 1725,
+      "text_sha1": "2b24e23695fe3c907bbc8c30f7c882478e7601f1"
+    },
+    "ch_6ddc67d5b83290c6": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "Appendix C. SQL Key Words > D.3. XML Limits and Conformance to SQL/ XML",
+      "page_start": 2732,
+      "text_sha1": "8104f0143a713bb1c8e67eb473ee225dd2932f15"
+    },
+    "ch_c13abf9bdbe4a063": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER TRIGGER",
+      "page_start": 1714,
+      "text_sha1": "d72ad43ad14597d1bf7caf0d192bc754e11de2af"
+    },
+    "ch_ac2c8cdecd8b83dc": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER DEFAULT PRIVILEGES",
+      "page_start": 1621,
+      "text_sha1": "0df4f2b02dfe442a8445b8ae26602145fa038d38"
+    },
+    "ch_e0cdafa3769eb3ab": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER TEXT SEARCH DICTIONARY",
+      "page_start": 1709,
+      "text_sha1": "aafd6d25f483e2bce34ba96368448452cc5550cd"
+    },
+    "ch_717fa8b5d1808c86": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER COLLATION > Notes",
+      "page_start": 1611,
+      "text_sha1": "3e63d22487fc84d8108c8e187d5a2bc10745dd32"
+    },
+    "ch_280e2cb2ff416565": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER LANGUAGE",
+      "page_start": 1648,
+      "text_sha1": "4bdf3b4f05ed3696aa42e7f37199cd60fbfaf19c"
+    },
+    "ch_b4a793cfd80f821d": {
+      "doc_id": "3e01143078cb2785",
+      "doc_filename": "postgresql-16-A4.pdf",
+      "heading_path": "34.3.4. Escaping Strings for Inclusion in SQL Commands > Tip",
+      "page_start": 985,
+      "text_sha1": "5abd694e92730eaab5f3ef1fe899a2f46faf26a1"
+    },
+    "ch_1d4032255763dc30": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "CREATE DATABASE",
+      "page_start": 1775,
+      "text_sha1": "14c1db6d057392e09531f34e8d18446866f0c8d1"
+    },
+    "ch_f058e131e97956c6": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER CONVERSION",
+      "page_start": 1614,
+      "text_sha1": "f4bbf8e5ec077cf5994239c23e9dcd28176f7c95"
+    },
+    "ch_916281be68a4df81": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER SYSTEM — change a server configuration parameter > Parameters",
+      "page_start": 1698,
+      "text_sha1": "8373f360bc208c54b427aafbdde24b5dbc62555f"
+    },
+    "ch_d2a387086c7506ff": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "32.3.4. Escaping Strings for Inclusion in SQL Commands > Tip",
+      "page_start": 1015,
+      "text_sha1": "7d0e02fe48e3607332be1b5da1794bfcf5fb7218"
+    },
+    "ch_e51fc144a430584c": {
+      "doc_id": "061d9a14f390e592",
+      "heading_path": "32.3.4. Escaping Strings for Inclusion in SQL Commands > Tip",
+      "page_start": 1016,
+      "doc_filename": "postgresql-17-A4.pdf",
+      "text_sha1": "49afd43d2c6a48794c4e17d85672edd9cb50f5bc"
+    },
+    "ch_178b5c24b8180641": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "Appendix B. Date/Time Support",
+      "page_start": 2683,
+      "text_sha1": "1280e42d82e97ded416306518944486becb6ff92"
+    },
+    "ch_1033380c83b29107": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER FOREIGN DATA WRAPPER",
+      "page_start": 1632,
+      "text_sha1": "2807eec09506e23328a9e6b0ecc93c569338d540"
+    },
+    "ch_a0ea8b620f7ff6a8": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER TABLESPACE",
+      "page_start": 1705,
+      "text_sha1": "b93292d4f4284533264d480afee72f03fc1f0cc3"
+    },
+    "ch_b8288f3311a18521": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "ALTER TEXT SEARCH PARSER",
+      "page_start": 1711,
+      "text_sha1": "96f0834cfb5cb82f873329c817f92b670bee4248"
+    },
+    "ch_9beb01557fa31e74": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "Appendix I. The Source Code Repository > J.2.5. Detection by configure",
+      "page_start": 3057,
+      "text_sha1": "1dadc0b381ec38ac9688db4f5c738b40bbfa79c6"
+    },
+    "ch_acb4706b537ea0c1": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "Appendix F. Additional Supplied Modules and Extensions > Tip",
+      "page_start": 2833,
+      "text_sha1": "0d759eab2d8516902e4434b1b7d696e1a7a460fe"
+    },
+    "ch_26c621957a720c49": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "CREATE CAST > Description",
+      "page_start": 1764,
+      "text_sha1": "168b2e3359165d53c68949811c44c72523bca571"
+    },
+    "ch_fadffa7a6bd456b6": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "COMMIT PREPARED",
+      "page_start": 1744,
+      "text_sha1": "2247bab2b265f03eb9918fd9ebe3e39e86800d37"
+    },
+    "ch_004e4c2217c82858": {
+      "doc_id": "061d9a14f390e592",
+      "heading_path": "Note > Note",
+      "page_start": 1750,
+      "doc_filename": "postgresql-17-A4.pdf",
+      "text_sha1": "be98bbc6e6963722c94f891448ccdd2a4d6cfeab"
+    },
+    "ch_32b0ca1f8b4b5e08": {
+      "doc_id": "061d9a14f390e592",
+      "doc_filename": "postgresql-17-A4.pdf",
+      "heading_path": "CREATE ACCESS METHOD > HYPOTHETICAL",
+      "page_start": 1761,
+      "text_sha1": "4d98716f7223b94f70ea4167aae0714ea98265a1"
+    }
+  },
+  "review": {
+    "previous_revision": "2026-12-27.1",
+    "changed_ids": [
+      "PG-001",
+      "PG-009",
+      "PG-012",
+      "PG-016",
+      "PG-018",
+      "PG-019",
+      "PG-020",
+      "PG-021",
+      "PG-029"
+    ]
+  }
+}

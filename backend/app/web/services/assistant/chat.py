@@ -19,10 +19,13 @@ from app.engine.assistant.cancellation import cancelled_replies
 from app.engine.assistant.events import pending_interrupt
 from app.engine.assistant.events import stream_assistant as _stream_assistant_events
 from app.engine.assistant.prompts import load_assistant_prompt
+from app.engine.assistant.search.sources import Directory, DocKey, document_lookup
 from app.engine.assistant.state import AssistantState
 from app.engine.core import logger
 from app.engine.core.safety import detect_prompt_leak
 from app.engine.trace import end_request, flush_metrics, mark_stage, start_request
+from app.web.db import postgres
+from app.web.repo.ingest import KnowledgeRepository
 from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
 from app.web.utils.sse import format_sse
 
@@ -138,10 +141,19 @@ async def chat_events(
     config: dict,
     session_id: str,
     query: str,
+    *,
+    owner_id: int | None = None,
 ) -> AsyncIterator[str]:
     """把一轮对话编码成 SSE 帧，并负责请求级 metrics 与 checkpoint 清理的收尾。"""
     metrics = start_request(session_id, query)
     t_start = time.perf_counter()
+    async def resolve(keys: set[DocKey]) -> Directory:
+        if owner_id is None:
+            return {}
+        async with postgres.get_session_factory()() as session:
+            return await KnowledgeRepository(session).source_names(owner_id, keys)
+
+    token = document_lookup.set(resolve)
     turn_completed = False
     try:
         async for ev in stream_assistant(assistant_input, config, session_id):
@@ -157,6 +169,7 @@ async def chat_events(
         logger.exception(f"统一对话执行失败: {exc}")
         yield format_sse({"type": "error", "message": "回答生成失败"})
     finally:
+        document_lookup.reset(token)
         # 总耗时 = 请求进入到最后一条事件（含收尾落盘前），随后聚合落库
         mark_stage("total_ms", (time.perf_counter() - t_start) * 1000)
         # 输出侧留痕（不拦截：流式已把 token 发给前端，事后无法撤回）：

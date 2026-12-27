@@ -88,6 +88,7 @@ export interface Citation {
   kb_id?: string
   kb_name?: string
   doc_id?: string
+  filename?: string
   /** 章节/小节位置 */
   location?: string
   page_start?: number | null

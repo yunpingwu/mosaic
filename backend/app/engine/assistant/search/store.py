@@ -189,15 +189,19 @@ def hybrid_search(
 def query_heading_codes(
     collection_name: str,
     heading_path: str,
+    doc_id: str,
     limit: int = 20,
 ) -> list[dict]:
-    """查询同一 heading_path 下的代码块，供召回后补全正文配码。"""
+    """仅补拉命中文档同一章节的代码块。"""
+    if not doc_id:
+        return []
     client = milvus_client.get_client()
     safe_path = escape_expr_value(heading_path)
-    expr = f'block_type == "code" and heading_path == "{safe_path}"'
+    safe_doc = escape_expr_value(doc_id)
+    expr = f'block_type == "code" and doc_id == "{safe_doc}" and heading_path == "{safe_path}"'
     return client.query(
         collection_name,
         filter=expr,
-        output_fields=["id", "text", "heading_path", "block_type"],
+        output_fields=["id", "text", "doc_id", "heading_path", "block_type", "page_start", "page_end"],
         limit=limit,
     )

@@ -20,6 +20,7 @@ from app.engine.assistant.search.dense import (
     search_hybrid_in_collection,
 )
 from app.engine.assistant.search.rerank import arerank_hits
+from app.engine.assistant.search.sources import doc_key, lookup_sources, order_sources
 from app.engine.assistant.search.store import (
     KB_SEARCH_OUTPUT_FIELDS,
     query_heading_codes,
@@ -132,8 +133,8 @@ def _format_hits(chunks: list[dict]) -> str:
     便于引用。物理 chunk id 仍在头里，供观测与 artifact 对齐。
     """
     parts: list[str] = []
-    location_to_part: dict[str, int] = {}
-    code_entities: list[tuple[str, dict, str]] = []
+    location_to_part: dict[tuple[str, str, str], int] = {}
+    code_entities = []
 
     for hit in chunks:
         entity = hit.get("entity") or hit
@@ -141,8 +142,9 @@ def _format_hits(chunks: list[dict]) -> str:
         kb_label = _kb_label(hit)
         prefix = f"{kb_label}｜" if kb_label else ""
         # 代码块独立成段：先收集，待正文渲染完成后按其位置拼回
+        position = (*doc_key(hit), _location_of(entity))
         if entity.get("block_type") == "code":
-            code_entities.append((chunk_id, entity, prefix))
+            code_entities.append((chunk_id, entity, prefix, position))
             continue
         location = _location_of(entity)
         citation_id = _short_citation_id(chunk_id)
@@ -150,14 +152,13 @@ def _format_hits(chunks: list[dict]) -> str:
         text = _render_text_entity(entity, _collect_hit_images(hit))
         parts.append(f"[{head}{location or '未标注位置'}] {text}")
         # 记录该位置首个正文片段的索引，供后续代码块拼回定位
-        if location not in location_to_part:
-            location_to_part[location] = len(parts) - 1
+        location_to_part.setdefault(position, len(parts) - 1)
 
-    for cid, entity, prefix in code_entities:
+    for cid, entity, prefix, position in code_entities:
         location = _location_of(entity)
         code_text = (entity.get("text") or "").strip()
-        if location in location_to_part:
-            parts[location_to_part[location]] += "\n\n" + code_text
+        if location and position in location_to_part:
+            parts[location_to_part[position]] += "\n\n" + code_text
         else:
             citation_id = _short_citation_id(cid)
             head = f"代码｜{prefix}{citation_id}｜" if cid else f"代码｜{prefix}"
@@ -212,6 +213,7 @@ def _build_artifact(
                 "id": citation_id,
                 "chunk_id": chunk_id,
                 "kind": "kb",
+                **({"filename": hit["_filename"]} if hit.get("_filename") else {}),
                 "kb_id": hit_kb_id,
                 "kb_name": hit_kb_name,
                 "doc_id": str(entity.get("doc_id") or ""),
@@ -271,29 +273,27 @@ def _enrich_hits_with_section_codes(collection_name: str, hits: list[dict]) -> l
         if (h.get("entity") or h).get("block_type") == "code"
     }
 
-    # 正文 hit 的 distinct heading_path，保序、去空
-    headings: list[str] = []
-    seen_headings: set[str] = set()
-    for h in hits:
-        entity = h.get("entity") or h
-        if entity.get("block_type") == "code":
-            continue
+    headings = {}
+    for hit in hits:
+        entity = hit.get("entity") or hit
+        doc = doc_key(hit)[1]
         heading = (entity.get("heading_path") or "").strip()
-        if not heading or heading in seen_headings:
-            continue
-        seen_headings.add(heading)
-        headings.append(heading)
-    headings = headings[:_MAX_PULL_SECTIONS]
+        if entity.get("block_type") != "code" and doc and heading:
+            headings[doc, heading] = hit.get("_kb_id")
+            if len(headings) == _MAX_PULL_SECTIONS:
+                break
 
     extra: list[dict] = []
-    for heading in headings:
+    for (doc, heading), kb_id in headings.items():
         try:
-            rows = query_heading_codes(collection_name, heading, _MAX_CODES_PER_SECTION)
+            rows = query_heading_codes(collection_name, heading, doc, _MAX_CODES_PER_SECTION)
         except Exception as exc:
             logger.warning(f"二次补拉代码块失败({heading})，跳过: {exc}")
             continue
         for row in rows:
-            row_id = str(row.get("id"))
+            if row.get("doc_id") != doc or row.get("heading_path") != heading:
+                continue
+            row_id = str(row.get("id") or "")
             if not row_id or row_id in seen_code_ids:
                 continue
             text = (row.get("text") or "").strip()
@@ -305,8 +305,12 @@ def _enrich_hits_with_section_codes(collection_name: str, hits: list[dict]) -> l
             extra.append(
                 {
                     "id": row_id,
+                    "_kb_id": kb_id,
                     "entity": {
                         "text": text,
+                        "doc_id": doc,
+                        "page_start": row.get("page_start"),
+                        "page_end": row.get("page_end"),
                         "heading_path": heading,
                         "block_type": "code",
                     },
@@ -465,6 +469,9 @@ async def knowledge_search(
                 hits = candidates[: rerank_config.top_k]
         else:
             hits = []
+        sources = await lookup_sources(hits)
+        if rerank_config.source_mode in ("local", "source"):
+            hits = order_sources(search_query, hits, sources)
         if not cross_kb:
             hits = _enrich_hits_with_section_codes(collection_name, hits)
             hits = [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in hits]
@@ -481,6 +488,7 @@ async def knowledge_search(
         }
 
     mark_tool(chunk_ids=_hit_chunk_ids(hits))
+    hits = [{**hit, "_filename": sources.get(doc_key(hit))} for hit in hits]
     content = _format_hits(hits)
     single = not cross_kb
     return wrap_untrusted(content, "知识库"), _build_artifact(

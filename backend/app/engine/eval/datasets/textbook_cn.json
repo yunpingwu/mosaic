@@ -1,0 +1,591 @@
+{
+  "schema": 1,
+  "kb_key": "textbook_cn",
+  "kb_name": "教材-计算机网络(谢希仁第8版)",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:19:13+00:00",
+  "questions": [
+    {
+      "id": "CN-001",
+      "question": "PPP 采用零比特填充实现透明传输时，发送端和接收端分别怎样处理比特流？为什么这样做能避免把数据误判为帧边界？",
+      "reference_answer": "发送端扫描信息字段，每发现 5 个连续 1 就立即插入一个 0，使信息字段中不会出现 6 个连续 1。接收端先找到标志字段 F 确定帧边界，再扫描比特流，每发现 5 个连续 1 就删除其后的一个 0，以还原原始信息比特流。这样任意比特组合都能传输，而不会引起对帧边界的错误判断。",
+      "answer_points": [
+        "发送端每发现 5 个连续 1 就插入一个 0，保证信息字段中不出现 6 个连续 1",
+        "接收端先找到标志字段 F 确定帧边界，再每发现 5 个连续 1 就删除其后的一个 0",
+        "接收端删除填充的 0 后可还原原始信息比特流",
+        "该机制保证透明传输，避免数据比特流引起帧边界误判"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_695aa5f0c9716871"
+      ]
+    },
+    {
+      "id": "CN-002",
+      "question": "在 HTTP 响应报文中，状态码按首位数字分为 5 大类。如果请求的网页已永久转移到新地址，服务器会返回哪一类状态码、具体是哪个状态码？请结合状态码分类说明它属于哪一类，并写出该响应状态行的形式。",
+      "reference_answer": "网页永久转移时返回 301 状态码，属于 3xx 类（重定向），表示要完成请求还必须采取进一步行动。其状态行形式为“HTTP/1.1 301 Moved Permanently”。",
+      "answer_points": [
+        "3xx 表示重定向，要完成请求还需采取进一步行动",
+        "网页永久转移时返回 301 状态码",
+        "状态行形式为 HTTP/1.1 301 Moved Permanently"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_00de92a237912f6f"
+      ]
+    },
+    {
+      "id": "CN-003",
+      "question": "在实时传输中，为什么把时钟间隔 Δ 取得略小于话音分组长度 10 ms（例如取 9 ms）会导致时间戳出现问题？请结合计数器取值说明原因。",
+      "reference_answer": "因为话音分组每隔 10 ms 产生一个，而时钟计数器每隔 Δ（如 9 ms）才加 1，两者周期不一致。按 9 ms 计算，分组产生时刻 0、10、20、…、80、90 ms 对应的时间戳为 0、1、2、…、8、10，时间戳值在 8 到 10 之间缺了一个，因此 Δ 取略小于 10 ms 不可行。",
+      "answer_points": [
+        "话音分组每隔 10 ms 产生一个，而计数器每隔 Δ 才加 1，两者周期不一致",
+        "Δ 取 9 ms 时，分组产生时刻 0、10、20、…、80、90 ms 对应时间戳 0、1、2、…、8、10",
+        "时间戳值在 8 到 10 之间缺了一个，说明 Δ 取略小于 10 ms 不可行"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_20fbed9abc8479a1"
+      ]
+    },
+    {
+      "id": "CN-004",
+      "question": "浏览器第一次请求一份很小的网页，依次做了 n 次域名查询，每次用时 RTTᵢ，站点往返为 RTT_W。按教材忽略文档传输耗时，从解析到新建 TCP 连接并收到文档共需多久？",
+      "reference_answer": "解析 IP 地址需要的时间为 RTT₁ + RTT₂ + … + RTTₙ；建立 TCP 连接和请求万维网文档需要 2RTT_W。因此总时间为 2RTT_W + RTT₁ + RTT₂ + … + RTTₙ。",
+      "answer_points": [
+        "解析 IP 地址所需时间为 RTT₁ + RTT₂ + … + RTTₙ",
+        "建立 TCP 连接并请求万维网文档需要 2RTT_W",
+        "总时间为 2RTT_W + RTT₁ + RTT₂ + … + RTTₙ"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_bbdb234ee1e353fe"
+      ]
+    },
+    {
+      "id": "CN-005",
+      "question": "在移动用户通过无线链路通信时，如果 TCP 报文段因切换或无线信道比特差错而丢失，TCP 的拥塞控制会带来什么后果？为什么会出现这种后果？",
+      "reference_answer": "TCP 无法判断分组丢失的确切原因，只要报文段频繁丢失就会减小拥塞窗口、降低发送速率，这等于默认丢失由网络拥塞造成。因此，当无线信道出现严重比特差错或切换导致报文段丢失时，减小拥塞窗口并不能改善网络性能。",
+      "answer_points": [
+        "TCP 无法区分报文段丢失是由移动用户切换、无线信道比特差错还是网络拥塞引起",
+        "TCP 只要发现报文段频繁丢失，就会减小拥塞窗口并降低发送速率",
+        "这种拥塞控制默认丢失由网络拥塞造成，对无线差错或切换引起的丢失无助于改善网络性能"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_e782115d5653988f"
+      ]
+    },
+    {
+      "id": "CN-006",
+      "question": "HTTP/2 相比 HTTP/1.1 在同一个 TCP 连接上处理多个请求时，主要做了哪些改进来减少等待时间和传输开销？",
+      "reference_answer": "HTTP/2 允许服务器在同一个 TCP 连接上并行发回响应，避免 HTTP/1.1 中响应必须按顺序排队、后续响应被前面慢响应拖住的问题；同时允许客户复用 TCP 连接发送多个请求，省去反复建立和释放连接的时间。此外，HTTP/2 把报文划分为较小的二进制编码帧，并采用新的压缩算法，不发送重复的首部字段，从而减小首部开销、提高传输效率。",
+      "answer_points": [
+        "服务器可在同一 TCP 连接上并行发回响应，避免响应按顺序排队等待",
+        "客户可复用 TCP 连接发送多个请求，节省反复建立和释放连接的时间",
+        "报文被划分为较小的二进制编码帧",
+        "采用新的压缩算法，不发送重复的首部字段，减小首部开销"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_b5fe7935b8792c03"
+      ]
+    },
+    {
+      "id": "CN-007",
+      "question": "在 WFQ 队列中，若流 1 的到达速率满足 r₁ < Rw₁/(Σwᵢ)，且流 1 在队列中排队的分组数最大为 b₁，那么流 1 中任何分组的最大时延应如何计算？请说明推导思路。",
+      "reference_answer": "由于 r₁ < Rw₁/(Σwᵢ)，流 1 在 WFQ 队列中排队的分组数最大为 b₁；这些分组被服务的最小速率为 w₁R/(Σwᵢ)。因此流 1 中任何分组的最大时延为 b₁(Σwᵢ)/(w₁R)，即 d_max。",
+      "answer_points": [
+        "流 1 在 WFQ 队列中排队的分组数最大为 b₁",
+        "流 1 的分组被服务的最小速率为 w₁R/(Σwᵢ)",
+        "最大时延为 b₁(Σwᵢ)/(w₁R)，即 d_max"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_67f0c55919137412"
+      ]
+    },
+    {
+      "id": "CN-008",
+      "question": "在分组交换中，若分组长度记为 p、报文长度记为 x，为什么只有在 x 远大于 p 时，分组交换的时延才可能小于电路交换的时延？",
+      "reference_answer": "因为分组交换把报文拆成多个分组后，各分组可以流水线式地逐段转发，从而减少中间节点的等待；但分组本身也带来额外的分组开销。只有当报文长度 x 远大于分组长度 p 时，流水线转发节省的时延才能超过分组开销，因此分组交换时延才可能小于电路交换时延。",
+      "answer_points": [
+        "分组交换将报文拆分为多个分组，可逐段流水线转发，减少中间节点等待",
+        "分组会带来额外开销，报文过短或分组过大时未必占优",
+        "条件为 x 远大于 p，即报文长度远大于分组长度"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3d21f35d2f6d3527"
+      ]
+    },
+    {
+      "id": "CN-009",
+      "question": "两个无线网络使用同一个信道11，且两个AP都能收到信号。若A和B中只有一个人在通话，两个AP能否正常工作？若两人同时通话又会怎样？",
+      "reference_answer": "只有一个人在通话时，两个AP可以正常工作：虽然两个AP都能收到信号，但其中一个会丢弃地址错误的帧。若两人同时通话，由于信道11是共同使用的，必然产生冲突，两个AP无法正常工作。",
+      "answer_points": [
+        "只有一个人在通话时，两个AP可以正常工作",
+        "两个AP都能收到信号，但其中一个会丢弃地址错误的帧",
+        "两人同时通话时，因信道11共同使用必然产生冲突",
+        "两人同时通话时，两个AP无法正常工作"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_ff7e8f41cb44795b"
+      ]
+    },
+    {
+      "id": "CN-010",
+      "question": "在拥塞窗口与 RTT 的关系中，发送方在 RTT=16 之后和 RTT=22 之后分别通过什么方式检测到报文段丢失？这两次拥塞后，门限 ssthresh 分别被设置为多少？",
+      "reference_answer": "RTT=16 之后，发送方通过收到三个重复的确认检测到丢失了报文段，随后在 RTT=18 发送时把 ssthresh 设置为发生拥塞时的一半，即 21。RTT=22 之后，发送方通过超时检测到丢失了报文段，并在 RTT=24 发送时把 ssthresh 设置为 13。",
+      "answer_points": [
+        "RTT=16 之后通过收到三个重复的确认检测到丢失",
+        "RTT=18 发送时 ssthresh 设置为 21",
+        "RTT=22 之后通过超时检测到丢失",
+        "RTT=24 发送时 ssthresh 设置为 13"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_adf644007ec61d12"
+      ]
+    },
+    {
+      "id": "CN-013",
+      "question": "在流式存储视频的播放过程中，如果用户暂停播放，为什么TCP发送缓存要停止从存储的视频文件中读取数据？用户恢复播放后，发送缓存又应如何配合？另外，若TCP平均传送速率低于视频规定的播放速率，会出现什么后果？",
+      "reference_answer": "用户暂停播放后，三个缓存会很快被填满，因此TCP发送缓存必须暂停读取视频文件，否则会造成视频数据丢失。恢复播放后，媒体播放器每读出n bit，TCP发送缓存就可再从视频文件读取n bit。若TCP平均传送速率低于播放速率，客户机两个缓存的存量会逐渐减少，缓存被取空后播放只能暂停，直到后续数据重新注入。",
+      "answer_points": [
+        "暂停播放会使三个缓存很快填满，TCP发送缓存需暂停读取视频文件，否则会丢失视频数据",
+        "恢复播放后，媒体播放器每读出n bit，TCP发送缓存可再从视频文件读取n bit",
+        "TCP平均传送速率低于播放速率时，客户机两个缓存存量逐渐减少，取空后播放暂停，直到后续数据重新注入"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ce1f624eec907613"
+      ]
+    },
+    {
+      "id": "CN-014",
+      "question": "在公钥密码体制中，为什么用 B 的公钥 PK_B 加密后的明文 X，只有 B 才能解密？另外，PK_B 能否用于解密，以及先做 D 运算再做 E 运算与先做 E 运算再做 D 运算的结果是否相同？",
+      "reference_answer": "因为虽然可以容易地产生成对的 PK_B 和 SK_B，但从已知的 PK_B 实际上不可能推导出 SK_B，即从 PK_B 到 SK_B 是“计算上不可能的”，所以除 B 以外其他人都无法解密出明文 X。公钥可用来加密但不能用来解密，即 D_PK_B(E_PK_B(X)) ≠ X。先后对 X 进行 D 运算和 E 运算，或进行 E 运算和 D 运算，结果相同，都等于 X。",
+      "answer_points": [
+        "从已知的 PK_B 实际上不可能推导出 SK_B，即从 PK_B 到 SK_B 是“计算上不可能的”，因此除 B 外其他人都无法解密出明文 X",
+        "公钥可用来加密但不能用来解密，即 D_PK_B(E_PK_B(X)) ≠ X",
+        "先做 D 运算再做 E 运算与先做 E 运算再做 D 运算结果相同，均等于 X"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_422654ab4594e8c9"
+      ]
+    },
+    {
+      "id": "CN-015",
+      "question": "在 802.11 数据帧里，地址 1 和地址 2 分别代表什么？另外，地址 3、地址 4 的取值由帧里的哪两个子字段决定？",
+      "reference_answer": "地址 1 永远是接收地址，即直接接收该数据帧的节点地址；地址 2 永远是发送地址，即实际发送该数据帧的节点地址。地址 3 和地址 4 的取值取决于帧控制字段中的“去往AP”和“来自AP”这两个子字段的数值。",
+      "answer_points": [
+        "地址 1 是接收地址，即直接接收数据帧的节点地址",
+        "地址 2 是发送地址，即实际发送数据帧的节点地址",
+        "地址 3 和地址 4 由“去往AP”和“来自AP”两个子字段的数值决定",
+        "这些地址都是 MAC 地址（硬件地址），不是 IP 地址"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_932790962ed3c090"
+      ]
+    },
+    {
+      "id": "CN-016",
+      "question": "在数据通信中，码元速率和比特率是一回事吗？如果每秒只传送一个码元，是否一定只能传送一个比特？",
+      "reference_answer": "不是一回事。一个码元不一定对应一个比特；依靠先进的编码，每秒传送一个码元可以相当于每秒传送多个比特。",
+      "answer_points": [
+        "码元速率与比特率不是同一概念",
+        "一个码元不一定对应一个比特",
+        "采用先进编码时，每秒传送一个码元可相当于每秒传送多个比特"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_2cfa5c631d4daa5a"
+      ]
+    },
+    {
+      "id": "CN-017",
+      "question": "在 TCP 建立连接时，如果只采用两报文握手，为什么可能出现一方误以为连接已经建立、从而白白浪费资源的情况？三报文握手又是怎样避免这一问题的？",
+      "reference_answer": "两报文握手时，若 A 并未发出建立连接请求，B 发出的确认可能被 A 忽略，但 B 会误以为新连接已建立并一直等待 A 发送数据，造成资源浪费。采用三报文握手后，A 不会对 B 的确认再发确认，B 收不到确认就知道 A 并未要求建立连接，从而避免该现象。",
+      "answer_points": [
+        "两报文握手时，A 未请求建立连接，不会理睬 B 的确认，也不会向 B 发送数据",
+        "B 却误以为新连接已建立并等待 A 发数据，导致资源白白浪费",
+        "三报文握手时，A 不会向 B 的确认发出确认",
+        "B 收不到确认，就知道 A 并没有要求建立连接"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_1cbd40c522bae18a"
+      ]
+    },
+    {
+      "id": "CN-018",
+      "question": "冷启动打开一个网页，先依次查多台 DNS 服务器，再连站点请求首个文档。忽略传输时间要等多少个往返？后续多个资源请求用 HTTP/2 能省掉哪些等待？",
+      "reference_answer": "解析耗时为各次 DNS 往返之和，再加建立 TCP 连接和请求文档的两个站点 RTT。HTTP/2 能复用一条 TCP 连接并行返回响应，减少反复建立释放连接和排队等待。",
+      "answer_points": [
+        "解析耗时为各次 DNS 往返之和，再加建立 TCP 连接和请求文档的两个站点 RTT",
+        "HTTP/2 能复用一条 TCP 连接并行返回响应，减少反复建立释放连接和排队等待"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_bbdb234ee1e353fe",
+        "ch_b5fe7935b8792c03"
+      ]
+    },
+    {
+      "id": "CN-020",
+      "question": "在 IPv4 二叉线索里按位查找，第三位就走不下去了。这能说明什么？若转发表也没有任何匹配项且没有默认路由，路由器接下来怎么办？",
+      "reference_answer": "该地址不在这棵二叉线索中，每层对应一位，深度最多 32 层。转发表无匹配又没有默认路由时，路由器报告分组转发出错。",
+      "answer_points": [
+        "该地址不在这棵二叉线索中，每层对应一位，深度最多 32 层",
+        "转发表无匹配又没有默认路由时，路由器报告分组转发出错"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_9ff6216311b3b397",
+        "ch_8c35bbc9d61d82c7"
+      ]
+    },
+    {
+      "id": "CN-021",
+      "question": "某网络系统由三个系组成，每个系各有一台主机分别访问两个服务器并通过路由器上网，其他主机只在系内通信。若整个系统是一个碰撞域，最大吞吐量是多少？若每个系各自是一个碰撞域，最大吞吐量又是多少？请说明两种情况下吞吐量差异的原因。",
+      "reference_answer": "整个系统是一个碰撞域时，最大吞吐量为 100 Mbit/s；每个系各自是一个碰撞域时，最大吞吐量为 500 Mbit/s。原因是碰撞域被划分后，各系内的通信互不干扰，可同时进行，因此总吞吐量提高。",
+      "answer_points": [
+        "整个系统为一个碰撞域时，最大吞吐量为 100 Mbit/s",
+        "每个系为一个碰撞域时，最大吞吐量为 500 Mbit/s",
+        "划分碰撞域后各系内通信互不干扰、可同时进行，因此总吞吐量提高"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_9a4ce2226bb57d3c"
+      ]
+    },
+    {
+      "id": "CN-022",
+      "question": "在无线局域网标准中，Wi-Fi 联盟把 802.11n、802.11ac、802.11ax 分别起了什么别名？其中 802.11ax 对应的英文缩写词在附录中给出的中文名称是什么？",
+      "reference_answer": "Wi-Fi 联盟把 802.11n、802.11ac、802.11ax 分别称为 Wi-Fi 4、Wi-Fi 5、Wi-Fi 6。802.11ax 对应的英文缩写词是 HSPA+，其中文名称为高速分组接入增强型版本。",
+      "answer_points": [
+        "802.11n 的别名是 Wi-Fi 4",
+        "802.11ac 的别名是 Wi-Fi 5",
+        "802.11ax 的别名是 Wi-Fi 6",
+        "HSPA+ 的中文名称是高速分组接入增强型版本"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_0bed71c2f3cd81fa",
+        "ch_01c3b8a628466ee6"
+      ]
+    },
+    {
+      "id": "CN-023",
+      "question": "在二叉线索里按位查找一个IP地址时，如果从最左边开始逐位比对，到第三位就找不到匹配了，这说明什么？另外，二叉线索最深能有多少层，每层对应IP地址的什么？",
+      "reference_answer": "这说明该IP地址不在这个二叉线索中。二叉线索从根节点自顶向下深度最多32层，每一层对应IP地址中的一位。",
+      "answer_points": [
+        "从最左边逐位查找，第三位就找不到匹配，说明该地址不在二叉线索中",
+        "二叉线索从根节点自顶向下的深度最多为32层",
+        "每一层对应IP地址中的一位"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_8c35bbc9d61d82c7"
+      ]
+    },
+    {
+      "id": "CN-024",
+      "question": "TCP 是“面向字节流”的，但应用程序与 TCP 交互时明明是一次交一个数据块。请解释：为什么接收方应用进程收到的数据块数量可能与发送方发出的不一致，而 TCP 仍被认为可靠地传送了数据？",
+      "reference_answer": "因为 TCP 只把应用层交下来的数据看作一连串无结构的字节流，并不保留应用层数据块的边界，所以接收方可能用不同数量的数据块把字节流交付给上层。TCP 保证的是接收方收到的字节流与发送方发出的字节流完全一致，而不是数据块大小一一对应。接收方应用进程需要自己识别字节流并还原成有意义的应用层数据。",
+      "answer_points": [
+        "TCP 把应用层数据视为无结构的字节流，不保留数据块边界",
+        "接收方交付给应用进程的数据块数量或大小可与发送方不同",
+        "TCP 保证字节流内容完全一致，而非数据块一一对应",
+        "接收方应用进程需自行识别字节流并还原应用层数据"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_d3cb148f020876eb"
+      ]
+    },
+    {
+      "id": "CN-025",
+      "question": "为什么说“应用层协议”和“网络应用”不是同一个概念？请结合万维网应用说明二者的关系，并指出 HTTP 定义了哪些内容、没有定义哪些内容。",
+      "reference_answer": "应用层协议只是网络应用的一部分，网络应用还包含其他部件。以万维网应用为例，它包含浏览器、服务器、文档格式标准以及应用层协议 HTTP。HTTP 只定义浏览器与服务器之间传送的报文类型、格式和序列等规则，而浏览器如何显示页面、服务器采用多线程还是多进程实现，都不属于 HTTP 定义的内容。",
+      "answer_points": [
+        "应用层协议只是网络应用的一部分，二者不是同一概念",
+        "万维网应用包含浏览器、服务器、文档格式标准和 HTTP 协议等多个部件",
+        "HTTP 定义浏览器与服务器之间传送的报文类型、格式和序列等规则",
+        "浏览器如何显示页面、服务器用多线程还是多进程实现不属于 HTTP 定义的内容"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_5e6359b98f3a8075"
+      ]
+    },
+    {
+      "id": "CN-026",
+      "question": "在 RSVP 的预留过程中，路由器合并下游 RESV 报文时为什么不是把各下游提出的预留数据率简单相加？结合 IP 网中路由器的作用，说明这种合并方式与多播发送数据的关系。",
+      "reference_answer": "路由器合并下游 RESV 报文时取其中较大的数值，而不是简单相加，因为向下游方向发送数据采用可节省带宽的多播技术。IP 网中的路由器负责网络互连和路由选择，使各物理网络在网络层上呈现为统一的 IP 网，从而支持这种多播数据转发。",
+      "answer_points": [
+        "路由器合并下游 RESV 报文时取较大值，而非将预留数据率相加",
+        "原因是向下游发送数据采用可节省带宽的多播技术",
+        "路由器用于网络互连和路由选择",
+        "使用 IP 的虚拟互连网络使异构物理网络在网络层上看起来像一个统一网络"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_9b20558e1ba670c3",
+        "ch_02042291a40f6b30"
+      ]
+    },
+    {
+      "id": "CN-027",
+      "question": "把 212.56.132.0/22 这个 CIDR 地址块拆成 3 个 IP 数据报分片时，每个分片的数据字段长度和片偏移字段分别是多少？最后一个分片的 MF 字段是什么值？",
+      "reference_answer": "3 个分片的数据字段长度分别为 1480、1480 和 1020 字节；片偏移字段分别为 0、185 和 370；最后一个分片的 MF 字段为 0。",
+      "answer_points": [
+        "共分成 3 个分片",
+        "数据字段长度依次为 1480、1480、1020 字节",
+        "片偏移字段依次为 0、185、370",
+        "最后一个分片的 MF 字段为 0"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_6893d80f55d717ee"
+      ]
+    },
+    {
+      "id": "CN-028",
+      "question": "在短距离铜线宽带接入中，VDSL、VDSL2 和 G.fast 的速率目标有什么不同？为什么这类技术要强调“短距离”？",
+      "reference_answer": "VDSL 用于 300～1800 m 的短距离传送，下行速率为 50～55 Mbit/s、上行速率为 1.5～2.5 Mbit/s；VDSL2 的上行和下行速率都能达到 100 Mbit/s。G.fast 的目标是在单对直径 0.5 mm 铜线上，100 m 时达到 900 Mbit/s、200 m 时达到 600 Mbit/s、300 m 时达到 300 Mbit/s。可见距离越短，可实现的接入速率越高，因此这类超高速 DSL 技术强调短距离。",
+      "answer_points": [
+        "VDSL 适用于 300～1800 m，下行 50～55 Mbit/s、上行 1.5～2.5 Mbit/s",
+        "VDSL2 的上行和下行速率均可达到 100 Mbit/s",
+        "G.fast 在 100 m、200 m、300 m 距离的目标速率分别为 900、600、300 Mbit/s",
+        "G.fast 的速率目标随距离增加而降低，体现短距离超高速接入的特点"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_4c1c995416bba4cb"
+      ]
+    },
+    {
+      "id": "CN-029",
+      "question": "在“蓝军1和蓝军2协同进攻白军”的通信例子中，为什么即使双方不断发送“确认”和“对确认的确认”，也无法设计出一种协议，保证双方一定（100%）协同作战并取得胜利？",
+      "reference_answer": "因为确认电文本身也可能出错或丢失，收到确认的一方无法确定对方是否已正确收到自己的确认，于是还要等待“对确认的确认”，如此无限循环。任何有限次确认都无法消除最后一条电文可能丢失的不确定性，因此无法保证100%协同作战。",
+      "answer_points": [
+        "确认电文也可能出错或丢失，收到确认的一方无法确定对方是否已正确收到",
+        "双方会不断等待“对确认的确认”，形成无限循环",
+        "任何有限次确认都无法消除最后一条电文可能丢失的不确定性，因而不能保证100%协同作战"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_1dfefe8f0e4b0573"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_00de92a237912f6f": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第6章 应用层 > 6.4 万维网 WWW",
+      "page_start": 291,
+      "text_sha1": "f729623d4ac2e4d33b5d0e837d8c41f8d9011788"
+    },
+    "ch_01c3b8a628466ee6": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 9 章 无线网络和移动网络 > 9.1 无线局域网WLAN",
+      "page_start": 421,
+      "text_sha1": "77d95a4910e409599654fcfde2008ca8d7f2a69c"
+    },
+    "ch_02042291a40f6b30": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 4 章 网络层 > 4.2 网际协议 IP",
+      "page_start": 130,
+      "text_sha1": "d7bd3fdca5c00851232be820986eaeb26da1751e"
+    },
+    "ch_0bed71c2f3cd81fa": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "附录 B 英文缩写词",
+      "page_start": 474,
+      "text_sha1": "4a5bf7c8e67f4490f3ce02a8389b28dc118403f4"
+    },
+    "ch_1cbd40c522bae18a": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 5 章 运输层 > 5.9 TCP 的运输连接管理",
+      "page_start": 258,
+      "text_sha1": "33bdf3b4d3b34e6be0fd71947c3ba6980706987b"
+    },
+    "ch_1dfefe8f0e4b0573": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第1章 概述 > 1.7 计算机网络体系结构",
+      "page_start": 45,
+      "text_sha1": "04571456f3a51630220d404ba3ec498733428f2e"
+    },
+    "ch_20fbed9abc8479a1": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第8章",
+      "page_start": 468,
+      "text_sha1": "e89df873bd1c8afb541e979494add32b4fa44f42"
+    },
+    "ch_2cfa5c631d4daa5a": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第2章",
+      "page_start": 456,
+      "text_sha1": "3bb9783b9fc07bbf95929f54c062c91445f665f8"
+    },
+    "ch_3d21f35d2f6d3527": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第1章",
+      "page_start": 455,
+      "text_sha1": "1deaa50ed200d14b5425952596acd8acff026f42"
+    },
+    "ch_422654ab4594e8c9": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 7 章 网络安全 > 7.2 两类密码体制",
+      "page_start": 350,
+      "text_sha1": "293144f1276e8aa9eeca1728a5be9a4e33cd15bd"
+    },
+    "ch_4c1c995416bba4cb": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 2 章 物理层 > 2.6 宽带接入技术",
+      "page_start": 75,
+      "text_sha1": "83c798ef31cd49180fa398e0ad2803c08b003c3c"
+    },
+    "ch_5e6359b98f3a8075": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第6章 应用层",
+      "page_start": 270,
+      "text_sha1": "9bbe11e30f4f51f757decb9d835771cf10cdbbb2"
+    },
+    "ch_67f0c55919137412": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第8章",
+      "page_start": 469,
+      "text_sha1": "24ebe00ca02974c1902bc3a96ebb79bb1f15eddd"
+    },
+    "ch_6893d80f55d717ee": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第4章",
+      "page_start": 458,
+      "text_sha1": "c3018eb353086d627cfd7c9d283df218c9a43482"
+    },
+    "ch_695aa5f0c9716871": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 3 章 数据链路层 > 3.2 点对点协议 PPP",
+      "page_start": 91,
+      "text_sha1": "b6dbe3602099ddd00a6e0857e5e228c5b4792928"
+    },
+    "ch_8c35bbc9d61d82c7": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 4 章 网络层 > 4.3 IP 层转发分组的过程",
+      "page_start": 155,
+      "text_sha1": "df69f505c22aacf92ff61d3cc56e6f8b51fa10b4"
+    },
+    "ch_932790962ed3c090": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 9 章 无线网络和移动网络 > 9.1 无线局域网WLAN",
+      "page_start": 429,
+      "text_sha1": "b75307e22bcb8bf18ee156cee5c37599b02cd76c"
+    },
+    "ch_9a4ce2226bb57d3c": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第3章",
+      "page_start": 457,
+      "text_sha1": "577c63f5c4e41e484e5c65e8f82b6b8eb542b242"
+    },
+    "ch_9b20558e1ba670c3": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 8 章 互联网上的音频/视频服务 > 8.4 改进“尽最大努力交付”的服务",
+      "page_start": 406,
+      "text_sha1": "0ba4ecefaa73c8445dfdba700dfb1b5422b463f8"
+    },
+    "ch_9ff6216311b3b397": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 4 章 网络层 > 4.3 IP 层转发分组的过程",
+      "page_start": 154,
+      "text_sha1": "70395834149aff3c3521b31c1247e427d989b85c"
+    },
+    "ch_adf644007ec61d12": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第5章",
+      "page_start": 465,
+      "text_sha1": "e153c634164bdc6991765aef8c0a9a9f52e64d00"
+    },
+    "ch_b5fe7935b8792c03": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第6章 应用层 > 6.4 万维网 WWW",
+      "page_start": 288,
+      "text_sha1": "8d3ccfacd31724186e66878b2367a55cc7a03681"
+    },
+    "ch_bbdb234ee1e353fe": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第6章",
+      "page_start": 467,
+      "text_sha1": "a1a1f6faee218b489f5d1b7606b225deedb69efb"
+    },
+    "ch_ce1f624eec907613": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 8 章 互联网上的音频/视频服务 > 8.2 流式存储音频/视频",
+      "page_start": 387,
+      "text_sha1": "bd4eb153a3526308327ccb3058744f0a24c037d3"
+    },
+    "ch_d3cb148f020876eb": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 5 章 运输层 > 5.2 用户数据报协议 UDP",
+      "page_start": 229,
+      "text_sha1": "089ed8e77e44f895f148ab09f5bfa4ff2a9e8a11"
+    },
+    "ch_e782115d5653988f": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第 9 章 无线网络和移动网络 > 9.4 移动 IP",
+      "page_start": 450,
+      "text_sha1": "c5b7c50118d15f33abbcf9f2d5c1885242989f70"
+    },
+    "ch_ff7e8f41cb44795b": {
+      "doc_id": "91e1207d07d94d9d",
+      "doc_filename": "计算机网络（第8版）_(谢希仁)_(z-library.sk,_1lib.sk,_z-lib.s..pdf",
+      "heading_path": "第9章",
+      "page_start": 470,
+      "text_sha1": "7ca907dfb4cc593127fd25246b1c2f82220062e3"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "CN-004",
+      "CN-018",
+      "CN-020"
+    ]
+  }
+}

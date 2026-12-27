@@ -1,0 +1,573 @@
+{
+  "schema": 1,
+  "kb_key": "dev_tablet",
+  "kb_name": "设备手册-平板",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:19:27+00:00",
+  "questions": [
+    {
+      "id": "TAB-001",
+      "question": "用擎云 C5 第四代时，平板桌面上有个“小艺建议”，它是怎么决定给你推荐什么服务的？",
+      "reference_answer": "小艺建议会根据你当前的使用场景和个人习惯来推荐服务；当所处的时间、地点或行为发生变化时，推荐的服务内容也会跟着变化。",
+      "answer_points": [
+        "依据使用场景和个人习惯进行服务推荐",
+        "所处时间、地点或行为变化时，推荐内容随之变化"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_49468af33f74b675"
+      ]
+    },
+    {
+      "id": "TAB-002",
+      "question": "擎云 C5 第四代刚配了新笔，想双击笔就打开全局快捷菜单做摘录。第一次怎么把笔连上，双击功能还要选什么？",
+      "reference_answer": "将 M-Pencil 笔身凹槽面吸附在平板顶部右侧，按弹框完成配对。在设置中的辅助功能、手写笔、双击切换功能里启用开关并选择全局快捷菜单，双击后选一键摘录。",
+      "answer_points": [
+        "将 M-Pencil 笔身凹槽面吸附在平板顶部右侧，按弹框完成配对",
+        "在设置中的辅助功能、手写笔、双击切换功能里启用开关并选择全局快捷菜单，双击后选一键摘录"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_5cd9ece0c4636f71",
+        "ch_147f34eb720aaa34"
+      ]
+    },
+    {
+      "id": "TAB-003",
+      "question": "按擎云 C5 第四代手册，在平板上开启 SIM 卡保护后，每次开机或更换平板时需要做什么？如果 PIN 码输错次数超过限制，又该如何处理？",
+      "reference_answer": "开启 SIM 卡保护后，每次开机或更换平板都需要输入正确的 PIN 码解锁 SIM 卡。若 PIN 码输入错误超过限制次数，需要输入从运营商处获取的 PUK 码解锁，解锁成功后重新设置 PIN 码；PUK 码输入错误超过限制次数会导致 SIM 卡作废。",
+      "answer_points": [
+        "开启 SIM 卡保护后，每次开机或更换平板需输入正确的 PIN 码解锁 SIM 卡",
+        "PIN 码输入错误超过限制次数时，需输入 PUK 码解锁",
+        "解锁成功后需重新设置 PIN 码",
+        "PUK 码输入错误超过限制次数时 SIM 卡将作废"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_59b70a3a01c84539"
+      ]
+    },
+    {
+      "id": "TAB-004",
+      "question": "擎云 C5 第四代配了手写笔，但画的图形没自动变规整。一笔成形能分几笔画吗？画完还要等多久才能抬笔？",
+      "reference_answer": "使用前需先完成手写笔与平板的配对连接。画图形时要一笔画完，不要多次抬笔拼凑；画完后不要立即抬笔，停顿0.5-1s，图形即可变成标准图形。",
+      "answer_points": [
+        "使用前先完成手写笔与平板的配对连接",
+        "图形需一笔画完，不能多次抬笔拼凑",
+        "画完后不要立即抬笔，停顿0.5-1s后图形变为标准图形"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_0c40e7d5bf9811c0"
+      ]
+    },
+    {
+      "id": "TAB-005",
+      "question": "用华为平板 C5e 时，想用电脑上的华为手机助手管理平板里的联系人、图片等数据，需要按什么步骤操作？",
+      "reference_answer": "先在电脑上访问华为官网，搜索并下载安装最新版华为手机助手；再用 USB 数据线连接平板与电脑，在平板弹出的 USB 连接方式选择框中选择“传输文件”；最后在电脑上打开华为手机助手，选择 USB 数据线连接，并按界面提示完成连接。",
+      "answer_points": [
+        "在电脑上访问华为官网，搜索并下载安装最新版华为手机助手",
+        "用 USB 数据线连接平板与电脑，并在平板弹出的 USB 连接方式选择框中选择“传输文件”",
+        "在电脑上打开华为手机助手，选择 USB 数据线连接，并按界面提示建立连接"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_4a7c7a4b985b6795"
+      ]
+    },
+    {
+      "id": "TAB-006",
+      "question": "按擎云 C5 第四代手册，在笔记应用里想新建一个文件夹来分类管理笔记，有哪些操作方式？建好后怎样收藏或搜索笔记、文件夹？",
+      "reference_answer": "有两种方式创建文件夹：一是长按拖动单个笔记文件，移动到其他任一笔记文件中，即可快速创建文件夹；二是点击相应按钮，选择“新建文件夹”，输入标题后点击“确定”。笔记首页会显示文件夹和零散笔记，点击笔记下方的“>”可收藏笔记或文件夹，也可点击搜索入口输入标题、文本等关键字快速搜索和查看笔记。",
+      "answer_points": [
+        "长按拖动单个笔记文件到其他任一笔记文件中，可快速创建文件夹",
+        "点击按钮选择“新建文件夹”，输入标题后点击“确定”",
+        "点击笔记下方的“>”可收藏笔记或文件夹",
+        "点击搜索入口输入标题、文本等关键字可快速搜索和查看笔记"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_5f02feb40dd97ef5"
+      ]
+    },
+    {
+      "id": "TAB-007",
+      "question": "华为平板 C7 的纯净模式怎么开启和退出？开启后安装未经应用市场安全认证的应用时，分别该怎么处理？",
+      "reference_answer": "开启纯净模式有两种方式：进入“设置 > 系统和更新 > 纯净模式”点击开启；或从屏幕顶部右侧下滑出控制中心，点击“选择编辑快捷开关”，把纯净模式拖到上方快捷开关面板中并开启。退出时可在“设置 > 系统和更新 > 纯净模式”中点击退出，也可从控制中心展开快捷开关栏后关闭纯净模式，若设置了锁屏密码需按提示输入密码。开启后安装未经应用市场安全认证的应用：若应用已在应用市场上架，可按提示前往应用市场安装或点击继续安装；若未上架，不建议继续安装，信任该应用时可按提示点击继续安装并输入密码完成安装，若检测到不可控风险则禁止安装。",
+      "answer_points": [
+        "开启方式一：设置 > 系统和更新 > 纯净模式，点击开启",
+        "开启方式二：控制中心 > 选择编辑快捷开关，将纯净模式拖到上方快捷开关面板并开启",
+        "退出方式：在设置中点击退出，或在控制中心展开快捷开关栏后关闭，设置了锁屏密码需按提示输入密码",
+        "安装未经安全认证的应用：已上架可按提示前往应用市场安装或继续安装；未上架不建议继续安装，信任时可继续安装并输入密码，存在不可控风险则禁止安装"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_be9f00ae0bd27ebc"
+      ]
+    },
+    {
+      "id": "TAB-008",
+      "question": "在擎云 C5 第四代上为孩子开启“远程守护”前，家长和孩子双方的设备需要满足什么系统版本要求？如果家长还没有儿童帐号，应该怎样创建并加入家人共享？",
+      "reference_answer": "双方设备均需为 HarmonyOS 3.1 及以上版本。若没有儿童帐号，可在家长平板的“设置 > 华为帐号 > 设置家人共享 > 开始使用”中点击“创建儿童帐号”，创建后会自动加入家人共享。",
+      "answer_points": [
+        "家长和孩子双方设备均需为 HarmonyOS 3.1 及以上版本",
+        "在家长平板的“设置 > 华为帐号 > 设置家人共享 > 开始使用”中操作",
+        "没有儿童帐号时点击“创建儿童帐号”",
+        "创建儿童帐号后会自动加入家人共享"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_6b85c02e54d9d5a8"
+      ]
+    },
+    {
+      "id": "TAB-009",
+      "question": "擎云 C5 第四代贴膜后写字抖，想校准手写笔。我按一笔成形的办法画完只停一秒就抬笔，这样够吗？两种手势各要多长时间？",
+      "reference_answer": "一笔成形要一笔完成，画完保持笔尖不离屏停顿 0.5 到 1 秒。校准要在非充电状态下顺时针连续快速画圆超过 3 秒，直径尽量大于 3 厘米，不能用短暂停顿代替。",
+      "answer_points": [
+        "一笔成形要一笔完成，画完保持笔尖不离屏停顿 0.5 到 1 秒",
+        "校准要在非充电状态下顺时针连续快速画圆超过 3 秒，直径尽量大于 3 厘米，不能用短暂停顿代替"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_0c40e7d5bf9811c0",
+        "ch_81f9eadb0690f637"
+      ]
+    },
+    {
+      "id": "TAB-010",
+      "question": "用擎云 C5 第四代控制华为智能音箱时，如果控制中心播控中心卡片上方没有显示设备图标，应该怎么处理？如果同时连接了多个音频设备，又该如何切换控制？",
+      "reference_answer": "卡片上方未显示设备图标时，点击“切换”。连接了多个音频设备时，点击不同的设备图标即可切换控制。",
+      "answer_points": [
+        "卡片上方未显示设备图标时，点击“切换”",
+        "连接多个音频设备时，点击不同的设备图标切换控制"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3c19380d6abd2018"
+      ]
+    },
+    {
+      "id": "TAB-011",
+      "question": "在华为平板 C5（EMUI 10.1）上，如果想先选中一段文字再把它移到另一个位置，需要依次完成哪些操作？如果长按文字后出现的选项和预期不一样，应该怎么处理？",
+      "reference_answer": "先在要选择的文字上长按，待出现选择界面后拖动选择文字，或点击全选选中全部文字；再根据需要点击复制或剪切。之后在要插入文本的位置长按直至出现“粘贴”，点击粘贴即可。不同应用中长按文字的结果可能不同，应按界面提示操作。",
+      "answer_points": [
+        "在要选择的文字上长按，出现选择界面",
+        "拖动选择文字，或点击全选选中全部文字",
+        "点击复制或剪切，再在目标位置长按并点击粘贴",
+        "不同应用中长按文字的结果可能不同，应按界面提示操作"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_c199ed6c85228f8b"
+      ]
+    },
+    {
+      "id": "TAB-012",
+      "question": "用擎云 C5 第四代在办公室和在外地打印，能都只靠同一 WLAN 吗？近场有哪些连接方式，远程又要提前准备什么？",
+      "reference_answer": "近场需开启 WLAN，与打印机同一 WLAN 或使用 WLAN 直连。远程用华为打印机，并提前在平板智慧生活应用中添加打印机。",
+      "answer_points": [
+        "近场需开启 WLAN，与打印机同一 WLAN 或使用 WLAN 直连",
+        "远程用华为打印机，并提前在平板智慧生活应用中添加打印机"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_401751ee8965555b",
+        "ch_da1e52a994a2409b"
+      ]
+    },
+    {
+      "id": "TAB-013",
+      "question": "华为擎云 C5（第4代）要使用手写笔书写功能，需要配备哪款手写笔？首次使用时，手写笔应吸附在平板的什么位置来完成配对？",
+      "reference_answer": "需要配备 HUAWEI M-Pencil。首次使用时，将手写笔的笔身凹槽面吸附在平板顶部右侧，再根据屏幕弹框提示完成配对。",
+      "answer_points": [
+        "使用手写笔功能需配备 HUAWEI M-Pencil",
+        "首次配对时，将笔身凹槽面吸附在平板顶部右侧",
+        "根据屏幕弹框提示完成手写笔与平板的配对"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_5cd9ece0c4636f71"
+      ]
+    },
+    {
+      "id": "TAB-014",
+      "question": "在华为擎云 C5（第4代）上使用相机时，悬浮快门键开启后如何调整位置，又该如何用它拍照？",
+      "reference_answer": "开启悬浮快门键后，取景框中会出现悬浮快门键；按住它并拖动，即可移动到所需位置。点击悬浮快门键即可开始拍摄。",
+      "answer_points": [
+        "开启悬浮快门键后，取景框中会出现悬浮快门键",
+        "按住悬浮快门键并拖动可调整其位置",
+        "点击悬浮快门键开始拍摄"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_24ab658ee3bbc550"
+      ]
+    },
+    {
+      "id": "TAB-015",
+      "question": "擎云 C5 第四代录屏和 C5e 第二代截图，在软键盘上敲指关节都没反应。为什么？前者怎么只录系统声，后者怎样只给某个应用屏蔽手势？",
+      "reference_answer": "键盘区屏蔽指关节功能，C5 第四代录屏时关掉麦克风只收录系统音。C5e 第二代可在设置、应用和服务、应用助手、游戏空间中添加目标应用来屏蔽指关节。",
+      "answer_points": [
+        "键盘区屏蔽指关节功能，C5 第四代录屏时关掉麦克风只收录系统音",
+        "C5e 第二代可在设置、应用和服务、应用助手、游戏空间中添加目标应用来屏蔽指关节"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_60b6cfcc838a4de6",
+        "ch_ba4deea3dc75cc05"
+      ]
+    },
+    {
+      "id": "TAB-016",
+      "question": "我拿擎云 C5 第四代给孩子第一次设远程守护。两台设备系统版本有何要求？孩子还没帐号，建好并绑定后去哪里设置每天可用时长？",
+      "reference_answer": "双方设备都需 HarmonyOS 3.1 及以上，在家长平板华为帐号的家人共享中创建儿童帐号。绑定孩子帐号后，进入设置、健康使用平板、远程守护，选择孩子帐号设置可用时长。",
+      "answer_points": [
+        "双方设备都需 HarmonyOS 3.1 及以上，在家长平板华为帐号的家人共享中创建儿童帐号",
+        "绑定孩子帐号后，进入设置、健康使用平板、远程守护，选择孩子帐号设置可用时长"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_6b85c02e54d9d5a8",
+        "ch_70914bafe59ed25f"
+      ]
+    },
+    {
+      "id": "TAB-017",
+      "question": "擎云 C5 第四代想敲两下就截整个屏幕。要先去哪里打开开关，然后用哪种指关节动作？",
+      "reference_answer": "先进入设置 > 辅助功能 > 快捷启动及手势 > 截屏，开启指关节截屏开关（部分机型为设置 > 辅助功能 > 手势控制 > 智能截屏，开启智能截屏开关）。然后用单指指关节稍微用力并连续快速双击屏幕，即可截取完整屏幕。",
+      "answer_points": [
+        "在设置 > 辅助功能 > 快捷启动及手势 > 截屏中开启指关节截屏开关",
+        "部分机型需在设置 > 辅助功能 > 手势控制 > 智能截屏中开启智能截屏开关",
+        "用单指指关节稍微用力并连续快速双击屏幕即可截取完整屏幕"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_d4c60d5e169dc6c2"
+      ]
+    },
+    {
+      "id": "TAB-018",
+      "question": "在华为平板 C3 上，如果想分享相册里的图片或视频，单个分享和批量分享分别怎么操作？如果待分享的内容在云端，还需要先做什么？",
+      "reference_answer": "分享单个图片或视频时，点击该图片或视频，再点击分享按钮即可。分享多个时，在相册中长按并勾选多个图片和视频，再点击分享按钮。若内容位于云端，需先下载到本地才能分享，且该功能需要联网，建议连接 WLAN 以避免消耗数据流量。",
+      "answer_points": [
+        "单个分享：点击某个图片或视频，再点击分享按钮",
+        "批量分享：在相册中长按勾选多个图片和视频，再点击分享按钮",
+        "云端内容需先下载到本地才能分享",
+        "分享功能需联网，建议连接 WLAN 以避免消耗数据流量"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_bab29d2202b6978c"
+      ]
+    },
+    {
+      "id": "TAB-019",
+      "question": "按擎云 C5 第四代手册，在平板上使用华为打印进行近场打印时，需要先做哪些网络准备？从图库、备忘录或文件管理中选择文件后，怎样完成打印？",
+      "reference_answer": "先在平板上开启 WLAN，并确保打印机与平板接入同一 WLAN 网络，或已开启 WLAN 直连功能。随后按文件所在位置进入对应打印入口，选择打印机，在预览界面调整份数、色彩、纸张尺寸等参数后点击开始打印。若连接的是华为打印机，还可在打印预览界面点击更多选项下载打印插件。",
+      "answer_points": [
+        "开启平板 WLAN，并确保打印机与平板接入同一 WLAN 网络，或已开启 WLAN 直连功能",
+        "图库中打开图片后通过分享或“更多”进入打印；备忘录中打开笔记后点击“更多 > 打印”；文件管理中选择文件后点击“分享 > 打印”",
+        "选择打印机，在预览界面调整份数、色彩、纸张尺寸等参数，再点击开始打印",
+        "连接华为打印机时，可在打印预览界面点击更多选项下载打印插件"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_da1e52a994a2409b"
+      ]
+    },
+    {
+      "id": "TAB-020",
+      "question": "擎云 C5 第四代上我想截一小块图，手指和指关节两种方式各从哪一步开始？画出的框大小不对要重来吗？",
+      "reference_answer": "手指方式在控制中心长按截屏图标选择局部截屏，再画封闭图形。指关节方式用单指关节敲击并保持接触画封闭图形，两种方式都能调整截图框再保存。",
+      "answer_points": [
+        "手指方式在控制中心长按截屏图标选择局部截屏，再画封闭图形",
+        "指关节方式用单指关节敲击并保持接触画封闭图形，两种方式都能调整截图框再保存"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_de364ec251569c4b",
+        "ch_f5d28579823abb1f"
+      ]
+    },
+    {
+      "id": "TAB-021",
+      "question": "在华为擎云 C5（第4代）上，怎样判断一个应用是否支持服务卡片？如果不想看到应用图标下方的提示条，应该去哪里关闭？",
+      "reference_answer": "底部带有提示条的应用支持服务卡片功能。若不想显示提示条，可进入“设置 > 桌面和个性化 > 桌面设置 > 显示提示条”将其关闭。",
+      "answer_points": [
+        "底部带有提示条的应用支持服务卡片功能",
+        "关闭提示条的路径为：设置 > 桌面和个性化 > 桌面设置 > 显示提示条",
+        "部分场景下不支持服务卡片，需以实际情况为准"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_cb4f4a74ad6a10b3"
+      ]
+    },
+    {
+      "id": "TAB-022",
+      "question": "擎云 C5e 第二代在打字区敲不出截图，玩游戏时却容易误触。为什么会这样？怎样只对某个应用禁用这种手势？",
+      "reference_answer": "因为使用输入法时键盘区域已屏蔽指关节功能，所以在该区域敲击不会触发指关节截图。若担心在某个应用中误触，可在游戏空间中对该应用屏蔽指关节：进入设置 > 应用和服务 > 应用助手 > 游戏空间，点击添加游戏并按屏幕提示添加该应用。",
+      "answer_points": [
+        "使用输入法时，键盘区域已屏蔽指关节功能",
+        "可在游戏空间中为特定应用屏蔽指关节",
+        "操作路径为设置 > 应用和服务 > 应用助手 > 游戏空间，点击添加游戏并按提示添加应用"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ba4deea3dc75cc05"
+      ]
+    },
+    {
+      "id": "TAB-023",
+      "question": "在擎云 C5 第四代上用指关节在屏幕上圈出一块区域来截图，具体怎么操作？圈好之后还能调整吗？",
+      "reference_answer": "用单指指关节敲击屏幕并保持不离开，拖动指关节画出任意封闭图形。屏幕会显示运动轨迹，可拖动截图框调整位置和大小，也可点击工具栏上的截图框切换截图形状，最后点击保存截图。使用输入法时不要在键盘区域敲击，该区域已屏蔽指关节功能。",
+      "answer_points": [
+        "单指指关节敲击屏幕并保持不离开，拖动绘制任意封闭图形",
+        "可拖动截图框调整位置和大小，或点击工具栏上的截图框切换截图形状",
+        "点击保存截图",
+        "使用输入法时不要在键盘区域敲击，键盘区域已屏蔽指关节功能"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_f5d28579823abb1f"
+      ]
+    },
+    {
+      "id": "TAB-024",
+      "question": "我想让擎云 C5 第四代提笔就记到笔记应用，之后再把两条笔记快速归到同一文件夹。应该在哪儿指定应用，怎样用拖动完成归类？",
+      "reference_answer": "配对手写笔后，在设置、辅助功能、手写笔、提笔速记中打开开关并选择笔记。长按一条笔记文件并拖到另一条笔记文件上，快速创建文件夹。",
+      "answer_points": [
+        "配对手写笔后，在设置、辅助功能、手写笔、提笔速记中打开开关并选择笔记",
+        "长按一条笔记文件并拖到另一条笔记文件上，快速创建文件夹"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_2b64bd9392deccbc",
+        "ch_5f02feb40dd97ef5"
+      ]
+    },
+    {
+      "id": "TAB-025",
+      "question": "用擎云 C5 第四代扫描身份证后要在附近打印一张 A4 纸，正反两面怎样放在同一页并加水印？打印前平板和打印机要怎样联网？",
+      "reference_answer": "分别拍摄人像面和国徽面，自动同页后可点防盗水印。开启平板 WLAN，接入与打印机相同的 WLAN 或开启 WLAN 直连。",
+      "answer_points": [
+        "分别拍摄人像面和国徽面，自动同页后可点防盗水印",
+        "开启平板 WLAN，接入与打印机相同的 WLAN 或开启 WLAN 直连"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_baa07d7ec162f3ec",
+        "ch_da1e52a994a2409b"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_0c40e7d5bf9811c0": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "一笔成形",
+      "page_start": 43,
+      "text_sha1": "85d9272d815027a970ed96a59d8d3995113d6b25"
+    },
+    "ch_147f34eb720aaa34": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "一键摘录",
+      "page_start": 46,
+      "text_sha1": "aa3c810ce88c0f062f154ac02adaf7ffec0718fe"
+    },
+    "ch_24ab658ee3bbc550": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用悬浮快门键拍摄",
+      "page_start": 67,
+      "text_sha1": "6456a4c189def47db7ab96ce689e23e0c023486b"
+    },
+    "ch_2b64bd9392deccbc": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用提笔速记",
+      "page_start": 42,
+      "text_sha1": "be31275f7740ca0ba91ff96b7dcf65a0e2413776"
+    },
+    "ch_3c19380d6abd2018": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "以华为智能音箱为例：",
+      "page_start": 21,
+      "text_sha1": "c14610bd6588624c2cd416122e4c87bcfb81c7b2"
+    },
+    "ch_401751ee8965555b": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用华为打印远程打印",
+      "page_start": 64,
+      "text_sha1": "b72a1b3ade1417ecf6d2e96a2c44416af145b13a"
+    },
+    "ch_49468af33f74b675": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "了解新桌面",
+      "page_start": 8,
+      "text_sha1": "73d6ddba3d5a3a4764f13cc86d040c8b2279526d"
+    },
+    "ch_4a7c7a4b985b6795": {
+      "doc_id": "48a635d5de045867",
+      "doc_filename": "华为平板 C5e 用户指南-(BZI-W00&AL00,EMUI10.1_01,zh-cn).pdf",
+      "heading_path": "基础使用",
+      "page_start": 49,
+      "text_sha1": "0e8fc088b9948146eb5103695f843e49dcb954df"
+    },
+    "ch_59b70a3a01c84539": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用 PIN 码保护 SIM 卡",
+      "page_start": 102,
+      "text_sha1": "0cf9f66bd80418d0475e283203b2b6fdb8a73f41"
+    },
+    "ch_5cd9ece0c4636f71": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用手写笔轻松书写",
+      "page_start": 42,
+      "text_sha1": "e89ea8fde05f2375d7fbb778426b9449208e20c9"
+    },
+    "ch_5f02feb40dd97ef5": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用文件夹管理笔记",
+      "page_start": 91,
+      "text_sha1": "cab1c23e575424d5861d338e7ac1cd16341e7d9e"
+    },
+    "ch_60b6cfcc838a4de6": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用双指关节录屏",
+      "page_start": 29,
+      "text_sha1": "52e0ad0061e92c227095395316d077edc21a3f60"
+    },
+    "ch_6b85c02e54d9d5a8": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "为孩子建立远程守护",
+      "page_start": 107,
+      "text_sha1": "81175917fafed0631611ef80cb641e5a9175beb0"
+    },
+    "ch_70914bafe59ed25f": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "与孩子约定用机规则",
+      "page_start": 107,
+      "text_sha1": "a5eca6292a78ae3088dbdaeab2ebf06e547e5c1d"
+    },
+    "ch_81f9eadb0690f637": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "一笔校准",
+      "page_start": 46,
+      "text_sha1": "f2c7d7166a4cdb941861cad2f7f6e9a4e4134373"
+    },
+    "ch_ba4deea3dc75cc05": {
+      "doc_id": "44a31a93ccf7bbeb",
+      "doc_filename": "华为擎云 C5e (第2代) 用户指南-(BZF5-W00,HarmonyOS3.0_01,zh-cn).pdf",
+      "heading_path": "• 配图仅供参考，请以产品实际为准。",
+      "page_start": 20,
+      "text_sha1": "f84d75bb5150136e5084c4742241e1707aa4367c"
+    },
+    "ch_baa07d7ec162f3ec": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用相机扫描身份证",
+      "page_start": 48,
+      "text_sha1": "238c6d126135acf03f4df6496d6337448ef343a4"
+    },
+    "ch_bab29d2202b6978c": {
+      "doc_id": "6d3f424719f9d21b",
+      "doc_filename": "华为平板 C3 用户指南-(BZD-AL00&AL10&W00,EMUI10.1_01,ZH-CN).pdf",
+      "heading_path": "1 打开",
+      "page_start": 19,
+      "text_sha1": "bd6ccc4285ca0e1ee067f01de6e6a0ee8e15db5a"
+    },
+    "ch_be9f00ae0bd27ebc": {
+      "doc_id": "e2ed1cc9b7c5a0fb",
+      "doc_filename": "华为平板 C7 用户指南-(DBY-W09,HarmonyOS 2_01,ZH-CN).pdf",
+      "heading_path": "基础使用",
+      "page_start": 101,
+      "text_sha1": "f80cf6e749abeaf7bbaab86862ac7a7f2b84d2cf"
+    },
+    "ch_c199ed6c85228f8b": {
+      "doc_id": "d268ce80238a4c9a",
+      "doc_filename": "华为平板 C5 平板用户指南-(BZT3-W59&W69,EMUI10.1_01,ZH-CN).pdf",
+      "heading_path": "基础使用",
+      "page_start": 14,
+      "text_sha1": "f4a2c420b22c843252d4f67f7bcd1cac5945e4c8"
+    },
+    "ch_cb4f4a74ad6a10b3": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用服务卡片",
+      "page_start": 8,
+      "text_sha1": "b2f4c167e36ccadc61b3fd63b045c972fc269cbf"
+    },
+    "ch_d4c60d5e169dc6c2": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用指关节截取完整屏幕",
+      "page_start": 24,
+      "text_sha1": "f1a55867d0751d3fd9a1222726be857c63b4b930"
+    },
+    "ch_da1e52a994a2409b": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用华为打印近场打印",
+      "page_start": 63,
+      "text_sha1": "582865286d01296b04a43f71b83d6f088b8bf92f"
+    },
+    "ch_de364ec251569c4b": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用快捷开关截取局部屏幕",
+      "page_start": 27,
+      "text_sha1": "2254e7b316bd65240d50f14e54b2396d3189ae61"
+    },
+    "ch_f5d28579823abb1f": {
+      "doc_id": "7642abe2365a0dc0",
+      "doc_filename": "华为擎云 C5 (第4代) 用户指南-(BYD5-W10&AL10,HarmonyOS 4.3_01,zh-cn).pdf",
+      "heading_path": "使用指关节截取局部屏幕",
+      "page_start": 27,
+      "text_sha1": "4534493727ff555a5d83ceb0f6af3abd2d4d78b2"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "TAB-001",
+      "TAB-002",
+      "TAB-003",
+      "TAB-004",
+      "TAB-005",
+      "TAB-006",
+      "TAB-008",
+      "TAB-009",
+      "TAB-010",
+      "TAB-011",
+      "TAB-012",
+      "TAB-015",
+      "TAB-016",
+      "TAB-017",
+      "TAB-018",
+      "TAB-019",
+      "TAB-020",
+      "TAB-022",
+      "TAB-023",
+      "TAB-024",
+      "TAB-025"
+    ]
+  }
+}

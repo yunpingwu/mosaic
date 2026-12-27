@@ -1,0 +1,583 @@
+{
+  "schema": 1,
+  "kb_key": "textbook_clang",
+  "kb_name": "教材-C语言程序设计(谭浩强第5版)",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:18:30+00:00",
+  "questions": [
+    {
+      "id": "CL-001",
+      "question": "在求 1×2×3×4×5 时，如果像教材那样逐步写出每一步的具体乘积，会有什么不便？改用变量 p 和 i 的循环算法后，为什么可以避免这些问题？",
+      "reference_answer": "逐步写出具体乘积的算法虽然正确，但太烦琐；若求 1×2×…×1000，就要写 999 个步骤，而且每次都要直接使用上一步的具体运算结果，也不方便。改用变量 p 和 i 后，可把每一步的乘积直接放回被乘数变量 p 中，不必另设变量存放乘积结果，从而形成通用的循环算法。",
+      "answer_points": [
+        "逐步写出具体乘积太烦琐，求 1×2×…×1000 需写 999 个步骤",
+        "逐步算法每次都要直接使用上一步的具体运算结果，不方便",
+        "循环算法设置被乘数变量 p 和乘数变量 i",
+        "每一步的乘积直接放回变量 p，不另设变量存放乘积结果"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_a2d5ef33e6eae221"
+      ]
+    },
+    {
+      "id": "CL-002",
+      "question": "为什么许多以前只能用汇编语言处理的问题，后来可以改用 C 语言来处理？请结合 C 语言的特点说明原因。",
+      "reference_answer": "因为 C 语言具有可移植性好、硬件控制能力高、表达和运算能力强等特点，所以许多以前只能用汇编语言处理的问题后来可以改用 C 语言处理。",
+      "answer_points": [
+        "C 语言的可移植性好",
+        "C 语言的硬件控制能力高",
+        "C 语言的表达和运算能力强",
+        "这些特点使原本只能用汇编语言处理的问题可以改用 C 语言处理"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_d52d823468d17661"
+      ]
+    },
+    {
+      "id": "CL-003",
+      "question": "在 struct Student 结构体中，aver 成员是在输入数据时由 scanf 直接读入的，还是在 input 函数中计算得到的？另外，主函数中的 stu 数组和 input 函数的形参数组 stu 同名，它们是不是同一个对象？",
+      "reference_answer": "aver 不是在输入时由 scanf 读入的，而是在 input 函数中计算出来的。主函数中的 stu 数组与 input 函数的形参数组 stu 虽然同名，但都是局部数据，在虚实结合前代表不同的对象；调用 input 时把主函数 stu 数组首元素的起始地址传给形参数组，使二者具有相同地址，因此向形参数组输入数据就等于向主函数中的 stu 数组输入数据。",
+      "answer_points": [
+        "输入数据时只输入学号、姓名和 3 门课成绩，未给 aver 赋值",
+        "aver 的值是在 input 函数中计算出来的",
+        "主函数中的 stu 数组与 input 函数的形参数组 stu 同名但都是局部数据，虚实结合前代表不同对象",
+        "调用 input 时把主函数 stu 数组首元素的起始地址传给形参数组，使二者具有相同地址"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_c5696c12e6a2986f"
+      ]
+    },
+    {
+      "id": "CL-004",
+      "question": "字符数组 a 长度为 3，只用一个字符 'A' 做初始化。两次试验都让 p 重新指向首元素，*(p++) 和 *(++p) 分别读到什么？",
+      "reference_answer": "只提供一个初值时其余元素补空字符，所以 a[0] 为 A，a[1] 为空字符。后置自增先取首元素得到 A，前置自增先移动指针再取第二个元素得到空字符。",
+      "answer_points": [
+        "只提供一个初值时其余元素补空字符，所以 a[0] 为 A，a[1] 为空字符",
+        "后置自增先取首元素得到 A，前置自增先移动指针再取第二个元素得到空字符"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_695c13af8bb9baa0",
+        "ch_11809f258784c45a"
+      ]
+    },
+    {
+      "id": "CL-005",
+      "question": "在C语言中，用 scanf 给 struct Student 类型的变量 student1 输入学号、姓名和成绩时，应该怎样写？为什么姓名成员前面不加 &？",
+      "reference_answer": "必须分别输入各成员的值，不能直接用结构体变量名一次性输入全部成员。学号和成绩成员前要加 &，如 &student1.num、&student1.score；姓名成员前不加 &，因为 name 是数组名，本身就代表地址。",
+      "answer_points": [
+        "用 scanf 输入结构体变量时，必须分别输入各成员的值，不能用结构体变量名一揽子输入全部成员",
+        "学号、成绩等成员前要加地址符 &，如 &student1.num、&student1.score",
+        "姓名成员前不加 &，因为 name 是数组名，本身就代表地址"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_4e2c01dfd434f1a2"
+      ]
+    },
+    {
+      "id": "CL-007",
+      "question": "在C语言中，用初始化列表给字符数组赋初值时，如果提供的初值个数少于数组长度，剩余元素会怎样处理？如果初值个数多于数组长度又会怎样？",
+      "reference_answer": "初值个数少于数组长度时，只把给出的字符赋给数组前面的元素，其余元素自动定为空字符'\\0'。初值个数大于数组长度时会出现语法错误。",
+      "answer_points": [
+        "初值个数少于数组长度时，只赋给前面那些元素",
+        "其余元素自动定为空字符'\\0'",
+        "初值个数大于数组长度时出现语法错误"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_695c13af8bb9baa0"
+      ]
+    },
+    {
+      "id": "CL-008",
+      "question": "在C语言中，外部数据定义和函数定义对存储类别关键字的要求有什么不同？分别可以用哪些关键字，不能用哪些？",
+      "reference_answer": "外部数据定义只能用 extern 或 static，不能用 auto 或 register；函数的存储类别也只能用 extern 或 static。两者都不能使用 auto 或 register。",
+      "answer_points": [
+        "外部数据定义只能用 extern 或 static",
+        "外部数据定义不能用 auto 或 register",
+        "函数的存储类别只能用 extern 或 static"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_b99294be75f77c5c"
+      ]
+    },
+    {
+      "id": "CL-009",
+      "question": "在 C 语言的 for 语句中，如果省略表达式 2（循环条件表达式），循环会怎样执行？如果省略表达式 3，又需要程序设计者注意什么？",
+      "reference_answer": "省略表达式 2 时，不设置和检查循环条件，循环会无终止地进行，例如 i 的值不断加大、sum 的值不断累加。省略表达式 3 时，程序设计者应另外设法保证循环能正常结束。",
+      "answer_points": [
+        "省略表达式 2 即不设置和检查循环条件，循环无终止地进行",
+        "省略表达式 2 时，i 的值不断加大，sum 的值不断累加",
+        "省略表达式 3 时，程序设计者应另外设法保证循环能正常结束"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_eec20de744db0196"
+      ]
+    },
+    {
+      "id": "CL-010",
+      "question": "在 C 语言中，如果程序通过带参数的 main 函数从操作系统命令行接收一个文件名，并据此打开文件进行顺序读写，那么 main 函数的两个形参分别是什么类型、各自接收什么内容？打开文件后，顺序读写时数据的读写顺序与数据在文件中的物理顺序是什么关系？",
+      "reference_answer": "带参数的 main 函数第一个形参必须是 int 型，用来接收形参个数；第二个形参必须是字符指针数组，用来接收从操作系统命令行传来的字符串首字符的地址。文件打开后进行顺序读写时，读写数据的顺序与数据在文件中的物理顺序是一致的。",
+      "answer_points": [
+        "main 的第一个形参为 int 型，接收形参个数",
+        "main 的第二个形参为字符指针数组，接收命令行字符串首字符的地址",
+        "顺序写时先写入的数据在文件前面，后写入的数据在后面",
+        "顺序读时先读文件前面的数据，后读后面的数据，读写顺序与物理顺序一致"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_17fd513505f30320",
+        "ch_013df304ba2b349b"
+      ]
+    },
+    {
+      "id": "CL-011",
+      "question": "在C语言中，要把一个2行3列的二维数组a的行和列互换后存入另一个二维数组b，应如何定义b，并怎样用嵌套for循环完成赋值？请结合结构化程序设计方法说明这一实现思路。",
+      "reference_answer": "数组b应定义为3行2列。用嵌套for循环遍历a的元素，把a[i][j]赋给b[j][i]，即可完成行列互换。按结构化程序设计方法，可先自顶向下、逐步细化，把问题分解为定义数组、遍历赋值等步骤，再以清晰的结构化编码实现。",
+      "answer_points": [
+        "数组a为2行3列，数组b应定义为3行2列",
+        "通过嵌套for循环遍历a，将a[i][j]存入b[j][i]",
+        "结构化程序设计方法包括自顶向下、逐步细化、模块化设计和结构化编码",
+        "先分解问题再编码，使程序结构清晰、便于理解和维护"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_2b9eada0e884401b",
+        "ch_014eba62617abb32"
+      ]
+    },
+    {
+      "id": "CL-013",
+      "question": "在 C 语言中，printf 函数的一般调用格式是什么？它的格式声明由哪几部分组成？",
+      "reference_answer": "printf 函数的一般格式为 printf(格式控制,输出表列)。格式声明的一般形式可表示为“% 附加字符 格式字符”，其中加在格式字符前面的 l、m、n、- 等字符是附加字符，又称修饰符，起补充声明的作用。",
+      "answer_points": [
+        "printf 函数的一般格式为 printf(格式控制,输出表列)",
+        "格式声明的一般形式为“% 附加字符 格式字符”",
+        "附加字符又称修饰符，如 l、m、n、- 等，起补充声明的作用"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_2929a5bc8bed9f9c",
+        "ch_01dada67167ed52e"
+      ]
+    },
+    {
+      "id": "CL-015",
+      "question": "在求 1×2×…×11 的循环算法中，如果把循环结束条件写成“若 i<11，返回 S3”，会得到什么结果？结合递归函数 fac 的终止条件，说明这种写法与递归终止条件在控制循环或递归何时停止上有什么共同点。",
+      "reference_answer": "若把 S5 写成“若 i<11，返回 S3”，循环会在 i 达到 11 时提前结束，因此得不到 1×2×…×11 的完整结果。递归函数 fac 的终止条件是 n=0 或 n=1；两者都说明循环或递归必须设置正确的结束条件，否则会提前停止或无法正常终止。",
+      "answer_points": [
+        "S5 写成“若 i<11，返回 S3”会使循环在 i=11 时结束，无法完成到 11 的连乘",
+        "递归函数 fac 的终止条件是 n=0 或 n=1",
+        "循环结束条件和递归终止条件都用于控制过程何时停止，条件设置不当会导致结果错误或无法正常终止"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_6b00c6ae193c44af",
+        "ch_01ef7bc716e505ae"
+      ]
+    },
+    {
+      "id": "CL-016",
+      "question": "在表示算法的几种常见方式里，哪一种虽然通俗易懂，但文字啰嗦、容易产生歧义，而且不太适合描述带分支和循环的算法？",
+      "reference_answer": "自然语言。它通俗易懂，但文字冗长、容易出现歧义，含义往往不够严格，并且描述包含分支和循环的算法不大方便。",
+      "answer_points": [
+        "答案是自然语言",
+        "自然语言通俗易懂，但文字冗长、容易出现歧义",
+        "自然语言含义往往不大严格，需结合上下文判断",
+        "用自然语言描述包含分支和循环的算法不大方便"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_25d30a263afcb98f"
+      ]
+    },
+    {
+      "id": "CL-017",
+      "question": "要从键盘逐个录入学生信息再把记录写到二进制文件。scanf 能直接读整个结构体吗，姓名数组和数值成员传参有何不同，保存时示例用哪种模式开文件？",
+      "reference_answer": "应按成员分别输入，数值成员要传地址，姓名字符数组名本身代表地址。示例在 save 中用 fopen 以 wb 模式打开 stu.dat。",
+      "answer_points": [
+        "应按成员分别输入，数值成员要传地址，姓名字符数组名本身代表地址",
+        "示例在 save 中用 fopen 以 wb 模式打开 stu.dat"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_4e2c01dfd434f1a2",
+        "ch_c992c961e2c887cb"
+      ]
+    },
+    {
+      "id": "CL-018",
+      "question": "在 C 语言中，若变量 a 的值为 4，那么表达式 !a 的值是多少？请结合逻辑运算符的优先级和 C 语言对“真”“假”的表示方式说明理由。",
+      "reference_answer": "!a 的值为 0。因为 a=4 是非零值，在 C 语言中被认作“真”，对它进行“非”运算得到“假”，而逻辑运算结果用 0 表示“假”。",
+      "answer_points": [
+        "C 语言判断一个量是否为“真”时，以非 0 代表“真”，以 0 代表“假”",
+        "a=4 是非零值，因此 a 被认作“真”",
+        "对“真”进行“非”运算得到“假”，逻辑运算结果用 0 表示“假”",
+        "因此 !a 的值为 0"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_98ee35d05438cbc2"
+      ]
+    },
+    {
+      "id": "CL-019",
+      "question": "用 malloc 给 5 个整型成绩开辟动态数组时，为什么申请空间要写成 5 * sizeof(int)，而不是直接写 5？另外，malloc 返回的 void * 赋给整型指针时，还需要手动做类型转换吗？",
+      "reference_answer": "因为不同系统中一个整数占用的字节数不同，用 sizeof(int) 可以测出本系统整数的字节数，使程序具有通用性。malloc 返回 void * 型指针，赋给整型指针时可以直接赋值，由系统自动转换，不必手动做类型转换。",
+      "answer_points": [
+        "不同系统中存放一个整数的字节数不同，用 sizeof(int) 测定本系统整数的字节数，可保证程序通用性",
+        "malloc 返回 void * 型指针",
+        "把 malloc 的返回值赋给整型指针时可直接赋值，自动转换，无需手动类型转换"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_92ffb42ceb13c4bd"
+      ]
+    },
+    {
+      "id": "CL-020",
+      "question": "在C语言中用printf输出整数时，%o和%x格式符分别以什么进制形式输出？如果存储单元中存放的是二进制数111，用%o输出会得到什么？",
+      "reference_answer": "%o以八进制数形式输出整数，%x以十六进制数形式输出整数。二进制数111对应八进制数7，因此用%o输出得到7。",
+      "answer_points": [
+        "%o格式符以八进制数形式输出整数",
+        "%x格式符以十六进制数形式输出整数",
+        "二进制数111对应八进制数7，用%o输出得到7"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_fc7adb1396dd31a7"
+      ]
+    },
+    {
+      "id": "CL-021",
+      "question": "在C语言里，逻辑与“&&”和逻辑或“||”各需要几个操作数？逻辑非“!”又需要几个？",
+      "reference_answer": "“&&”和“||”都是双目运算符，各需要两个操作数；“!”是一目运算符，只需要一个操作数。",
+      "answer_points": [
+        "“&&”是双目运算符，需要两个运算对象",
+        "“||”是双目运算符，需要两个运算对象",
+        "“!”是一目运算符，只需要一个运算对象"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_d0eadbdcea62710f"
+      ]
+    },
+    {
+      "id": "CL-022",
+      "question": "在C语言中，下面哪些写法可以作为合法的标识符？请逐一说明理由：1abc、_total、Sum、sum、a-b。另外，如果两个标识符只差字母大小写，它们会被视为同一个标识符吗？",
+      "reference_answer": "1abc不合法，因为标识符必须以字母或下画线开头；_total合法，以字母或下画线开头且只含字母、数字和下画线；Sum和sum都合法，但大小写不同，被视为两个不同的标识符；a-b不合法，因为标识符中不能包含减号。",
+      "answer_points": [
+        "标识符只能由字母、数字和下画线组成，且必须以字母或下画线开头",
+        "1abc以数字开头，不合法；a-b含减号，不合法",
+        "_total、Sum、sum均符合组成和开头规则",
+        "C语言区分大小写，Sum与sum是两个不同的标识符"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_16fc1672dd7d23dd"
+      ]
+    },
+    {
+      "id": "CL-023",
+      "question": "用 scanf 输入文件名后，如果紧接着要用 getchar 逐个读取用户输入的字符，为什么需要先单独调用一次 getchar 且不把结果赋给任何变量？之后循环读取字符时，又应如何判断输入结束？",
+      "reference_answer": "因为 scanf 输入文件名后，表示字符串结束的回车符仍留在输入缓冲区中，先调用一次 getchar 可以把这个回车符读走，避免它被当作后续有效数据。之后每次用 getchar 读入一个字符并检查是否为程序指定的结束标志（如“#”），若是则结束循环，否则将该字符输出到文件并在屏幕上显示，再继续读取下一个字符。",
+      "answer_points": [
+        "scanf 输入文件名后，回车符仍保留在缓冲区中",
+        "单独调用一次 getchar 是为了读取并“消化”该回车符，且不赋给变量",
+        "循环中用 getchar 每次读一个字符，并检查是否为指定的结束标志",
+        "不是结束标志时，将该字符输出到文件并显示在屏幕上，再继续读取"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_d25751aaa4cbda82"
+      ]
+    },
+    {
+      "id": "CL-025",
+      "question": "在C语言里定义一个会返回结果的函数时，为什么要在函数定义中写明返回值的类型？",
+      "reference_answer": "因为函数有返回值，这个值属于某一个确定的类型，所以应当在定义函数时指定函数值的类型。",
+      "answer_points": [
+        "函数有返回值时，返回值属于某个确定的类型",
+        "应在定义函数时指定函数值的类型"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_9188af571dff8e60"
+      ]
+    },
+    {
+      "id": "CL-026",
+      "question": "在一个 3×4 的二维数组中，每个元素占 4 个字节。若第 0 行起始地址为 1245008，那么第 1 行起始地址和第 2 行起始地址分别是多少？为什么相邻两行的起始地址相差 16 个字节？",
+      "reference_answer": "第 1 行起始地址为 1245024，第 2 行起始地址为 1245040。因为每行有 4 个元素，每个元素占 4 个字节，所以相邻两行起始地址相差 4×4=16 个字节。",
+      "answer_points": [
+        "第 1 行起始地址为 1245024",
+        "第 2 行起始地址为 1245040",
+        "每行有 4 个元素且每个元素占 4 个字节",
+        "相邻两行起始地址相差 16 个字节"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_bf649aed5f67e0f2"
+      ]
+    },
+    {
+      "id": "CL-028",
+      "question": "在C语言中，如果一段注释内容一行写不下，应该怎样处理？另外，像 printf(\"//how do you do!\\n\"); 这样的语句中出现的“//”会被当作注释的开始吗？为什么？",
+      "reference_answer": "可以用多个单行注释，在下一行重新用“//”继续写注释，因为单行注释从“//”开始到换行符结束，不能跨行。字符串中的“//”和“/*”都不作为注释的开始，而是字符串的一部分，所以该语句中的“//”不会被当作注释。",
+      "answer_points": [
+        "单行注释从“//”开始，以换行符结束，不能跨行",
+        "注释内容一行写不下时，可在下一行重新用“//”继续写",
+        "字符串中的“//”和“/*”不作为注释的开始，而是字符串的一部分"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_a7636750f4efb5b2"
+      ]
+    },
+    {
+      "id": "CL-029",
+      "question": "我把 for 的中间一项和最后一项都省了，以为初始化表达式会每轮重跑并让循环停下。正常三项按什么顺序执行？现在还会自动检查退出条件吗？",
+      "reference_answer": "初始化只执行一次，条件通常在每次循环体前检查，调整表达式在循环体后执行。省略中间项不会检查循环条件，省略调整项后也应自行安排使循环结束的机制。",
+      "answer_points": [
+        "初始化只执行一次，条件通常在每次循环体前检查，调整表达式在循环体后执行",
+        "省略中间项不会检查循环条件，省略调整项后也应自行安排使循环结束的机制"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_ecdd55ef1dcb2bd7",
+        "ch_eec20de744db0196"
+      ]
+    },
+    {
+      "id": "CL-030",
+      "question": "在C语言里，如果指针p一开始指向数组a的第一个元素，那么表达式*(p++)和*(++p)取到的值一样吗？分别会得到哪个元素的值？",
+      "reference_answer": "不一样。*(p++)先取*p的值再让p加1，所以得到a[0]的值；*(++p)先让p加1再取*p，所以得到a[1]的值。",
+      "answer_points": [
+        "*(p++)与*(++p)作用不相同",
+        "*(p++)先取*p的值，然后使p加1，得到a[0]的值",
+        "*(++p)先使p加1，再取*p，得到a[1]的值"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_11809f258784c45a"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_013df304ba2b349b": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第8章 善于利用指针 > 运行结果：",
+      "page_start": 305,
+      "text_sha1": "d1e59ace51394e91e330c09395af4321f0c1de2a"
+    },
+    "ch_014eba62617abb32": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第2章 算法——程序的灵魂 > 2.6 结构化程序设计方法",
+      "page_start": 56,
+      "text_sha1": "b32896342e4e635e1c1519a88b94be59a082d828"
+    },
+    "ch_01dada67167ed52e": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第3章 最简单的C程序设计——顺序程序设计 > printf(参数 1, 参数 2, 参数 3, …, 参数 n)",
+      "page_start": 95,
+      "text_sha1": "4a25b5b103df4020fc2e7cd94dd0ef58f66d5877"
+    },
+    "ch_01ef7bc716e505ae": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 7 章 用函数实现模块化程序设计 > 7.6 函数的递归调用",
+      "page_start": 208,
+      "text_sha1": "bf8b7a9f00673028054dc9ee66e80d43bc7f8659"
+    },
+    "ch_11809f258784c45a": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第8章 善于利用指针 > 8.3 通过指针引用数组",
+      "page_start": 258,
+      "text_sha1": "27bf89471db032ccccdd98a7f1362fde3f63f098"
+    },
+    "ch_16fc1672dd7d23dd": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "附录D C语言常用语法提要",
+      "page_start": 384,
+      "text_sha1": "cb6f814b8ac6fce3d0334c4d4914498b3e85bd78"
+    },
+    "ch_17fd513505f30320": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 10 章 对文件的输入输出 > 10.3 顺序读写数据文件",
+      "page_start": 361,
+      "text_sha1": "f4501e4605dffd89761a6ff5320cb54aa5a12172"
+    },
+    "ch_25d30a263afcb98f": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第2章 算法——程序的灵魂 > 2.5 怎样表示一个算法",
+      "page_start": 44,
+      "text_sha1": "468b853643f7f0be8fda3e0fd9826a811157d864"
+    },
+    "ch_2929a5bc8bed9f9c": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第3章 最简单的C程序设计——顺序程序设计 > 程序分析：",
+      "page_start": 90,
+      "text_sha1": "e85e4e447424847e0b1ac4702d7ed6c8d860a5e5"
+    },
+    "ch_2b9eada0e884401b": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第6章 利用数组处理批量数据 > 6.2 怎样定义和引用二维数组",
+      "page_start": 172,
+      "text_sha1": "9c9ffae3de56ae4365e5c0f7ae8d58575b5bdd23"
+    },
+    "ch_4e2c01dfd434f1a2": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第9章 用户自己建立数据类型",
+      "page_start": 322,
+      "text_sha1": "f6de0f098677d44c95ed7f6d1487a1db0b9782c4"
+    },
+    "ch_695c13af8bb9baa0": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第6章 利用数组处理批量数据 > 6.3 字符数组",
+      "page_start": 175,
+      "text_sha1": "a43f450afaf087ab0f094b2f3c4fd4da73e5b754"
+    },
+    "ch_6b00c6ae193c44af": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第2章 算法——程序的灵魂 > 2.3 简单的算法举例",
+      "page_start": 41,
+      "text_sha1": "ea9a05280b11bdedfef8f98253cf1423faf20d4a"
+    },
+    "ch_9188af571dff8e60": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 7 章 用函数实现模块化程序设计 > 说明：",
+      "page_start": 198,
+      "text_sha1": "08fbdd8cbb456988e15ad64787b9130793137d18"
+    },
+    "ch_92ffb42ceb13c4bd": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第8章 善于利用指针 > 其函数原型为",
+      "page_start": 311,
+      "text_sha1": "dc75017690fdc09025071d5232400665eccd70e2"
+    },
+    "ch_98ee35d05438cbc2": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 4 章 选择结构程序设计 > 4.4 逻辑运算符和逻辑表达式",
+      "page_start": 115,
+      "text_sha1": "1a299a1e6c03e9411c77b63b2e71ccc6591e5f6a"
+    },
+    "ch_a2d5ef33e6eae221": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第2章 算法——程序的灵魂 > 2.3 简单的算法举例",
+      "page_start": 40,
+      "text_sha1": "eb26e7147d2b7cbc59d7bdfa73cb2e0c45ca1d8c"
+    },
+    "ch_a7636750f4efb5b2": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第1章 程序设计和C语言 > 1.4 最简单的 C 语言程序",
+      "page_start": 29,
+      "text_sha1": "bb348309e6291221ab9697eed7c70cca228fe119"
+    },
+    "ch_b99294be75f77c5c": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "附录D C语言常用语法提要",
+      "page_start": 386,
+      "text_sha1": "954b528f11397089b0d97470227a1b70dc965b44"
+    },
+    "ch_bf649aed5f67e0f2": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第8章 善于利用指针 > \\*8.3.5 通过指针引用多维数组",
+      "page_start": 270,
+      "text_sha1": "4cfccddacfb403120ef010689947e7aad4e446a7"
+    },
+    "ch_c5696c12e6a2986f": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第9章 用户自己建立数据类型 > 编写程序：",
+      "page_start": 331,
+      "text_sha1": "c01ebb252ffc7175de5da5c80dbb576ff923a27a"
+    },
+    "ch_c992c961e2c887cb": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 10 章 对文件的输入输出 > 程序分析：",
+      "page_start": 370,
+      "text_sha1": "e1700408ace7606aad8026923b4bc2248bfc9e28"
+    },
+    "ch_d0eadbdcea62710f": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 4 章 选择结构程序设计 > 4.4 逻辑运算符和逻辑表达式",
+      "page_start": 114,
+      "text_sha1": "373fd50fd77f5ec071de7148adf5d0db01f5a02c"
+    },
+    "ch_d25751aaa4cbda82": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 10 章 对文件的输入输出 > 程序分析：",
+      "page_start": 362,
+      "text_sha1": "0717dab0fa897c36f744c97f5abddcb2cce3b0bc"
+    },
+    "ch_d52d823468d17661": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第1章 程序设计和C语言",
+      "page_start": 28,
+      "text_sha1": "b58ac5746a3026ab20ade6e3b9003c5f8f90cdb9"
+    },
+    "ch_ecdd55ef1dcb2bd7": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 5 章 循环结构程序设计 > 5.4 用 for 语句实现循环",
+      "page_start": 139,
+      "text_sha1": "78533808159900d153b4cb3f2d9c13d3f2e30831"
+    },
+    "ch_eec20de744db0196": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第 5 章 循环结构程序设计 > 5.4 用 for 语句实现循环",
+      "page_start": 141,
+      "text_sha1": "cda24cc9040a1a339ae2c4e2840dfe857b47801a"
+    },
+    "ch_fc7adb1396dd31a7": {
+      "doc_id": "afe1ceba72098a42",
+      "doc_filename": "C语言程序设计（第五版）_(谭浩强)_(z-library.sk,_1lib.sk,_z-lib..pdf",
+      "heading_path": "第3章 最简单的C程序设计——顺序程序设计 > printf(参数 1, 参数 2, 参数 3, …, 参数 n)",
+      "page_start": 95,
+      "text_sha1": "6714f4e1c42783ccabcc5c077a3e3fd3194f9aca"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "CL-004",
+      "CL-017",
+      "CL-029"
+    ]
+  }
+}

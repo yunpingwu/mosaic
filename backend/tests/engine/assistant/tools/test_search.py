@@ -421,3 +421,22 @@ def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
 
 async def _fake_hybrid(collection_name: str, search_query: str, chapter: str | None = None, **kwargs) -> list[dict]:
     return _HYBRID_HITS
+
+
+def test_source_matching_keeps_names_out_of_model_content(monkeypatch):
+    from app.engine.assistant.search.sources import document_lookup
+
+    async def hybrid(*args, **kwargs):
+        return [{"id": d, "entity": {"text": d, "doc_id": d}} for d in ("old", "new")]
+
+    lookup = AsyncMock(return_value={("kb_c", "old"): "2021版.pdf", ("kb_c", "new"): "private/2024版.pdf"})
+    token = document_lookup.set(lookup)
+    monkeypatch.setattr(search, "search_by_query_in_collection", hybrid)
+    monkeypatch.setattr(search.rerank_config, "source_mode", "source")
+    try:
+        content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state(requirement="按2024版查找")))
+    finally:
+        document_lookup.reset(token)
+    lookup.assert_awaited_once_with({("kb_c", "old"), ("kb_c", "new")})
+    assert ".pdf" not in content and content.index("new") < content.index("old")
+    assert artifact["citations"][0]["filename"] == "2024版.pdf"

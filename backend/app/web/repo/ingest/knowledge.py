@@ -22,6 +22,19 @@ class KnowledgeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def source_names(self, owner_id: int, keys: set[tuple[str, str]]) -> dict[tuple[str, str], str]:
+        """单次查询本轮命中文档，限定属主并核对库与文档键。"""
+        if not keys:
+            return {}
+        doc = KnowledgeDocument
+        stmt = (
+            select(doc.kb_id, doc.doc_id, doc.filename)
+            .join(KnowledgeBase, KnowledgeBase.kb_id == doc.kb_id)
+            .where(KnowledgeBase.owner_id == owner_id, doc.doc_id.in_([d for _, d in keys]))
+        )
+        rows = await self._session.execute(stmt)
+        return {(kb, d): name for kb, d, name in rows if (kb, d) in keys}
+
     async def list_bases(
         self,
         owner_id: int,

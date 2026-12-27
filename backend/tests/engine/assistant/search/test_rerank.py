@@ -90,3 +90,20 @@ def test_weighted_rejects_empty(monkeypatch) -> None:
         asyncio.run(rerank.arerank_chunks_weighted("什么是指针？", [], top_k=2, alpha=0.5))
     with pytest.raises(ValueError, match="精排查询为空"):
         asyncio.run(rerank.arerank_chunks_weighted("", _merged(), top_k=2, alpha=0.5))
+
+
+def test_select_top_hits_preserves_rank_and_appends_reserved():
+    hits = [_hit(i, i) for i in "abcdefg"]
+    scores = [0.1, 0.6, 0.8, 0.9, 0.7, 0.5, 0.4]
+    top = rerank.select_top_hits(hits, scores, 5, 2)
+    assert [h["id"] for h in top] == list("dceba")
+    assert top[-1]["rerank_score"] == 0.1
+    assert all("rerank_score" not in h for h in hits)
+    assert [h["id"] for h in rerank.select_top_hits(hits, scores, 5, 0)] == list("dcebf")
+
+
+def test_select_top_hits_deduplicates_within_scope_and_handles_short_pools():
+    hits = [{**_hit("a", "a"), "_kb_id": kb} for kb in ["x", "x", "y"]]
+    result = rerank.select_top_hits(hits, [0.1, 0.1, 0.8], 5, 2)
+    assert [h["_kb_id"] for h in result] == ["y", "x"]
+    assert rerank.select_top_hits(hits, [0.1, 0.1, 0.8], 1, 5)[0]["_kb_id"] == "y"

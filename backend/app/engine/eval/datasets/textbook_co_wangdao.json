@@ -1,0 +1,615 @@
+{
+  "schema": 1,
+  "kb_key": "textbook_co_wangdao",
+  "kb_name": "教材-计算机组成原理(王道2023)",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:18:24+00:00",
+  "questions": [
+    {
+      "id": "COW-001",
+      "question": "在虚拟存储系统中，为什么说虚拟存储器对应用程序员是透明的，而对操作系统设计者（系统程序员）是不透明的？",
+      "reference_answer": "应用程序员编写的程序使用的是逻辑地址（虚地址），无需关心地址映射的实现，因此虚存对其是透明的；而虚存需要由操作系统实现地址映射，所以对操作系统设计者是不透明的。",
+      "answer_points": [
+        "应用程序员编写的程序使用逻辑地址（虚地址），因此虚存对其透明",
+        "虚拟存储系统需要由操作系统实现地址映射",
+        "地址映射的实现由操作系统负责，因此对操作系统设计者不透明"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_1b173b4d1f02368d"
+      ]
+    },
+    {
+      "id": "COW-002",
+      "question": "在流水线处理器中，如果后一条指令必须等前一条指令执行完才能执行，这属于什么情况？为什么会出现这种等待？",
+      "reference_answer": "这属于数据冒险，也称数据相关。原因是两条指令之间存在写后读相关，后一条指令需要读取前一条指令写入的结果，因此必须等前一条指令执行完才能继续执行。",
+      "answer_points": [
+        "该情况称为数据冒险，也称数据相关",
+        "两条指令之间存在写后读相关",
+        "后一条指令依赖前一条指令的执行结果，因此必须等待前一条指令执行完"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_69c4af4a62c7f840"
+      ]
+    },
+    {
+      "id": "COW-003",
+      "question": "32 位无符号数 x 的机器码是 8000 0004H。x、x/2 和 2x 的数学值分别是多少？后两个结果在 32 位寄存器中如何表示，是否溢出？",
+      "reference_answer": "x 的真值为 2147483652；x/2 的真值为 1073741826，机器码为 4000 0002H；2x 的真值为 4294967304，发生溢出，机器码为 0000 0008H。",
+      "answer_points": [
+        "x 的机器码 8000 0004H 按无符号数解释，真值为 2147483652",
+        "x/2 的真值为 1073741826，机器码为 4000 0002H",
+        "2x 的真值为 4294967304，机器码为 0000 0008H，发生溢出"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_928a2b57c4b51e9c"
+      ]
+    },
+    {
+      "id": "COW-004",
+      "question": "某计算机字长16位，采用双字节字长指令字，bgt（大于零转移）指令的第一个字节指明操作码和寻址方式，第二个字节为用补码表示的偏移地址Imm8。该指令的功能是：若ZF+(SF⊕OF)=0，则PC=PC+2+Imm8×2；否则PC=PC+2。请说明该计算机的编址单位是什么，bgt指令执行的是带符号整数比较还是无符号整数比较，并解释Imm8的含义及转移目标地址的范围。",
+      "reference_answer": "该计算机按字节编址。bgt指令执行的是带符号整数比较。Imm8是相对当前PC的补码偏移量，单位为字（2字节），转移目标地址为PC+2+Imm8×2，因此目标地址范围为PC+2-256至PC+2+254。",
+      "answer_points": [
+        "编址单位为字节",
+        "bgt执行带符号整数比较",
+        "Imm8为补码表示的相对偏移量，按字（2字节）计算",
+        "转移目标地址范围为PC+2-256至PC+2+254"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_b5ee2a8161490575"
+      ]
+    },
+    {
+      "id": "COW-005",
+      "question": "两台计算机的指令系统完全相同，能否据此断定它们的组成方式也相同？请结合“结构”与“组成”的区别说明理由。",
+      "reference_answer": "不能。指令系统属于结构问题，而指令如何实现（取指令、分析指令、取操作数、运算等）属于组成问题。指令系统相同的两台机器，其指令实现方式完全可以不同，因此组成方式可以不同。",
+      "answer_points": [
+        "指令系统属于结构问题，指令的实现方式属于组成问题",
+        "指令系统相同只说明结构相同，不能说明组成相同",
+        "两台机器实现同一指令的方式可以不同，因此组成方式可以不同"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_5bb842efa4f33eb2"
+      ]
+    },
+    {
+      "id": "COW-006",
+      "question": "两台机器能跑同一套指令，但一台用专用电路实现某项功能，另一台用软件实现。为什么功能一致却不能推出内部组成和运行时间相同？",
+      "reference_answer": "相同指令系统可以有不同的实现方式，计算机组成关注这些属性如何实现。同一逻辑功能可以由硬件或软件实现，功能等价并不保证执行时间相同。",
+      "answer_points": [
+        "相同指令系统可以有不同的实现方式，计算机组成关注这些属性如何实现",
+        "同一逻辑功能可以由硬件或软件实现，功能等价并不保证执行时间相同"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_00bf81257fb7fd78",
+        "ch_5bb842efa4f33eb2"
+      ]
+    },
+    {
+      "id": "COW-007",
+      "question": "在要求“按序发射、按序完成”的流水线中，若某条指令因与前面两条指令都存在数据相关，必须等它们把结果写回寄存器后才能读取寄存器内容，那么这条指令的哪个流水段会被阻塞？它后面那条指令的哪个流水段也会因此被阻塞？为什么？",
+      "reference_answer": "该指令的 ID 段会被阻塞，因为它与前面两条指令存在数据相关，需等它们将结果写回寄存器后才能读寄存器内容。它后面那条指令的 IF 段也会被阻塞，因为前一条指令在 ID 段被阻塞。按序发射、按序完成还要求下一条指令的 IF 与上一条指令的 ID 并行，以免上一条指令发生冲突时下一条指令先执行完。",
+      "answer_points": [
+        "该指令的 ID 段被阻塞，原因是与前面两条指令存在数据相关，需等结果写回寄存器后才能读寄存器内容",
+        "后一条指令的 IF 段被阻塞，原因是前一条指令在 ID 段被阻塞",
+        "按序发射、按序完成要求下一条指令的 IF 与上一条指令的 ID 并行，避免下一条指令先执行完"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_c4f2ede6ba3bef88"
+      ]
+    },
+    {
+      "id": "COW-008",
+      "question": "某计算机的指令字长为16位，指令中需要表示48条指令和4种寻址方式，其余位用作地址码。若采用直接寻址，其寻址范围是多少？请说明理由。",
+      "reference_answer": "48条指令需要6位操作码（2^5<48<2^6），4种寻址方式需要2位寻址特征位，因此地址码占16-6-2=8位，直接寻址范围为0～255。",
+      "answer_points": [
+        "48条指令需要6位操作码字段",
+        "4种寻址方式需要2位寻址特征位",
+        "地址码占8位，直接寻址范围为0～255"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_10215c9b2e400fe1"
+      ]
+    },
+    {
+      "id": "COW-009",
+      "question": "在计算机组成中，MAR 和 MDR 的位数分别与什么对应？它们各自决定或反映的是存储单元的个数还是存储字长？",
+      "reference_answer": "MAR 的位数对应存储单元的个数，例如 10 位 MAR 可寻址 2^10=1024 个存储单元；MDR 的位数与存储字长相等。MAR 的长度还与 PC 的长度相等。",
+      "answer_points": [
+        "MAR 的位数对应存储单元的个数，10 位 MAR 对应 2^10=1024 个存储单元",
+        "MDR 的位数与存储字长相等",
+        "MAR 的长度与 PC 的长度相等"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_0a0b43dc316e0bc3"
+      ]
+    },
+    {
+      "id": "COW-010",
+      "question": "某 CPU 采用五段指令流水线，流水寄存器按 IF/ID、ID/EX、EX/MEM、MEM/WB 依次设置。若某条指令在 ID 段译码时产生了 RegWrite 控制信号，该信号应随流水线传递到哪个流水寄存器，才能供 WB 段使用？请结合流水寄存器锁存的数据说明这一传递过程。",
+      "reference_answer": "RegWrite 信号由 ID 段译码产生，并随指令在后续各时钟周期传递，最终供 WB 段使用。由于 MEM/WB 流水寄存器需要锁存写寄存器编号 WriteReg# 等数据，RegWrite 信号应传递到 MEM/WB 流水寄存器，与这些数据一起供 WB 段使用。",
+      "answer_points": [
+        "RegWrite 控制信号由 ID 段译码生成，并在随后的各个时钟周期内使用",
+        "MEM/WB 流水寄存器锁存写寄存器编号 WriteReg# 等数据",
+        "RegWrite 信号需传递到 MEM/WB 流水寄存器，供 WB 段使用"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_00c801b98f41bade"
+      ]
+    },
+    {
+      "id": "COW-011",
+      "question": "在计算机组成原理中，中断响应优先级和中断处理优先级有什么区别？另外，中断向量、向量地址和向量中断这三个概念分别指什么，它们之间是什么关系？",
+      "reference_answer": "中断响应优先级由硬件排队线路或中断查询程序的查询顺序决定，不可动态改变；中断处理优先级可由中断屏蔽字改变，反映正在处理的中断是否比新发生的中断优先级低，若是则中止当前中断转去处理新中断。中断向量是中断服务程序的入口地址；向量地址是中断向量表或中断向量跳转表中每个表项所在的内存地址或表项的索引值；向量中断是一种识别中断源的技术或方式，目的是获得向量地址，从而找到中断服务程序的入口地址。",
+      "answer_points": [
+        "中断响应优先级由硬件排队线路或中断查询程序的查询顺序决定，不可动态改变",
+        "中断处理优先级可由中断屏蔽字改变，反映正在处理的中断是否比新发生的中断优先级低",
+        "中断向量是中断服务程序的入口地址，向量地址是中断向量表或中断向量跳转表中表项所在的内存地址或索引值",
+        "向量中断是一种识别中断源的技术或方式，目的是获得向量地址，从而找到中断服务程序的入口地址"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_b0240731b4e74dbe"
+      ]
+    },
+    {
+      "id": "COW-012",
+      "question": "某水平型微指令采用直接控制（编码）方式，共有28个微命令；控制存储器容量为512×40位，后继微指令地址由下地址字段给出；微程序出现分支时，后续地址取决于6个互斥的可判定外部条件。该微指令的操作控制字段、判别测试字段和下地址字段各应占多少位？请说明理由。",
+      "reference_answer": "操作控制字段占28位，因为直接控制方式下其位数等于微命令数。下地址字段占9位，因为控制存储器有512个单元，512=2^9。判别测试字段占3位，因为6个互斥的可判定外部条件需编码表示，2^3≥6。",
+      "answer_points": [
+        "操作控制字段为28位，直接控制方式下位数等于微命令数",
+        "下地址字段为9位，控制存储器容量512=2^9",
+        "判别测试字段为3位，6个互斥可判定外部条件需3位编码"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_7f6006a81b7efe4b"
+      ]
+    },
+    {
+      "id": "COW-013",
+      "question": "存储器的存储周期为 250 ns，每次能读出 16 位数据，带宽是多少 B/s？如何计算？",
+      "reference_answer": "每周期读出 16 位即 2 字节。带宽为 2 B 除以 250 ns，即 8×10⁶ B/s。",
+      "answer_points": [
+        "每周期读出 16 位即 2 字节",
+        "带宽为 2 B 除以 250 ns，即 8×10⁶ B/s"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3e01d84f2572528e"
+      ]
+    },
+    {
+      "id": "COW-014",
+      "question": "硬盘有 4 个记录面，记录区半径为 10 到 15.5 cm，道密度为 60 道/cm。磁道总数是多少？为什么把跨磁道的文件放在同一柱面上比较合理？",
+      "reference_answer": "每面有 (15.5−10)×60=330 道，四面共有 1320 道。同一柱面上无需重新寻道，读写更快。",
+      "answer_points": [
+        "每面有 (15.5−10)×60=330 道，四面共有 1320 道",
+        "同一柱面上无需重新寻道，读写更快"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_432c3c1e93cacf7d"
+      ]
+    },
+    {
+      "id": "COW-016",
+      "question": "在32位计算机M上，函数f1的机器级代码中，第20条指令是cmp dword ptr [ebp-0Ch], ecx，它通过i减n-1来比较i和n-1。执行f1(0)时，当i=0，这条cmp指令执行后，进位/借位标志CF的内容是什么？请给出计算过程。",
+      "reference_answer": "n=0 时，i 为 00000000H，n−1 的 32 位表示为 FFFFFFFFH。cmp 计算 00000000H 减 FFFFFFFFH，无符号减法需要借位，因此 CF=1。",
+      "answer_points": [
+        "n=0 时，i 为 00000000H，n−1 的 32 位表示为 FFFFFFFFH",
+        "cmp 计算 00000000H 减 FFFFFFFFH，无符号减法需要借位，因此 CF=1"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_9d7486a2a625ceb8"
+      ]
+    },
+    {
+      "id": "COW-017",
+      "question": "为什么计算机的主存储器通常用 DRAM 实现，而靠近处理器的高速缓冲存储器（Cache）却用 SRAM 实现？请从存储原理、速度、集成度和成本等方面说明。",
+      "reference_answer": "DRAM 利用栅极电容上的电荷存储信息，基本存储元通常只需一个晶体管，因此集成度高、位价低、容量大、功耗低，适合作为大容量主存，但存取速度较慢。SRAM 用双稳态触发器（六晶体管 MOS）存储信息，读出后无需再生，存取速度快，但集成度低、功耗较大、价格昂贵，因此适合用作靠近处理器的高速缓冲存储器。",
+      "answer_points": [
+        "DRAM 靠栅极电容上的电荷存储信息，基本存储元通常只用一个晶体管，集成度高、位价低、容量大、功耗低，但速度较慢，适合大容量主存。",
+        "SRAM 用双稳态触发器（六晶体管 MOS）存储信息，读出后仍保持原状态、无需再生，存取速度快。",
+        "SRAM 集成度低、功耗较大、价格昂贵，因此一般用于高速缓冲存储器。"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_c1f81074414e1825"
+      ]
+    },
+    {
+      "id": "COW-018",
+      "question": "五段流水线连续执行四条指令，无阻塞时最快多久完成？如果改成按序发射和完成且前一条在 ID 卡住，为什么后面那条不能照原计划取指？",
+      "reference_answer": "无阻塞时第一条需五个周期，以后每周期完成一条，共八个周期。按序流水线中后一条的 IF 配合前一条的 ID，前一条 ID 阻塞会使后续 IF 也阻塞。",
+      "answer_points": [
+        "无阻塞时第一条需五个周期，以后每周期完成一条，共八个周期",
+        "按序流水线中后一条的 IF 配合前一条的 ID，前一条 ID 阻塞会使后续 IF 也阻塞"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_4ea361f6e82e97c6",
+        "ch_c4f2ede6ba3bef88"
+      ]
+    },
+    {
+      "id": "COW-019",
+      "question": "某 Cache 的数据区容量是 32KB，主存块大小是 32B，采用直接映射和回写法，主存地址为 32 位。这个 Cache 一共有多少行？每行总共需要多少位？",
+      "reference_answer": "Cache 共有 1K 行。每行总位数为 32B 数据位加 17bit tag 位、1bit 脏位和 1bit 有效位，共 275bit。",
+      "answer_points": [
+        "Cache 行数为 1K",
+        "主存块大小 32B，对应偏移量 5bit",
+        "直接映射下组号 10bit，32 位地址剩余 tag 为 17bit",
+        "每行总位数 = 32B + 17bit + 1bit 脏位 + 1bit 有效位 = 275bit"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_7ae633675b280a13"
+      ]
+    },
+    {
+      "id": "COW-020",
+      "question": "一条 lw 刚从内存读完，下一条指令马上要读它的目的寄存器。如果只能等写回再读，这属于什么相关？加载值和目的寄存器编号要经过哪里才能写回？",
+      "reference_answer": "后一条要读前一条写的结果，属于写后读相关，会产生数据冒险。访存值和 WriteReg# 等信息锁存进 MEM/WB，WB 段按编号把数据写到目标寄存器。",
+      "answer_points": [
+        "后一条要读前一条写的结果，属于写后读相关，会产生数据冒险",
+        "访存值和 WriteReg# 等信息锁存进 MEM/WB，WB 段按编号把数据写到目标寄存器"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_a2d30ee0c05bfc5f",
+        "ch_69c4af4a62c7f840"
+      ]
+    },
+    {
+      "id": "COW-021",
+      "question": "在单地址指令里，如果要做两个操作数的算术运算，除了地址码指出的那个操作数，另一个操作数一般放在哪里？这种寻址方式叫什么？",
+      "reference_answer": "另一个操作数通常存放在累加寄存器（ACC）中，这种寻址方式属于隐含寻址。",
+      "answer_points": [
+        "单地址指令只有一个地址码，只能指出一个操作数",
+        "另一个操作数通常存放在累加寄存器（ACC）中",
+        "该方式属于隐含寻址"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_5d57ff534c0fd604"
+      ]
+    },
+    {
+      "id": "COW-022",
+      "question": "一个 IEEE 754 单精度浮点数的二进制形式是 0100 0101 0001 0000 0000 0000 0000 0000，最高位是符号位，后面 8 位是移码表示的阶码。这个数换算成十进制是多少？",
+      "reference_answer": "该数为正数，阶码 1000 1010 减去 0111 1111 得 11；阶码非 0 时尾数隐含 1，尾数为 (1.0010)B = 1.125，因此该数值为 1.125 × 2^11。",
+      "answer_points": [
+        "符号位为 0，表示正数",
+        "阶码 1000 1010 减去 0111 1111 得十进制 11",
+        "阶码非 0 时尾数隐含 1，尾数为 (1.0010)B = 1.125",
+        "数值为 1.125 × 2^11"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_bd0127c00c64c321"
+      ]
+    },
+    {
+      "id": "COW-023",
+      "question": "按王道教材 1 MB、字长 32 位的存储器例题，若每次传送一个编址单元，按字节和按字编址时 MAR、MDR 分别需要多少位？",
+      "reference_answer": "按字节编址有 2²⁰ 个 8 位单元，MAR 为 20 位，MDR 为 8 位。按字编址有 2¹⁸ 个 32 位单元，MAR 为 18 位，MDR 为 32 位。",
+      "answer_points": [
+        "按字节编址有 2²⁰ 个 8 位单元，MAR 为 20 位，MDR 为 8 位",
+        "按字编址有 2¹⁸ 个 32 位单元，MAR 为 18 位，MDR 为 32 位"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_1b3bb4360051a899"
+      ]
+    },
+    {
+      "id": "COW-024",
+      "question": "在 shell 中执行 hello 程序时，从用户输入命令到程序输出结果，数据依次经过哪些环节？其中哪些操作必须由操作系统内核完成，为什么？",
+      "reference_answer": "shell 将键盘输入的字符逐一读入 CPU 寄存器并保存到主存缓冲区，形成字符串“./hello”；按下 Enter 后，shell 调出操作系统内核，由内核把磁盘上的可执行文件 hello 加载到主存，并将 hello 第一条指令的地址送至 PC。CPU 随后执行 hello，把主存中的“hello, world!\\n”逐字符取到 CPU 寄存器，再送到显示器。涉及键盘、磁盘等外部设备的操作必须依靠操作系统内核完成，因为用户程序不能直接访问这些底层硬件。",
+      "answer_points": [
+        "shell 将键盘输入逐字符读入 CPU 寄存器并保存到主存缓冲区，形成“./hello”",
+        "按下 Enter 后由操作系统内核把磁盘上的 hello 可执行文件加载到主存，并将第一条指令地址送至 PC",
+        "CPU 执行 hello 时把主存中的“hello, world!\\n”逐字符取到寄存器，再送到显示器",
+        "键盘、磁盘等外部设备操作必须由内核完成，因为用户程序不能直接访问底层硬件"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_0188c1609d8f4296"
+      ]
+    },
+    {
+      "id": "COW-025",
+      "question": "多个中断同时来时谁先得到响应？调整屏蔽字以后，改变的是响应顺序还是处理中断时能否被抢占？",
+      "reference_answer": "排队判优使响应优先级最高的请求先得到响应。响应顺序由硬件排队或查询顺序决定，屏蔽字可以改变处理优先级，影响当前中断能否被打断。",
+      "answer_points": [
+        "排队判优使响应优先级最高的请求先得到响应",
+        "响应顺序由硬件排队或查询顺序决定，屏蔽字可以改变处理优先级，影响当前中断能否被打断"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_5869177dc791f933",
+        "ch_b0240731b4e74dbe"
+      ]
+    },
+    {
+      "id": "COW-026",
+      "question": "在 C 语言中，若 int 为 32 位、short 为 16 位，x 的机器数为 0000007FH，y 的机器数为 FFF7H，执行 z = x + y 时，y 会怎样转换为 int 型？转换后 y 的十六进制机器数是什么？最终 z 的机器数是多少？",
+      "reference_answer": "由于 x 为 int 型、y 为 short 型，y 需强制转换为 int 型，在机器中通过符号位扩展实现。y 的符号位为 1，因此在其前面添加 16 个 1，转换后为 FFFFFFF7H。执行 0000007FH + FFFFFFF7H = 00000076H，最高位的进位 1 自然丢弃。",
+      "answer_points": [
+        "y 由 short 转换为 int 时采用符号位扩展",
+        "y 的符号位为 1，前面补 16 个 1，得到 FFFFFFF7H",
+        "0000007FH + FFFFFFF7H = 00000076H，最高位进位丢弃"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_0d57ee07a1d634c0"
+      ]
+    },
+    {
+      "id": "COW-027",
+      "question": "某指令采用变址寻址，变址寄存器内容为1000H，形式地址为2000H，按该方式访问内存得到的操作数是4000H。若把这条指令改为相对寻址，且形式地址仍为2000H，那么要访问到同一个操作数，程序计数器PC的内容应为多少？请说明理由。",
+      "reference_answer": "PC的内容应为2000H。变址寻址时有效地址EA=A+(IX)=2000H+1000H=3000H，该地址中存放的操作数为4000H；相对寻址时EA=A+(PC)，要使EA仍为3000H，则PC=3000H-2000H=1000H。",
+      "answer_points": [
+        "变址寻址的有效地址EA=A+(IX)，由1000H+2000H得到3000H",
+        "3000H单元中存放的操作数为4000H，即目标操作数所在地址为3000H",
+        "相对寻址的有效地址EA=A+(PC)，需满足2000H+(PC)=3000H",
+        "因此PC=1000H"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_1a5f507b1893fc10"
+      ]
+    },
+    {
+      "id": "COW-028",
+      "question": "某条指令的第一个操作数采用寄存器间接寻址，指令中给出的寄存器编号是8，8号寄存器里存的是1200H，地址1200H的单元里存的是12FCH，地址12FCH的单元里存的是38D8H，地址38D8H的单元里存的是88F9H。那么这个操作数的有效地址是多少？",
+      "reference_answer": "有效地址是1200H。寄存器间接寻址时，有效地址就是指令中指定寄存器里存放的内容，即8号寄存器的内容1200H。",
+      "answer_points": [
+        "寄存器间接寻址的有效地址取自指令中指定寄存器的内容",
+        "8号寄存器的内容为1200H",
+        "因此有效地址为1200H"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_516842e3f909fb51"
+      ]
+    },
+    {
+      "id": "COW-029",
+      "question": "为什么不能简单认为并行总线的传输速率一定高于串行总线？请结合时钟频率提高后的情况说明。",
+      "reference_answer": "在时钟频率较低时，并行总线能同时传输若干比特，速率确实可能比串行总线快；但时钟频率提高后，并行总线各线之间的相互干扰会越来越严重，频率高到一定程度时传输的数据已无法恢复。串行总线导线少，线间干扰容易控制，反而可以通过不断提高时钟频率来提高传输速率，因此并行总线不一定更快。",
+      "answer_points": [
+        "低时钟频率下，并行总线可同时传输若干比特，速率可能高于串行总线",
+        "时钟频率提高后，并行总线线间干扰加剧，频率过高时数据无法恢复",
+        "串行总线导线少、线间干扰易控制，可通过提高时钟频率提升传输速率"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_6491b9a035017438"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_00bf81257fb7fd78": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 1.2 计算机系统层次结构",
+      "page_start": 14,
+      "text_sha1": "809969a6098156fd78b78d27f1ff6f5f9e861997"
+    },
+    "ch_00c801b98f41bade": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 5.6 指令流水线",
+      "page_start": 259,
+      "text_sha1": "6cfab74df61a83bdf2bb80c93e193d65ea372d55"
+    },
+    "ch_0188c1609d8f4296": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 1.2 计算机系统层次结构",
+      "page_start": 16,
+      "text_sha1": "37a6ac06c6950aae61f44d9fc8dfd1cb6555818a"
+    },
+    "ch_0a0b43dc316e0bc3": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 1.2 计算机系统层次结构",
+      "page_start": 13,
+      "text_sha1": "9047228bf394da380c5b97cf5ae2b9bd42ec8fe3"
+    },
+    "ch_0d57ee07a1d634c0": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > I、II、III都正确。",
+      "page_start": 67,
+      "text_sha1": "d7ee667aa804db681972f84611353a5b2537ddc8"
+    },
+    "ch_10215c9b2e400fe1": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 一、单项选择题",
+      "page_start": 184,
+      "text_sha1": "b82467eca8f63a39e1d08c393677a5994593e5c7"
+    },
+    "ch_1a5f507b1893fc10": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 一、单项选择题",
+      "page_start": 183,
+      "text_sha1": "e57efab7a0872059620420f1231c45d9cc6756b4"
+    },
+    "ch_1b173b4d1f02368d": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 一、单项选择题",
+      "page_start": 154,
+      "text_sha1": "8859226cc40ec6eb59324489533d176c1370a1ba"
+    },
+    "ch_1b3bb4360051a899": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 二、综合应用题",
+      "page_start": 117,
+      "text_sha1": "5fa3b944b082b1fdca23c0481d5313c73a6c1ae4"
+    },
+    "ch_3e01d84f2572528e": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 一、单项选择题",
+      "page_start": 95,
+      "text_sha1": "4f0b3d9161ed2b4b01b47cc869a2ea7f3a943abc"
+    },
+    "ch_432c3c1e93cacf7d": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 二、综合应用题",
+      "page_start": 124,
+      "text_sha1": "7a7efd65e0119b6e3bfa411a2763e88702770b57"
+    },
+    "ch_4ea361f6e82e97c6": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 二、综合应用题",
+      "page_start": 272,
+      "text_sha1": "fbae3f347e8a9c0236262edc4a4777b150efa8c8"
+    },
+    "ch_516842e3f909fb51": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 一、单项选择题",
+      "page_start": 182,
+      "text_sha1": "6c90f09db8c2f681bdffdfaa253fd191106cd003"
+    },
+    "ch_5869177dc791f933": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 一、单项选择题",
+      "page_start": 320,
+      "text_sha1": "9b52c35d06321bcf6a82696e2c051870b330e0bb"
+    },
+    "ch_5bb842efa4f33eb2": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 1.5 常见问题和易混淆知识点",
+      "page_start": 32,
+      "text_sha1": "d251a1a77d8455d792327487b7eecd773b8f2647"
+    },
+    "ch_5d57ff534c0fd604": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 一、单项选择题",
+      "page_start": 167,
+      "text_sha1": "8628f6d06eccf73ad43b5ded8d49c4f899fd7422"
+    },
+    "ch_6491b9a035017438": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 一、单项选择题",
+      "page_start": 291,
+      "text_sha1": "83c5c090b854fbe830064813868f615a2567a6c5"
+    },
+    "ch_69c4af4a62c7f840": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章",
+      "page_start": 271,
+      "text_sha1": "542e0049907bd7eb569e847e1d90282c37f9d93c"
+    },
+    "ch_7ae633675b280a13": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 一、单项选择题",
+      "page_start": 140,
+      "text_sha1": "66216f50dd8db80c46d2ec4ae9baa7d685438e2b"
+    },
+    "ch_7f6006a81b7efe4b": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 2023年计算机组成原理考研复习指导",
+      "page_start": 251,
+      "text_sha1": "aa3f75b310bf2bf72033ce0c1d1ba7e606e67518"
+    },
+    "ch_928a2b57c4b51e9c": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 二、综合应用题",
+      "page_start": 69,
+      "text_sha1": "bf9efe028a36cbd308fa322cdcb164c2a6241774"
+    },
+    "ch_9d7486a2a625ceb8": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 二、综合应用题",
+      "page_start": 202,
+      "text_sha1": "54cfb5d9bcb600ab3ea72aa0839160279cc890c7"
+    },
+    "ch_a2d30ee0c05bfc5f": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 5.6 指令流水线",
+      "page_start": 260,
+      "text_sha1": "ae985ad1f2b9b4b48ddcb1ba0aded516b71a47f2"
+    },
+    "ch_b0240731b4e74dbe": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 7.5 常见问题和易混淆知识点",
+      "page_start": 330,
+      "text_sha1": "e0046eac43b660354da38a3c627b87cd5bfd8320"
+    },
+    "ch_b5ee2a8161490575": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第4章 指令系统 > 二、综合应用题",
+      "page_start": 185,
+      "text_sha1": "36bcdbc5cfd71a57b9dd9cb1d2f21768afe9560f"
+    },
+    "ch_bd0127c00c64c321": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "2023年 计算机组成原理 考研复习指导 > 一、单项选择题",
+      "page_start": 82,
+      "text_sha1": "ec3ba7d8d15100445d4fc9e61465249407ba2ed1"
+    },
+    "ch_c1f81074414e1825": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第3章 > 3.2 主存储器",
+      "page_start": 96,
+      "text_sha1": "99985829c6fac76f48c4b47e9f98d5cd6de8af10"
+    },
+    "ch_c4f2ede6ba3bef88": {
+      "doc_id": "d8671d2f41afe24d",
+      "doc_filename": "2023计算机组成原理考研复习指导 (王道论坛) (z-library.sk, 1lib.sk, z-lib.sk).pdf",
+      "heading_path": "第5章 > 二、综合应用题",
+      "page_start": 273,
+      "text_sha1": "e2a9d48331eb8582b676e6d499092547d2103b7b"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "COW-006",
+      "COW-018",
+      "COW-020",
+      "COW-025"
+    ]
+  }
+}

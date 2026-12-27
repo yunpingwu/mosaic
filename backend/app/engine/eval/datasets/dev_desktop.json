@@ -1,0 +1,707 @@
+{
+  "schema": 1,
+  "kb_key": "dev_desktop",
+  "kb_name": "设备手册-台式机",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:19:22+00:00",
+  "questions": [
+    {
+      "id": "DSK-001",
+      "question": "使用华为 MateStation S 12 代酷睿版 内置的 F10 系统恢复出厂功能前，为什么需要先备份 C 盘中的个人数据？恢复操作应如何启动？",
+      "reference_answer": "因为恢复出厂会删除 C 盘中的数据，包括桌面文件、下载、文档等个人数据，所以操作前应先备份 C 盘内的个人数据。启动时需将计算机连接电源，并在开机过程中连续快速点按 F10 键，进入界面后按提示完成恢复。",
+      "answer_points": [
+        "恢复出厂会删除 C 盘数据，包括桌面文件、下载、文档等个人数据",
+        "操作前应备份 C 盘内的个人数据",
+        "将计算机连接电源，开机过程中连续快速点按 F10 键",
+        "进入界面后根据界面提示进行恢复出厂"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ffbe4f6504d42bb7"
+      ]
+    },
+    {
+      "id": "DSK-002",
+      "question": "MateStation B515 的系统恢复和 W515 的 BIOS 默认设置恢复有什么不同？桌面文件和 BIOS 密码分别会怎样？",
+      "reference_answer": "B515 的 F10 系统恢复会删除 C 盘数据，包括桌面文件，操作前要备份。W515 在 BIOS 中按 F9 恢复默认并按 F10 保存退出，已设置的 BIOS 密码不受影响。",
+      "answer_points": [
+        "B515 的 F10 系统恢复会删除 C 盘数据，包括桌面文件，操作前要备份",
+        "W515 在 BIOS 中按 F9 恢复默认并按 F10 保存退出，已设置的 BIOS 密码不受影响"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_fe8adbba773fcddc",
+        "ch_fca59e503bad882a"
+      ]
+    },
+    {
+      "id": "DSK-003",
+      "question": "擎云 W515X 用在无人值守的办公室，停电后希望一来电就开机。要改哪个 BIOS 选项？为什么拔插电源太快测不出来？",
+      "reference_answer": "开机时长按或连续点按 F2 键进入 BIOS 设置界面，选择“电源上电策略”，将其切换为“开机”模式。设置后需让主机机箱内的独立电源电量完全释放，再重新连接电源，否则上电策略可能无法生效。",
+      "answer_points": [
+        "开机时长按或连续点按 F2 键进入 BIOS 设置界面",
+        "选择“电源上电策略”并切换为“开机”模式",
+        "需等主机机箱内独立电源电量完全释放后再重新连接电源，否则功能可能不生效"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_9aea526bd5c0f3ac"
+      ]
+    },
+    {
+      "id": "DSK-004",
+      "question": "使用华为擎云W585时，如果使用者体内植入了起搏器或植入耳蜗，设备与植入式医疗设备之间至少应保持多大距离？在禁止使用无线设备的医疗和保健场所又应如何处理？",
+      "reference_answer": "使用设备时应与植入的医疗设备（如起搏器、植入耳蜗等）保持至少15厘米的距离。在明文规定禁止使用无线设备的医疗和保健场所，应遵守场所规定并关闭设备。",
+      "answer_points": [
+        "与植入的医疗设备（如起搏器、植入耳蜗等）保持至少15厘米的距离",
+        "在明文规定禁止使用无线设备的医疗和保健场所，应遵守场所规定并关闭设备",
+        "设备产生的无线电波可能影响植入式医疗设备或个人医用设备的正常工作"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_b49f35c56f652af4"
+      ]
+    },
+    {
+      "id": "DSK-006",
+      "question": "华为擎云W585台式机首次使用时应如何完成连线并开机联网？",
+      "reference_answer": "先完成显示器、鼠标、键盘和电源等连线，再短按电源键启动计算机。开机后连接无线网络或插入网线联网；部分型号支持WLAN，可在开机后连接无线网络。",
+      "answer_points": [
+        "完成显示器、鼠标、键盘、电源等连线",
+        "短按电源键启动计算机",
+        "开机后连接无线网络或插入网线联网",
+        "部分型号支持WLAN，开机后可连接无线网络"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_fdf35ffe44a2e0d4"
+      ]
+    },
+    {
+      "id": "DSK-007",
+      "question": "在华为擎云W585台式机上，如果想通过BIOS把USB模式改成“存储只读”，具体应该怎么操作？另外，这个模式对U盘等外部存储设备有什么限制？",
+      "reference_answer": "开机或重启时，长按或连续点按F2键进入BIOS设置界面，选择“USB智能模式控制”，在三种模式中切换到“存储只读”，设置完成后按F10保存。该模式下可以识别存储设备并读取其中的文件，但无法将计算机文件写入设备。",
+      "answer_points": [
+        "开机或重启时，长按或连续点按F2键进入BIOS设置界面",
+        "选择“USB智能模式控制”，切换到“存储只读”模式",
+        "设置完成后按F10保存",
+        "存储只读模式可识别并读取存储设备中的文件，但无法写入"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_f6721382bc6f426c"
+      ]
+    },
+    {
+      "id": "DSK-008",
+      "question": "W515y 明明设过来电自启，我拔掉插头马上又接回去，机器还是没动静。能帮我核对设置和测试时机吗？",
+      "reference_answer": "开机时长按或连续点按 F2 键进入 BIOS 设置界面，选择“电源上电策略”，将其切换为“开机”模式。若设置后未生效，可能是断开电源的时间间隔太短，主机机箱内独立电源的电量未完全释放；需等电量释放完全后重新连接电源，上电策略才能执行。",
+      "answer_points": [
+        "开机时长按或连续点按 F2 键进入 BIOS 设置界面",
+        "选择“电源上电策略”并切换为“开机”模式",
+        "未生效可能是断开电源时间间隔太短，独立电源电量未完全释放",
+        "需等电量释放完全后重新连接电源，上电策略才能执行"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_e01bf68d10d9a903"
+      ]
+    },
+    {
+      "id": "DSK-009",
+      "question": "擎云 W515y 要临时关掉默认开启的安全启动，之后还得恢复。进入固件设置后怎么切换并保存？",
+      "reference_answer": "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面；选择“安全启动”并按 Enter 键确认，在弹窗中选择“关闭”，再按 Enter 键确认，最后按 F10 键保存退出。若要重新开启，在弹窗中选择“打开”即可。",
+      "answer_points": [
+        "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面",
+        "选择“安全启动”并按 Enter 键确认，在弹窗中选择“关闭”，再按 Enter 键确认，最后按 F10 键保存退出",
+        "重新开启时，在弹窗中选择“打开”"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ba78596d4c4c5a9d"
+      ]
+    },
+    {
+      "id": "DSK-010",
+      "question": "W585 用普通 BIOS 用户密码登录后，除了自己的密码还能改配置吗？只忘记用户密码和两种密码都忘了，处理办法一样吗？",
+      "reference_answer": "BIOS 用户密码只能查看 BIOS 相关配置，不能修改除用户密码外的其他 BIOS 配置。BIOS 用户密码可通过 BIOS 管理员密码清除重置。若 BIOS 管理员密码和用户密码都丢失，只能更换主板才能进入系统。",
+      "answer_points": [
+        "BIOS 用户密码只能查看 BIOS 相关配置，不能修改除用户密码外的其他配置",
+        "BIOS 用户密码可通过 BIOS 管理员密码清除重置",
+        "BIOS 管理员密码和用户密码都丢失时，只能更换主板才能进入系统"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_d41d4b23465cfc0d"
+      ]
+    },
+    {
+      "id": "DSK-011",
+      "question": "擎云 W515y 的 BIOS 启动密码出厂时有没有默认设置？如果 BIOS 管理员密码和 BIOS 用户密码都忘了，会有什么后果？",
+      "reference_answer": "华为计算机出厂时没有设置 BIOS 管理员密码和 BIOS 用户密码，也不存在任何形式的通用密码。如果 BIOS 管理员密码和 BIOS 用户密码都丢失，只能更换主板才能进入系统。",
+      "answer_points": [
+        "华为计算机出厂时未设置 BIOS 管理员密码和 BIOS 用户密码",
+        "不存在任何形式的通用密码",
+        "BIOS 管理员密码和 BIOS 用户密码都丢失时，只能更换主板才能进入系统"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_1ed79a2f4eca79b8"
+      ]
+    },
+    {
+      "id": "DSK-012",
+      "question": "对擎云 W585 台式机进行清洁和维护前，需要先做哪些准备？清洁时应该用什么擦拭设备及其配件？",
+      "reference_answer": "清洁和维护前，应先停止使用设备，关闭所有应用，并断开与其他设备的所有连接或线缆。清洁时应使用清洁、干燥的软布擦拭设备或其配件，不要使用烈性化学制品、清洗剂或强洗涤剂。",
+      "answer_points": [
+        "清洁和维护前停止使用设备",
+        "关闭所有应用",
+        "断开与其他设备的所有连接或线缆",
+        "使用清洁、干燥的软布擦拭，避免烈性化学制品、清洗剂或强洗涤剂"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_ad98cd9085870add"
+      ]
+    },
+    {
+      "id": "DSK-013",
+      "question": "擎云 W585 的用户 BIOS 密码忘了，管理员密码还在。把 BIOS 接口配置恢复默认能顺带清掉用户密码吗？怎样分别完成这两件事？",
+      "reference_answer": "恢复默认不改变密码。开机或重启按 F2 进入 BIOS，按 F9 确认恢复默认，再按 F10 保存退出。可通过 BIOS 管理员密码清除重置用户密码。",
+      "answer_points": [
+        "恢复默认不改变密码。开机或重启按 F2 进入 BIOS，按 F9 确认恢复默认，再按 F10 保存退出",
+        "可通过 BIOS 管理员密码清除重置用户密码"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_c0d076ba8442763e",
+        "ch_d41d4b23465cfc0d"
+      ]
+    },
+    {
+      "id": "DSK-014",
+      "question": "按擎云 W585 手册，在 BIOS 中设置好电源上电策略后，如果计算机断电再恢复供电时该策略没有生效，应该怎样排查？",
+      "reference_answer": "先确认断电后是否等待了足够时间，使主机机箱内的独立电源电量完全释放，再重新连接电源。若断开电源的时间间隔太短，独立电源电量未完全释放，上电策略可能无法生效。",
+      "answer_points": [
+        "确认计算机断电后主机机箱内独立电源的电量已完全释放",
+        "电量释放完全后再重新连接电源，以执行上电策略",
+        "断开电源时间间隔太短会导致独立电源电量未完全释放，功能可能无法生效"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_7eb2d59bda9188f9"
+      ]
+    },
+    {
+      "id": "DSK-015",
+      "question": "W515 的接口设置被改乱了，我又不想丢掉原来的 BIOS 密码。能直接载入默认值吗？从开机到保存分别按哪些键？",
+      "reference_answer": "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面；按 F9 键调出“恢复出厂设置”（Load Defaults）窗口，选择“是”（Yes）；再按 F10 键保存并退出。该操作不会影响已配置的 BIOS 密码。",
+      "answer_points": [
+        "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面",
+        "按 F9 键调出“恢复出厂设置”（Load Defaults）窗口并选择“是”（Yes）",
+        "按 F10 键保存并退出",
+        "恢复 BIOS 默认设置不影响已配置的 BIOS 密码"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_fca59e503bad882a"
+      ]
+    },
+    {
+      "id": "DSK-016",
+      "question": "一台擎云 W525 设置了 BIOS 管理员密码和 BIOS 用户密码，如果只忘记了 BIOS 用户密码，还能进入系统吗？如果两个密码都丢失了，又该如何处理？",
+      "reference_answer": "只忘记 BIOS 用户密码时，仍可用 BIOS 管理员密码进入系统，也可通过 BIOS 管理员密码清除重置用户密码。若 BIOS 管理员密码和用户密码都丢失，则只能更换主板才能进入系统。",
+      "answer_points": [
+        "进入系统时可输入 BIOS 管理员密码或 BIOS 用户密码",
+        "BIOS 用户密码可通过 BIOS 管理员密码清除重置",
+        "BIOS 管理员密码和用户密码都丢失时，只能更换主板才能进入系统"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_8fa25e1b06ff0282"
+      ]
+    },
+    {
+      "id": "DSK-017",
+      "question": "为什么雷雨天气不能继续使用擎云 W585 台式机，而且还要断开电源并拔掉所有连接线缆？",
+      "reference_answer": "雷雨天气使用设备可能导致设备故障或电击危险；断开电源并拔出所有连接线缆，是为了避免设备遭雷击损坏。",
+      "answer_points": [
+        "雷雨天气使用设备可能导致设备故障或电击危险",
+        "雷雨天气应断开电源并拔出连接在设备上的所有线缆",
+        "这样做的目的是避免设备遭雷击损坏"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_481ad8dc3373fa0e"
+      ]
+    },
+    {
+      "id": "DSK-018",
+      "question": "W525 配了指纹键盘。我接线后怎么开机上网，键盘该接机箱背面的哪个口才能用上指纹功能？",
+      "reference_answer": "连线完成后短按电源键即可启动计算机。开机后可以连接无线网络或插入网线联网，部分型号支持 WLAN。使用指纹键盘时，需要插入计算机背面带键盘图标的 USB-A 接口，成功录入指纹后可一键开机、解锁。",
+      "answer_points": [
+        "完成显示器、鼠标、键盘、电源等连线后，短按电源键启动计算机",
+        "开机后连接无线网络或插入网线联网，部分型号支持 WLAN",
+        "指纹键盘需插入计算机背面带键盘图标的 USB-A 接口",
+        "成功录入指纹后可一键开机、解锁，且仅部分机型支持指纹键盘"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_020c5187ca5d3add"
+      ]
+    },
+    {
+      "id": "DSK-019",
+      "question": "华为擎云W515 的 BIOS 用户密码和 BIOS 管理员密码在权限与重置方式上有什么区别？如果两种密码都丢失了，会有什么后果？",
+      "reference_answer": "BIOS 用户密码只能查看 BIOS 相关配置，不能修改除用户密码外的其他配置；BIOS 用户密码可以通过 BIOS 管理员密码清除重置。若 BIOS 管理员密码和 BIOS 用户密码都丢失，只能更换主板才能进入系统。",
+      "answer_points": [
+        "BIOS 用户密码只能查看 BIOS 相关配置，不能修改除用户密码外的其他配置",
+        "BIOS 用户密码可通过 BIOS 管理员密码清除重置",
+        "BIOS 管理员密码和 BIOS 用户密码都丢失时，只能更换主板才能进入系统"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_70fa3d7e7270e8a2"
+      ]
+    },
+    {
+      "id": "DSK-021",
+      "question": "华为擎云 W515y 开机时，完成显示器、鼠标、键盘和电源等连线后应如何启动？开机后联网方式有哪些？另外，WLAN 和显示器、键盘、鼠标的配置情况需要注意什么？",
+      "reference_answer": "完成显示器、鼠标、键盘、电源等连线后，短按电源键启动计算机。开机后可连接无线网络或插入网线联网。仅部分型号支持 WLAN；显示器以及部分型号的键盘、鼠标需要单独购买，以实际为准。",
+      "answer_points": [
+        "完成显示器、鼠标、键盘、电源等连线后，短按电源键启动计算机",
+        "开机后可连接无线网络或插入网线联网",
+        "仅部分型号支持 WLAN",
+        "显示器以及部分型号的键盘、鼠标需要单独购买，以实际为准"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_32ae3b784999bcb3"
+      ]
+    },
+    {
+      "id": "DSK-023",
+      "question": "给 W515X 配来电自启，再排查 W585 刚断电又接上却没自启的问题。前一台的 BIOS 要选哪个值？后一台为什么应延长断电间隔？",
+      "reference_answer": "W515X 按 F2 进 BIOS，把电源上电策略设为开机。W585 断电时间太短可能使机箱内独立电源未完全放电，等电量释放后再接电。",
+      "answer_points": [
+        "W515X 按 F2 进 BIOS，把电源上电策略设为开机",
+        "W585 断电时间太短可能使机箱内独立电源未完全放电，等电量释放后再接电"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_9aea526bd5c0f3ac",
+        "ch_7eb2d59bda9188f9"
+      ]
+    },
+    {
+      "id": "DSK-024",
+      "question": "W515X 插入 U 盘要能拷出里面的资料，但不能把电脑里的文件写回去。“存储拒绝”和“存储只读”选哪个？区别在哪？",
+      "reference_answer": "应选择“存储只读”模式。该模式可以识别外部存储设备并读取其中的文件，但无法写入；“存储拒绝”模式则不支持识别外部存储设备，既不能读取也不能写入。",
+      "answer_points": [
+        "应选择“存储只读”模式",
+        "“存储只读”模式可识别设备并读取文件，但无法写入",
+        "“存储拒绝”模式不支持识别存储设备，无法读取和写入"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_a91ee849539dfe63"
+      ]
+    },
+    {
+      "id": "DSK-025",
+      "question": "在华为擎云W515X台式机上，如果想关闭安全启动，应该怎样进入BIOS并完成设置？之后若要重新开启，又该怎么操作？",
+      "reference_answer": "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面；选择“安全启动”并按 Enter 键确认，在弹窗中选择“关闭”，再按 Enter 键确认，最后按 F10 键保存退出。若要重新开启，在弹窗中选择“打开”即可。",
+      "answer_points": [
+        "开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面",
+        "选择“安全启动”并按 Enter 键确认，在弹窗中选择“关闭”",
+        "按 Enter 键确认后，按 F10 键保存退出",
+        "重新开启时，在弹窗中选择“打开”"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_645841b800363076"
+      ]
+    },
+    {
+      "id": "DSK-026",
+      "question": "如果擎云 W515 台式机不小心受到强烈撞击并出现破碎，为什么不能自己动手处理？正确的做法是什么？",
+      "reference_answer": "因为设备受到强烈撞击造成破碎后，切勿触摸或试图移除破碎的部分，以免造成伤害。应立即停止使用，并及时联系华为客户服务中心处理。",
+      "answer_points": [
+        "设备受强烈撞击造成破碎后，不要触摸或试图移除破碎部分",
+        "应立即停止使用设备",
+        "应及时联系华为客户服务中心处理"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_6b22922eea0bd61e"
+      ]
+    },
+    {
+      "id": "DSK-027",
+      "question": "W585 上希望 U 盘内容可读但不能写回，需要在哪个 BIOS 项选什么模式并如何保存？在 W515X 上误选“存储拒绝”也能读取吗？",
+      "reference_answer": "W585 进入 BIOS 的 USB 智能模式控制，选存储只读并按 F10 保存。W515X 的存储拒绝模式无法识别外部存储设备，读写都不行。",
+      "answer_points": [
+        "W585 进入 BIOS 的 USB 智能模式控制，选存储只读并按 F10 保存",
+        "W515X 的存储拒绝模式无法识别外部存储设备，读写都不行"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_f6721382bc6f426c",
+        "ch_a91ee849539dfe63"
+      ]
+    },
+    {
+      "id": "DSK-028",
+      "question": "为什么给擎云 W515 台式机选配电源、充电器或电池时，不能随便使用其他品牌或型号的配件？如果确实需要购买认可的配件，应该通过什么途径获取？",
+      "reference_answer": "因为使用未经认可或不兼容的电源、充电器或电池可能引发火灾、爆炸或其他危险，使用其他类型配件还可能违反保修条款及所在国家的相关规定，并导致安全事故。因此只能使用设备制造商认可且与该型号设备配套的配件，需要时请联系华为客户服务中心获取。",
+      "answer_points": [
+        "未经认可或不兼容的电源、充电器或电池可能引发火灾、爆炸或其他危险",
+        "使用其他类型配件可能违反保修条款和所在国家相关规定，并可能导致安全事故",
+        "只能使用设备制造商认可且与该型号设备配套的配件",
+        "获取认可配件应联系华为客户服务中心"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_5f7fbe92c2fb87d6"
+      ]
+    },
+    {
+      "id": "DSK-029",
+      "question": "擎云 W525 台式机平时该怎么保养？比如清洁前要做什么、用什么擦，还有哪些情况要避免？",
+      "reference_answer": "清洁和维护前应先停止使用设备、关闭所有应用，并断开与其他设备的连接或线缆；清洁时用清洁、干燥的软布擦拭，不要用烈性化学制品、清洗剂或强洗涤剂。设备及配件要保持干燥，不要用微波炉或吹风机等加热设备烘干，也不要放在温度过高或过低的地方，避免强烈冲击或震动。磁条卡不要长期接触设备；设备被撞碎时不要触摸或移除碎片，应立即停用并联系华为客户服务中心。",
+      "answer_points": [
+        "清洁维护前停止使用、关闭应用并断开连接或线缆",
+        "用清洁干燥的软布擦拭，避免烈性化学制品、清洗剂或强洗涤剂",
+        "保持干燥，不用微波炉或吹风机等加热设备干燥，避免温度过高或过低及强烈冲击震动",
+        "磁条卡不要长期接触设备；设备破碎时不要触摸或移除碎片，应停用并联系华为客户服务中心"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_6db918df4d9efca0"
+      ]
+    },
+    {
+      "id": "DSK-030",
+      "question": "擎云 W515 放仓库和开机办公的温度要求一样吗？分别给出上下限。",
+      "reference_answer": "使用时温度应在0℃～35℃范围内；存放时温度应在-10℃～+45℃范围内。",
+      "answer_points": [
+        "使用温度范围为0℃～35℃",
+        "存储温度范围为-10℃～+45℃"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_f9d8686dc6b71294"
+      ]
+    },
+    {
+      "id": "DSK-031",
+      "question": "擎云 W515X 台式机首次使用时应如何完成连线并开机联网？",
+      "reference_answer": "先完成显示器、鼠标、键盘和电源等连线，再短按电源键启动计算机；开机后连接无线网络或插入网线联网。部分型号支持 WLAN，可在开机后连接无线网络。",
+      "answer_points": [
+        "完成显示器、鼠标、键盘、电源等连线",
+        "短按电源键启动计算机",
+        "开机后连接无线网络或插入网线联网",
+        "部分型号支持 WLAN，开机后可连接无线网络"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_3c282ac4f56333e6"
+      ]
+    },
+    {
+      "id": "DSK-032",
+      "question": "使用华为 MateStation B520 内置的 F10 系统恢复出厂功能时，需要先做什么准备？具体如何操作？",
+      "reference_answer": "先备份 C 盘内的个人数据，因为恢复出厂会删除 C 盘数据（包括桌面文件、下载、文档等）。然后将计算机连接电源，开机过程中长按或点按 F10 键，进入界面后按界面提示完成恢复出厂。",
+      "answer_points": [
+        "恢复出厂前需备份 C 盘内的个人数据，包括桌面文件、下载、文档等",
+        "将计算机连接电源",
+        "开机过程中长按或点按 F10 键",
+        "进入界面后根据界面提示进行恢复出厂"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_409a9342f8aea691"
+      ]
+    },
+    {
+      "id": "DSK-033",
+      "question": "W515y 要限制外接存储写入，同时允许读取文件。如果要求改成所有 USB 设备都不能访问，BIOS 中两种需求各对应什么选项？",
+      "reference_answer": "应选择“存储只读”模式，该模式可识别存储设备并读取文件，但无法写入。若希望所有 USB 相关设备都无法识别和访问，应选择“禁止访问”模式。",
+      "answer_points": [
+        "存储只读模式可识别存储设备并读取文件，但无法写入",
+        "禁止访问模式会使 USB 相关设备都无法识别和访问",
+        "设置完成后按 F10 保存"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_29157ff25e40fde8"
+      ]
+    },
+    {
+      "id": "DSK-034",
+      "question": "给 W525 接指纹键盘时应认准哪个接口？另一台 W515y 想限制 U 盘写入又不想让 USB 键盘失效，该选存储只读还是禁止访问？",
+      "reference_answer": "W525 应接机箱背面带键盘图标的 USB-A 接口。W515y 应选存储只读，禁止访问会使所有 USB 相关设备都无法识别和访问。",
+      "answer_points": [
+        "W525 应接机箱背面带键盘图标的 USB-A 接口",
+        "W515y 应选存储只读，禁止访问会使所有 USB 相关设备都无法识别和访问"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_020c5187ca5d3add",
+        "ch_29157ff25e40fde8"
+      ]
+    },
+    {
+      "id": "DSK-035",
+      "question": "在华为擎云W585上，F1、F2等键默认处于哪种模式？如果想把它们当作功能键使用，应如何操作，又怎样切回快捷键（热键）模式？",
+      "reference_answer": "默认处于快捷键（热键）模式，此时运行不同软件时F1、F2等键会被定义为不同功能。按下Fn键，Fn指示灯亮起后，F1、F2等键即锁定为功能键模式；再次按Fn键，指示灯熄灭，即可返回快捷键（热键）模式。",
+      "answer_points": [
+        "默认是快捷键（热键）模式，F1、F2等键的功能随软件不同而变化",
+        "按Fn键且指示灯亮起，可将F1、F2等键锁定为功能键模式",
+        "再次按Fn键且指示灯熄灭，可返回快捷键（热键）模式"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_a57e6f22e1256097"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_020c5187ca5d3add": {
+      "doc_id": "39578ccdf532fe69",
+      "doc_filename": "华为擎云 W525 用户指南-(PGUW-WBX0,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "1.2 连线与开机",
+      "page_start": 5,
+      "text_sha1": "d29cf39c0e0ff9516b17c95e9430f334e8a21f80"
+    },
+    "ch_1ed79a2f4eca79b8": {
+      "doc_id": "31c2098aa374c6e6",
+      "doc_filename": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.3 设置/取消 BIOS 启动密码",
+      "page_start": 6,
+      "text_sha1": "22182cb8e9fde82f634ae552ace17388ede6f8de"
+    },
+    "ch_29157ff25e40fde8": {
+      "doc_id": "31c2098aa374c6e6",
+      "doc_filename": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.7 在 BIOS 中切换 USB 模式",
+      "page_start": 8,
+      "text_sha1": "349a1619c5e07c996af3896e3bed32c1a07409f3"
+    },
+    "ch_32ae3b784999bcb3": {
+      "doc_id": "31c2098aa374c6e6",
+      "doc_filename": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "1.2 连线与开机",
+      "page_start": 5,
+      "text_sha1": "166b848eb52cccd31df20237e0a993a14b093ef1"
+    },
+    "ch_3c282ac4f56333e6": {
+      "doc_id": "fc08a747e740049b",
+      "doc_filename": "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "1.2 连线与开机",
+      "page_start": 5,
+      "text_sha1": "85c3d6915578c7fc1b6e4018ba2a8f8fb8c9c77b"
+    },
+    "ch_409a9342f8aea691": {
+      "doc_id": "a2b99bd409bdf4d4",
+      "doc_filename": "HUAWEI Matestation B520 用户手册-(PanguBZ,Windows11_02,zh-cn).pdf",
+      "heading_path": "F10 一键恢复出",
+      "page_start": 4,
+      "text_sha1": "282578616d16277bc057d09a55545419d91fcbbf"
+    },
+    "ch_481ad8dc3373fa0e": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "4.5 操作环境",
+      "page_start": 12,
+      "text_sha1": "66a2c3554738776816479e8a0d60d605e1832667"
+    },
+    "ch_5f7fbe92c2fb87d6": {
+      "doc_id": "7d6302817611c4bb",
+      "doc_filename": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+      "heading_path": "4.7 配件要求",
+      "page_start": 13,
+      "text_sha1": "202ce84fd20481eff6477546e4e99f5ed8687451"
+    },
+    "ch_645841b800363076": {
+      "doc_id": "fc08a747e740049b",
+      "doc_filename": "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "2.5 在 BIOS 中开启/关闭安全启动",
+      "page_start": 7,
+      "text_sha1": "4c9fb5960f948bb8721ff0fa6b1df683f27a68f0"
+    },
+    "ch_6b22922eea0bd61e": {
+      "doc_id": "7d6302817611c4bb",
+      "doc_filename": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+      "heading_path": "4.10 维护保养",
+      "page_start": 14,
+      "text_sha1": "a87fdab439752ed2bbe5bd7d75ebe9d78d39d908"
+    },
+    "ch_6db918df4d9efca0": {
+      "doc_id": "39578ccdf532fe69",
+      "doc_filename": "华为擎云 W525 用户指南-(PGUW-WBX0,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "4.10 维护和保养",
+      "page_start": 14,
+      "text_sha1": "77dbbfad5588c8d774379f4a4459361e300bf387"
+    },
+    "ch_70fa3d7e7270e8a2": {
+      "doc_id": "7d6302817611c4bb",
+      "doc_filename": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+      "heading_path": "2.4 设置 BIOS 密码",
+      "page_start": 8,
+      "text_sha1": "45acbf109c8f4b3666cc1c2c5e8caf84af1620c4"
+    },
+    "ch_7eb2d59bda9188f9": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.5 BIOS 中切换电源上电策略",
+      "page_start": 9,
+      "text_sha1": "af1892d7b70c2c6f73f228d2527202bc05839aba"
+    },
+    "ch_8fa25e1b06ff0282": {
+      "doc_id": "39578ccdf532fe69",
+      "doc_filename": "华为擎云 W525 用户指南-(PGUW-WBX0,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "2.3 设置/取消 BIOS 启动密码",
+      "page_start": 7,
+      "text_sha1": "22182cb8e9fde82f634ae552ace17388ede6f8de"
+    },
+    "ch_9aea526bd5c0f3ac": {
+      "doc_id": "fc08a747e740049b",
+      "doc_filename": "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "2.2 BIOS 中切换电源上电策略",
+      "page_start": 6,
+      "text_sha1": "285280896dc4dd06244a656eddde07cd906fce8b"
+    },
+    "ch_a57e6f22e1256097": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "1.3 键盘",
+      "page_start": 6,
+      "text_sha1": "c8befe9baad73b273ae44122a248676bebd49453"
+    },
+    "ch_a91ee849539dfe63": {
+      "doc_id": "fc08a747e740049b",
+      "doc_filename": "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+      "heading_path": "2.7 在 BIOS 中切换 USB 模式",
+      "page_start": 8,
+      "text_sha1": "02d5ec0391a29ba3f0abe58ba37c666fb6a90a20"
+    },
+    "ch_ad98cd9085870add": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "4.10 维护保养",
+      "page_start": 14,
+      "text_sha1": "6610bcff5ba222d84ae4ba47451de068b3e7f1b0"
+    },
+    "ch_b49f35c56f652af4": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "4.2 对医疗设备的影响",
+      "page_start": 12,
+      "text_sha1": "68dc4f762140663bd7be753debe511649fe486ad"
+    },
+    "ch_ba78596d4c4c5a9d": {
+      "doc_id": "31c2098aa374c6e6",
+      "doc_filename": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.5 在 BIOS 中开启/关闭安全启动",
+      "page_start": 7,
+      "text_sha1": "4c9fb5960f948bb8721ff0fa6b1df683f27a68f0"
+    },
+    "ch_c0d076ba8442763e": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.3 恢复 BIOS 默认设置",
+      "page_start": 7,
+      "text_sha1": "ecb50f6bb7db325c46c1e2db92cdfcc775b2460e"
+    },
+    "ch_d41d4b23465cfc0d": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.4 设置 BIOS 密码",
+      "page_start": 8,
+      "text_sha1": "1929a971f0e50960da79ddb45c12d52a564debb2"
+    },
+    "ch_e01bf68d10d9a903": {
+      "doc_id": "31c2098aa374c6e6",
+      "doc_filename": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.2 BIOS 中切换电源上电策略",
+      "page_start": 6,
+      "text_sha1": "285280896dc4dd06244a656eddde07cd906fce8b"
+    },
+    "ch_f6721382bc6f426c": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "2.6 在 BIOS 中切换 USB 模式",
+      "page_start": 10,
+      "text_sha1": "5281bb58f3f5dc9dc4f5209b8d7a2dc693cbe589"
+    },
+    "ch_f9d8686dc6b71294": {
+      "doc_id": "7d6302817611c4bb",
+      "doc_filename": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+      "heading_path": "4.5 操作环境",
+      "page_start": 12,
+      "text_sha1": "273d3386d2005a7cb49030ffc8074e2b6aaa208a"
+    },
+    "ch_fca59e503bad882a": {
+      "doc_id": "7d6302817611c4bb",
+      "doc_filename": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+      "heading_path": "2.3 恢复 BIOS 默认设置",
+      "page_start": 7,
+      "text_sha1": "ecb50f6bb7db325c46c1e2db92cdfcc775b2460e"
+    },
+    "ch_fdf35ffe44a2e0d4": {
+      "doc_id": "cd5ea645434db5c6",
+      "doc_filename": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+      "heading_path": "1.2 连线与开机",
+      "page_start": 5,
+      "text_sha1": "59e5d2b52efe3af339e5f6644e5f198b86343b59"
+    },
+    "ch_fe8adbba773fcddc": {
+      "doc_id": "bd4608bdb6007898",
+      "doc_filename": "HUAWEI MateStation B515 用户手册-(PanguL,Windows11_02,zh-cn).pdf",
+      "heading_path": "F10 一键恢复出",
+      "page_start": 4,
+      "text_sha1": "282578616d16277bc057d09a55545419d91fcbbf"
+    },
+    "ch_ffbe4f6504d42bb7": {
+      "doc_id": "4439fdd7e3036637",
+      "doc_filename": "HUAWEI MateStation S 12代酷睿版 用户指南-(PUC,Windows11_02,zh-cn).pdf",
+      "heading_path": "F10 一键恢复出厂",
+      "page_start": 4,
+      "text_sha1": "3edfec65130fbb84b52e62e9a0e04c5e91375c73"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "DSK-002",
+      "DSK-003",
+      "DSK-008",
+      "DSK-009",
+      "DSK-010",
+      "DSK-011",
+      "DSK-012",
+      "DSK-013",
+      "DSK-014",
+      "DSK-015",
+      "DSK-016",
+      "DSK-017",
+      "DSK-018",
+      "DSK-023",
+      "DSK-024",
+      "DSK-026",
+      "DSK-027",
+      "DSK-028",
+      "DSK-029",
+      "DSK-030",
+      "DSK-031",
+      "DSK-033",
+      "DSK-034"
+    ]
+  }
+}

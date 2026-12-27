@@ -263,7 +263,9 @@ class RerankSettings(BaseSettings):
     top_k: int = Field(default=5, validation_alias="RERANKER_TOP_K")
     # 首阶段混合召回送到精排的候选条数（单库 20；跨库合并后同样截到 20）
     candidate_pool: int = Field(default=20, validation_alias="RERANKER_CANDIDATE_POOL")
-    # 旧 RRF+精排加权融合权重：仅用于复现历史配置，生产链路已改为纯精排排序
+    source_mode: Literal["text", "heading", "local", "source"] = Field(default="source", validation_alias="RERANKER_SOURCE_MODE")
+    keep_first: int = Field(default=2, ge=0, validation_alias="RERANKER_KEEP_FIRST")
+    # 旧 RRF+精排加权融合权重仅用于复现历史配置
     fusion_alpha: float = Field(default=0.6, validation_alias="RERANKER_FUSION_ALPHA")
 
 

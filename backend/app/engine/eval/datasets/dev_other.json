@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "kb_key": "dev_other",
+  "kb_name": "设备手册-其他外设",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:19:16+00:00",
+  "questions": [
+    {
+      "id": "OTH-001",
+      "question": "HAK180 只想给纸张顶部一段烫金，节省膜模式选什么方向、能设多长？为防卡纸，能从最顶边就印满墨粉吗？",
+      "reference_answer": "选上，转印长度可从顶边起设为 50 至 170 毫米。应留至少 5 毫米无墨粉的上边距。",
+      "answer_points": [
+        "选上，转印长度可从顶边起设为 50 至 170 毫米",
+        "应留至少 5 毫米无墨粉的上边距"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_4544aace22d3dcce",
+        "ch_b7acb54b2fbf8aed"
+      ]
+    },
+    {
+      "id": "OTH-002",
+      "question": "在安装烫金膜盒并合上前盖后，如果前盖没有完全关闭，设备会出现什么情况？",
+      "reference_answer": "如果前盖未完全关闭，设备将不会工作。因此需要用力向下合上前盖，并使其锁定到位。",
+      "answer_points": [
+        "前盖未完全关闭时，设备不会工作",
+        "合上前盖时需用力向下并使其锁定到位"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_278d65bf59cfd56b"
+      ]
+    },
+    {
+      "id": "OTH-003",
+      "question": "当烫金膜很容易脱落或打印缺失时，设备手册建议分别怎样调整转印温度和送纸速度？调整转印温度时共有几个设置值，默认是哪一个？",
+      "reference_answer": "烫金膜容易脱落或打印缺失时，应提高转印温度，并降低送纸速度。转印温度共有五个设置值，默认值是中间值。",
+      "answer_points": [
+        "烫金膜容易脱落或打印缺失时，提高转印温度",
+        "烫金膜容易脱落或打印缺失时，降低送纸速度",
+        "转印温度有五个设置值",
+        "转印温度默认值是中间值"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_1305137cfbf1861b"
+      ]
+    },
+    {
+      "id": "OTH-004",
+      "question": "使用设备进行烫金转印时，为避免卡纸，对介质的上边距有什么要求？开始转印前还需要确认哪些准备事项？",
+      "reference_answer": "为避免卡纸，介质上边距长度至少应达到 5 mm，且该区域不含墨粉打印内容；上边距不足 5 mm 时可能出现卡纸。开始转印前，应准备好设备、安装要使用的烫金膜盒，并准备好已预先印刷的介质；若烫金膜盒中没有烫金膜，则不要开始转印。",
+      "answer_points": [
+        "介质上边距长度至少达到 5 mm",
+        "上边距区域不含墨粉打印内容",
+        "上边距不足 5 mm 时可能出现卡纸",
+        "转印前需准备好设备、安装烫金膜盒并准备已预先印刷的介质，且烫金膜盒中须有烫金膜"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_b7acb54b2fbf8aed"
+      ]
+    },
+    {
+      "id": "OTH-005",
+      "question": "HAK180 连续做一批标准尺寸材料时，为什么不能随时往托板里续纸？出纸次序乱了还该检查支撑翼板的什么问题？",
+      "reference_answer": "中途加纸可能无法对齐或转印，应等屏幕显示准备就绪再加纸。支撑翼板比介质尺寸略长时，弹出的纸张可能无法保持原顺序。",
+      "answer_points": [
+        "中途加纸可能无法对齐或转印，应等屏幕显示准备就绪再加纸",
+        "支撑翼板比介质尺寸略长时，弹出的纸张可能无法保持原顺序"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_c9b102361e90d407",
+        "ch_44aeeda8d0e97d32"
+      ]
+    },
+    {
+      "id": "OTH-006",
+      "question": "给设备做清洁时，操作面板和出纸托板上的灰尘应该用什么擦？分离辊又该怎么清洁？",
+      "reference_answer": "操作面板上的灰尘用柔软的无绒干抹布擦去；出纸托板内侧和可伸缩出纸托板翼板也用柔软的无绒干抹布擦拭除尘。清洁分离辊时，需先关闭设备并拔下电源线，打开设备背面的分离辊舱盖，再用柔软的湿抹布清洁分离辊。",
+      "answer_points": [
+        "操作面板上的灰尘用柔软的无绒干抹布擦去",
+        "出纸托板内侧和可伸缩出纸托板翼板用柔软的无绒干抹布擦拭除尘",
+        "清洁分离辊前需关闭设备并拔下电源线，打开设备背面的分离辊舱盖",
+        "分离辊用柔软的湿抹布清洁"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_fcb54afff3dd6470"
+      ]
+    },
+    {
+      "id": "OTH-007",
+      "question": "装入标准尺寸介质时，如果可伸缩纸张支撑翼板比介质尺寸略长，会带来什么后果？另外，进纸过程中能否抽拉纸张？",
+      "reference_answer": "如果可伸缩纸张支撑翼板比介质尺寸略长，设备弹出装入的纸张时可能无法保持它们原来的顺序。进纸时请勿抽拉纸张。",
+      "answer_points": [
+        "可伸缩纸张支撑翼板比介质尺寸略长时，设备弹出纸张可能不能保持原来的顺序",
+        "进纸时请勿抽拉纸张"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_44aeeda8d0e97d32"
+      ]
+    },
+    {
+      "id": "OTH-008",
+      "question": "在设备的操作面板上，主菜单里的“设备重置”和“出厂重置”分别会重置哪些设置？",
+      "reference_answer": "设备重置只将主菜单设置重置为默认设置；出厂重置则将所有设备设置重置为默认设置。",
+      "answer_points": [
+        "设备重置：将主菜单设置重置为其默认设置",
+        "出厂重置：将所有设备设置重置为其默认设置",
+        "两者都通过操作面板的菜单进入重置选项后选择并确认"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_77f12620c211e063"
+      ]
+    },
+    {
+      "id": "OTH-009",
+      "question": "用这台设备做烫金膜转印时，哪些纸张或介质可能送不进去、也转印不好？另外，纸张里含磨木浆会带来什么影响？",
+      "reference_answer": "可能无法送入并成功转印的介质包括：带碳膜的、用墨水打印的、未完全干透的、铅笔书写的、厚度不均匀的（如信封）、大褶皱或卷曲超过5 mm的、描图纸、涂层纸、相纸、穿孔纸、不规则形状纸、带照片/便笺/贴纸的、无碳纸、活页或已打孔纸、带回形针或钉书钉的、含织物或金属的、光面或反光的、超过建议厚度的、折叠多层、贴胶带的，以及纸板或纺织品。使用含磨木浆的纸张时，分离辊的使用寿命可能会缩短。",
+      "answer_points": [
+        "带碳膜、墨水打印、未干透、铅笔书写等介质可能无法送入并成功转印",
+        "厚度不均、褶皱或卷曲超过5 mm、描图纸、涂层纸、相纸、穿孔纸、不规则形状纸等也在列",
+        "带照片/便笺/贴纸、无碳纸、活页或打孔纸、回形针或钉书钉、含织物或金属、光面反光、超厚、折叠多层、贴胶带、纸板或纺织品等同样可能不行",
+        "使用含磨木浆的纸张时，分离辊使用寿命可能缩短"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_c173b42690291108"
+      ]
+    },
+    {
+      "id": "OTH-010",
+      "question": "HAK180 报内部卡纸。开前盖前要等什么指示，取纸后重新装好膜盒却不工作，该再检查哪一步？",
+      "reference_answer": "等待设备冷却且盖锁定 LED 熄灭，再开前盖，用双手轻轻拉出卡纸。前盖没有完全关闭时设备不工作，应向下合盖并锁定到位。",
+      "answer_points": [
+        "等待设备冷却且盖锁定 LED 熄灭，再开前盖，用双手轻轻拉出卡纸",
+        "前盖没有完全关闭时设备不工作，应向下合盖并锁定到位"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_4c8d758b084f360d",
+        "ch_278d65bf59cfd56b"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_1305137cfbf1861b": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 32,
+      "text_sha1": "1c2bd32a3918ad6a0d74f1dc6f3e71268390ec14"
+    },
+    "ch_278d65bf59cfd56b": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书 > 重要事项",
+      "page_start": 12,
+      "text_sha1": "166ce0d2785b4e0b9eeea648a261a6222d5ff6c9"
+    },
+    "ch_44aeeda8d0e97d32": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书 > 重要事项",
+      "page_start": 26,
+      "text_sha1": "ed330a33c38d0f93261561e1c0189e36b0d48e01"
+    },
+    "ch_4544aace22d3dcce": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书 > 6.4 节省烫金膜模式",
+      "page_start": 35,
+      "text_sha1": "1f3d35125ee4207425fb091272245580bd54a3ba"
+    },
+    "ch_4c8d758b084f360d": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 48,
+      "text_sha1": "dc094b18127431dc3539a1dc75c3178ed03ae374"
+    },
+    "ch_77f12620c211e063": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 41,
+      "text_sha1": "a861c00a269e57ae9429ad2499aac3425c495981"
+    },
+    "ch_b7acb54b2fbf8aed": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 24,
+      "text_sha1": "e967121c6f5c2c33a95f7368058ca268fc822c49"
+    },
+    "ch_c173b42690291108": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 22,
+      "text_sha1": "a9dde8ca2437c9f4f01a72008bf68412d5713748"
+    },
+    "ch_c9b102361e90d407": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 29,
+      "text_sha1": "fa3ded2d330f83a753d846c84aad53f9a082001a"
+    },
+    "ch_fcb54afff3dd6470": {
+      "doc_id": "273bd98bb9b98526",
+      "doc_filename": "hak180使用说明书.pdf",
+      "heading_path": "使用说明书",
+      "page_start": 43,
+      "text_sha1": "5167991dd4f2f77535d9fd01334e9a2acdd5e594"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "OTH-001",
+      "OTH-005",
+      "OTH-010"
+    ]
+  }
+}

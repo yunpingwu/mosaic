@@ -1346,6 +1346,7 @@ onBeforeUnmount(() => {
                           <div class="citation-body">
                             <p class="citation-head">
                               <span class="citation-kb">{{ citation.kb_name || '知识库' }}</span>
+                              <span v-if="citation.filename" class="citation-loc">· {{ citation.filename }}</span>
                               <span v-if="citation.location" class="citation-loc">· {{ citation.location }}</span>
                             </p>
                             <p v-if="citation.snippet" class="citation-snippet">{{ citation.snippet }}</p>

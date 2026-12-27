@@ -143,3 +143,10 @@ def test_share_payload_is_independent_from_source_messages(monkeypatch) -> None:
     public = _run(service.get_public(created["share_id"]))
 
     assert public["turns"][0]["answer"] == "旧回答"
+
+
+def test_shared_citations_omit_private_filename():
+    citation = {"id": "c1", "filename": "internal.pdf", "location": "Section 4"}
+    messages = [{"role": "user", "content": "q"}, {"role": "assistant", "citations": [citation]}]
+    assert pair_turns(messages)[0]["citations"] == [{"id": "c1", "location": "Section 4"}]
+    assert citation["filename"] == "internal.pdf"

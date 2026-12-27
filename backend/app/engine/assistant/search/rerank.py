@@ -1,49 +1,59 @@
-"""精排：对首阶段混合召回候选做交叉编码打分并取 TOP-K。
-
-当前线上链路是「单路 hybrid 召回 20 条 → 纯精排 → 5 条」：首阶段只负责找全候选，
-精排分独立决定最终顺序（不再与 RRF/首阶段分数加权）。``arerank_chunks_weighted``
-用于复现历史配置。
-"""
+"""精排后保留部分首轮候选。历史加权融合仅用于复现。"""
 
 from __future__ import annotations
 
+from app.engine.config import rerank_config
 from app.engine.core import logger
 from app.engine.infra.rag import arerank_scores
 
 
-def _extract_texts(chunks: list[dict]) -> list[str]:
+def rerank_texts(chunks: list[dict], *, heading: bool = False) -> list[str]:
     """提取片段文本（Milvus hit 的 entity.text）。"""
     texts = []
     for hit in chunks:
         entity = hit.get("entity") or hit
-        texts.append((entity.get("text") or "").strip())
+        body = (entity.get("text") or "").strip()
+        path = (entity.get("heading_path") or "").strip() if heading else ""
+        texts.append(f"{path[:256]}\n{body}" if path and not body.startswith(path) else body)
     return texts
 
 
-def _rank_and_truncate(chunks: list[dict], rerank_scores: list[float], top_k: int) -> list[dict]:
-    """按精排分降序（稳定排序）截取 TOP-K，并挂上 rerank_score。"""
-    ranked = []
-    for hit, score in zip(chunks, rerank_scores, strict=True):
-        item = dict(hit)
-        item["rerank_score"] = float(score)
-        ranked.append(item)
-    ranked.sort(key=lambda h: h["rerank_score"], reverse=True)
-    return ranked[:top_k]
+def select_top_hits(chunks: list[dict], scores: list[float], top_k: int, keep: int) -> list[dict]:
+    """保留首轮前 keep 条，精排补齐。原精排 Top K 内的入选项保持相对顺序，其余按首轮顺序追加。"""
+    if top_k <= 0:
+        return []
+    unique = {}
+    for hit, score in zip(chunks, scores, strict=True):
+        key = (hit.get("_kb_id", hit.get("_scope")), hit["id"])
+        if key not in unique:
+            unique[key] = {**hit, "rerank_score": float(score)}
+    candidates = list(unique)
+    ranked = sorted(candidates, key=lambda key: unique[key]["rerank_score"], reverse=True)[:top_k]
+    # 小窗口至少给精排第一名保留一个位置。
+    reserved = candidates[: max(0, min(keep, top_k - 1))]
+    selected = set(reserved)
+    for key in ranked:
+        if len(selected) >= top_k:
+            break
+        selected.add(key)
+    ordered = [key for key in ranked if key in selected]
+    ordered.extend(key for key in reserved if key not in ranked)
+    return [unique[key] for key in ordered]
 
 
 async def arerank_hits(query: str, hits: list[dict], top_k: int) -> list[dict]:
-    """纯精排：对首阶段召回候选打分并返回 TOP-K（首阶段分数只用于候选截断）。"""
+    """精排并按配置保留首阶段候选。"""
     if not hits:
         raise ValueError("无候选片段可精排")
     if not query:
         raise ValueError("精排查询为空")
-    texts = _extract_texts(hits)
+    texts = rerank_texts(hits, heading=rerank_config.source_mode in ("heading", "source"))
     rerank_scores = await arerank_scores(query, texts)
     logger.info(
         f"精排完成：{len(hits)} 条候选 → TOP{top_k}，"
         f"rerank {min(rerank_scores):.3f}~{max(rerank_scores):.3f}"
     )
-    return _rank_and_truncate(hits, rerank_scores, top_k)
+    return select_top_hits(hits, rerank_scores, top_k, rerank_config.keep_first)
 
 
 def _fuse_and_truncate(
@@ -87,7 +97,7 @@ async def arerank_chunks_weighted(
 
     hits = [entry["hit"] for entry in merged]
     rrf_scores = [float(entry["rrf_score"]) for entry in merged]
-    texts = _extract_texts(hits)
+    texts = rerank_texts(hits)
     rerank_scores = await arerank_scores(query, texts)
     logger.info(
         f"Rerank+RRF 融合完成：{len(merged)} 条候选 → TOP{top_k}，"

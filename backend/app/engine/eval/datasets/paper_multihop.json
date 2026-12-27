@@ -1,0 +1,727 @@
+{
+  "schema": 1,
+  "kb_key": "paper_multihop",
+  "kb_name": "学术论文-多跳检索",
+  "revision": "2026-12-27.4",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-27T08:28:12+00:00",
+  "questions": [
+    {
+      "id": "MH-001",
+      "question": "In HotpotQA's distractor-setting ablation study, how does the F1 gain from using supporting facts as the oracle context compare with the gain from strong supervision over supporting facts, and what does this comparison suggest about the proposed supervision method?",
+      "reference_answer": "Using only the supporting facts as oracle context yields a 10+ F1 improvement over not using supporting facts, whereas strong supervision over supporting facts gives only about 2 F1 points. This comparison suggests that the proposed method of incorporating supporting-facts supervision is most likely suboptimal.",
+      "answer_points": [
+        "Oracle context using only supporting facts gives a 10+ F1 improvement over not using supporting facts.",
+        "Strong supervision over supporting facts gives roughly 2 F1 points.",
+        "The comparison indicates the proposed supporting-facts supervision method is most likely suboptimal."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_075a1c52887a4c9f"
+      ]
+    },
+    {
+      "id": "MH-002",
+      "question": "In MuSiQue, why is it difficult for a model to perform well on both answerable and unanswerable instances, and what happens to the An and Sp scores of multihop models?",
+      "reference_answer": "Answerable and unanswerable instances are very similar but have different labels, so models that rely on shortcuts struggle to do well on both. For multihop models, An drops by 14–17 points and Sp drops by 33–44 points.",
+      "answer_points": [
+        "Answerable and unanswerable instances are very similar but have different labels.",
+        "Models relying on shortcuts find it difficult to perform well on both types of instances.",
+        "For multihop models, An drops by 14–17 points.",
+        "For multihop models, Sp drops by 33–44 points."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_e0fb9f51077854f7"
+      ]
+    },
+    {
+      "id": "MH-003",
+      "question": "How do HotpotQA and MuSiQue each assess the quality or explainability of their collected data, and what specific evidence does each paper report for that assessment?",
+      "reference_answer": "HotpotQA assesses explainability by collecting the sentences that determine answers as supporting facts, which provide supervision for attention and allow predicted supporting facts to be compared with ground truth. MuSiQue assesses dataset quality through manual validation of 50 random -Full instances, where human-predicted answerability matched the gold label in 45 of 50 cases (90%).",
+      "answer_points": [
+        "HotpotQA collects supporting facts—the sentences that determine answers—to enhance explainability and provide supervision for attention.",
+        "HotpotQA can test explainability by comparing a model's predicted supporting facts with the ground-truth ones.",
+        "MuSiQue manually validated 50 random -Full instances for answerability.",
+        "Human-predicted answerability matched the gold label in 45 of 50 instances, or 90%."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_dc2f0968b75989f5",
+        "ch_02163687d45d6595"
+      ]
+    },
+    {
+      "id": "MH-004",
+      "question": "How does the MuSiQue-Ans dataset compare with HotpotQA and 2Wiki-MultihopQA in terms of difficulty and resistance to cheating, and what does the MuSiQue-Full variant add on top of MuSiQue-Ans?",
+      "reference_answer": "MuSiQue-Ans is more challenging and less cheatable than both HotpotQA and 2Wiki-MultihopQA: it has 3x the human-machine gap and a substantially lower disconnected reasoning (DiRe) score. MuSiQue-Full adds a contrasting-pair variant of about 50K multihop questions, pairing answerable and unanswerable questions by incorporating the notion of insufficient context, and it is even more challenging and harder to cheat on.",
+      "answer_points": [
+        "MuSiQue-Ans is described as more challenging and less cheatable than HotpotQA and 2Wiki-MultihopQA.",
+        "MuSiQue-Ans has 3x the human-machine gap and a substantially lower DiRe score than those two prior datasets.",
+        "MuSiQue-Full contains about 50K multihop questions forming contrasting pairs of answerable and unanswerable questions, using the notion of insufficient context.",
+        "MuSiQue-Full is even more challenging and harder to cheat on than MuSiQue-Ans."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_11e349a2f46ef430"
+      ]
+    },
+    {
+      "id": "MH-005",
+      "question": "In MuSiQue, how does the single-hop model M_s determine whether a MuSiQue-Full question Q has sufficient context, and why is this model not evaluated on HQ?",
+      "reference_answer": "M_s is trained only on single-hop instances and predicts whether each sub-question q_i has sufficient context; for MuSiQue-Full, Q is judged to have sufficient context only if M_s predicts that all q_i have sufficient context. The model is not evaluated on HQ because it requires ground-truth decomposition and intermediate answers, which are unavailable in HQ.",
+      "answer_points": [
+        "M_s is trained only on single-hop instances and predicts sufficiency for each q_i.",
+        "For MuSiQue-Full, Q has sufficient context only when M_s predicts all q_i have sufficient context.",
+        "The model is not evaluated on HQ because HQ lacks ground-truth decomposition and intermediate answers."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_77d8b09724334501"
+      ]
+    },
+    {
+      "id": "MH-006",
+      "question": "How do the question-construction approaches of HotpotQA and MuSiQue differ, and how does MuSiQue's Disconnection Filtering help ensure that its retained 2-hop questions are genuinely multi-hop?",
+      "reference_answer": "HotpotQA uses crowdsourcing: workers are shown multiple supporting Wikipedia documents and asked to write questions requiring reasoning over all of them, and they also supply the supporting facts. MuSiQue instead builds questions by composing single-hop questions, and its Disconnection Filtering keeps only 2-hop questions whose head and tail nodes are both acceptable after model-based filtering. This limits cheatability, helping ensure the retained questions genuinely require both hops.",
+      "answer_points": [
+        "HotpotQA questions are crowdsourced from multiple supporting Wikipedia documents, with workers required to reason over all documents and provide supporting facts.",
+        "MuSiQue constructs multihop questions through single-hop question composition.",
+        "MuSiQue's Disconnection Filtering retains only 2-hop questions for which both the head and tail nodes are acceptable.",
+        "The filtering is intended to limit cheatability while retaining a reasonable dataset size."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_9ee51b5c6a2b88dd",
+        "ch_081b3d192c7a0005"
+      ]
+    },
+    {
+      "id": "MH-007",
+      "question": "For which splits does the MuSiQue results discussion report HQ and 2W performance, and how does Table 5 differ from the other results for -Ans and -Full?",
+      "reference_answer": "HQ and 2W results use the validation set. For -Ans and -Full, Table 5 uses the test set and the other results use the validation set.",
+      "answer_points": [
+        "HQ and 2W results use the validation set.",
+        "For -Ans and -Full, Table 5 uses the test set and the other results use the validation set."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_e36c9d368e4eefc8"
+      ]
+    },
+    {
+      "id": "MH-008",
+      "question": "In MuSiQue's quality assessment, how does the manual validation of the answerability task compare with the evidence about the multihop nature of the dataset, and what does the latter evidence suggest about the MuSiQue condition?",
+      "reference_answer": "The manual validation found that human-predicted answerability matched the gold label in 45 of 50 sampled instances (90%), indicating that the answerability task is high quality. For the multihop assessment, repeating the disconnection filtering with models trained on the final training data would retain 79.0% of tail questions versus 26.5% originally, and 87.7% of head questions versus 74.5% originally. This shows that vastly more questions satisfy the MuSiQue condition than the dataset started with.",
+      "answer_points": [
+        "Manual validation: 45 of 50 instances (90%) matched the gold answerability label.",
+        "Tail-question retention would rise from 26.5% originally to 79.0% under final-data filtering.",
+        "Head-question retention would rise from 74.5% originally to 87.7% under final-data filtering.",
+        "The comparison indicates that vastly more questions satisfy the MuSiQue condition than the dataset started with."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_02163687d45d6595"
+      ]
+    },
+    {
+      "id": "MH-009",
+      "question": "What does MuSiQue call the problem where a model gets the right answer without actually relying on every supporting fact, and what kind of dataset-building strategy does the paper propose to avoid it?",
+      "reference_answer": "MuSiQue calls this Disconnected Reasoning. To avoid it, the paper proposes a bottom-up approach that builds multihop reading comprehension QA datasets by selecting and composing single-hop questions from existing datasets, then applying strict filters so that no sub-question can be answered without first resolving the sub-questions it is connected to.",
+      "answer_points": [
+        "The phenomenon is called Disconnected Reasoning.",
+        "The proposed construction method is bottom-up, composing single-hop questions from existing datasets into multihop questions.",
+        "Stringent filters ensure each sub-question cannot be answered without finding the answers to the connected previous sub-questions.",
+        "The goal is to enforce connected reasoning by design."
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_e84e057a8a461344"
+      ]
+    },
+    {
+      "id": "MH-010",
+      "question": "In MuSiQue's dataset construction pipeline, two multihop questions are considered to overlap if they share any of three kinds of elements. What are those three kinds, and how does the pipeline use this overlap definition to form the train and dev+test splits?",
+      "reference_answer": "Two multihop questions overlap if they share a single-hop question, the answer to any single-hop question, or the associated paragraph to any single-hop question. To minimize overlap, the pipeline greedily selects a subset of a given size that least overlaps with its complement, then removes overlapping questions from the complement to obtain the train set and the dev+test set.",
+      "answer_points": [
+        "Overlap is defined by sharing a single-hop question, an answer to any single-hop question, or an associated paragraph to any single-hop question.",
+        "The pipeline greedily finds a subset of a given size that least overlaps with its complement.",
+        "Overlapping questions are removed from the complement, yielding the train set and the dev+test set."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_91b39fad56768cef"
+      ]
+    },
+    {
+      "id": "MH-011",
+      "question": "In the MuSiQue construction pipeline, how are head nodes filtered, and what criterion determines whether a head question is accepted?",
+      "reference_answer": "Head nodes are the set of all questions that appear at least once as the head of composable 2-hop questions. The set is split into 5-fold train-test splits, and two Longformer-Large models with different seeds are trained per split; each model predicts answers on its corresponding test split, giving two predictions per question. A head question is accepted if the average word overlap (answer F1) between the predicted answers and the answer label is below 0.5.",
+      "answer_points": [
+        "Head nodes are questions appearing at least once as the head of composable 2-hop questions.",
+        "The set is divided into 5-fold train-test splits, with two Longformer-Large models (different seeds) trained per split.",
+        "Each question receives two answer predictions from the models on their corresponding test splits.",
+        "A head question is accepted when the average answer F1 overlap with the answer label is less than 0.5."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_b6b42b9c545528b3"
+      ]
+    },
+    {
+      "id": "MH-012",
+      "question": "Which five English Wikipedia-based datasets supply the initial single-hop questions in MuSiQue, and what three fields constitute each input instance?",
+      "reference_answer": "The sources are SQuAD, Natural Questions, MLQA (en-en), T-REx and Zero Shot RE. Each instance contains the question, its associated paragraph and the answer.",
+      "answer_points": [
+        "The sources are SQuAD, Natural Questions, MLQA (en-en), T-REx and Zero Shot RE.",
+        "Each instance contains the question, its associated paragraph and the answer."
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_107fe17e8b602ee1"
+      ]
+    },
+    {
+      "id": "MH-013",
+      "question": "According to the HotpotQA paper, what limitation do existing multi-hop datasets such as QAngaroo and COMPLEXWEBQUESTIONS have, and how does MuSiQue's introduction characterize its own dataset relative to HotpotQA in terms of difficulty and cheatability?",
+      "reference_answer": "The HotpotQA paper notes that existing multi-hop datasets like QAngaroo and COMPLEXWEBQUESTIONS are built from existing knowledge bases, so they are constrained by the KB schema and their question and answer diversity is inherently limited. MuSiQue's introduction states that its MuSiQue-Ans dataset is more challenging and less cheatable than HotpotQA, with 3x the human-machine gap and a substantially lower disconnected reasoning (DiRe) score.",
+      "answer_points": [
+        "QAngaroo and COMPLEXWEBQUESTIONS are constructed using existing knowledge bases",
+        "They are constrained by the KB schema, limiting question and answer diversity",
+        "MuSiQue-Ans is described as more challenging and less cheatable than HotpotQA",
+        "MuSiQue-Ans has 3x the human-machine gap and a substantially lower DiRe score than HotpotQA"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_98efb7609dc2c673",
+        "ch_11e349a2f46ef430"
+      ]
+    },
+    {
+      "id": "MH-014",
+      "question": "In MuSiQue, what does q_i^{m_j} mask, and which of the two masked examples Q2 and Q2′ can still be answered without A1?",
+      "reference_answer": "The mention of answer a_j in subquestion q_i is masked. Q2 remains answerable without A1, but Q2′ does not.",
+      "answer_points": [
+        "The mention of answer a_j in subquestion q_i is masked.",
+        "Q2 remains answerable without A1, but Q2′ does not."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_ce4ac2854e93b59d"
+      ]
+    },
+    {
+      "id": "MH-015",
+      "question": "In MuSiQue's dataset construction pipeline, what are the maximum total question lengths for 2-hop, 3-hop, and 4-hop questions, and what is the maximum length of an individual single-hop question?",
+      "reference_answer": "In MuSiQue, individual single-hop questions are limited to at most 10 tokens. The total question length is capped at 15 tokens for 2-hop and 3-hop questions, and at 20 tokens for 4-hop questions.",
+      "answer_points": [
+        "Single-hop questions are limited to ≤ 10 tokens.",
+        "Total length for 2-hop and 3-hop questions is ≤ 15 tokens.",
+        "Total length for 4-hop questions is ≤ 20 tokens."
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_c11d7eef7319b780"
+      ]
+    },
+    {
+      "id": "MH-016",
+      "question": "In MuSiQue, what does the ablation of Reduced train-test Leakage (RL) reveal about the cheatability of a dataset built with a random train/validation/test split, and how does HotpotQA's use of yes/no comparison questions address a related weakness in multi-hop question design?",
+      "reference_answer": "Without careful splitting, MuSiQue's RL ablation shows the dataset becomes highly solvable by multihop models (An=87.3), and much of that score is also achieved by artifact-based models such as 1-para (An=85.1) and C-only (An=69.5), revealing high cheatability. HotpotQA introduces yes/no comparison questions because some comparison questions can be answered from only one article; a yes/no question such as whether two entities are from the same country requires reasoning over both paragraphs.",
+      "answer_points": [
+        "The RL ablation uses a random train/validation/test split and shows high solvability by multihop models (An=87.3).",
+        "Artifact-based models also score highly on that split: 1-para (An=85.1) and C-only (An=69.5), revealing high cheatability.",
+        "HotpotQA adds yes/no comparison questions to complement comparison questions that may be answerable from only one article.",
+        "A yes/no comparison question can require reasoning over both paragraphs, as in asking whether two entities are from the same country."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_6c81afcf7d211f4e",
+        "ch_3385faa36bdd90a9"
+      ]
+    },
+    {
+      "id": "MH-017",
+      "question": "In the MuSiQue paper, the authors re-implement a strong RNN-based baseline and report its answer F1 on the full HotpotQA validation set. How does that score compare with the score reported by Yang et al. (2018), and what does the HotpotQA paper say happens to the gap between the baseline model and crowd workers when distractor paragraphs are present?",
+      "reference_answer": "The re-implemented RNN baseline reaches 64.0 answer F1 on the full HotpotQA validation set, which is higher than the 58.3 reported by Yang et al. (2018). In HotpotQA, when distractor paragraphs are present, the performance gap between the baseline model and crowd workers on both supporting-fact finding and answering is enlarged to about 30% for both EM and F1.",
+      "answer_points": [
+        "The re-implemented RNN baseline achieves 64.0 answer F1 on the full HotpotQA validation set.",
+        "Yang et al. (2018) reported 58.3 answer F1, so the re-implementation performs better.",
+        "With distractor paragraphs present, the baseline–crowd-worker gap on both tasks grows to about 30% for EM and F1."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_cd57e89e669187f8",
+        "ch_3f4c8b7186b6defb"
+      ]
+    },
+    {
+      "id": "MH-018",
+      "question": "How does MuSiQue's construction pipeline ensure that the bridge entity linking its two single-hop questions is the same entity, and how does that bridge-based composition relate to the chain-reasoning question type analyzed in HotpotQA?",
+      "reference_answer": "MuSiQue requires the first answer to be a named entity mentioned in the second question, then verifies the two mentions refer to the same entity using three checks: matching SpaCy entity types, identical first Wikipedia search results, and the same output from a state-of-the-art Wikification model. This mirrors HotpotQA's chain-reasoning type, where the reader must first identify a bridge entity before the second hop can be answered by filling in that bridge.",
+      "answer_points": [
+        "MuSiQue requires a1 to be a named entity also mentioned in q2, with a2 absent from q1 and p1 different from p2.",
+        "MuSiQue checks entity identity via matching SpaCy entity types, identical first Wikipedia search results, and the same Wikification-model result.",
+        "HotpotQA reports that 42% of sampled questions require chain reasoning, where a bridge entity must be identified before the second hop can be answered.",
+        "HotpotQA notes that such questions can be decomposed into consecutive single-hop questions."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_a1e09f57b5a19407",
+        "ch_4ffcdc25fc842f5e"
+      ]
+    },
+    {
+      "id": "MH-019",
+      "question": "In the HotpotQA baseline model, how is strong supervision over supporting facts incorporated into the end-to-end architecture, and how is it trained alongside the question answering task?",
+      "reference_answer": "For each sentence, the model concatenates the self-attention layer's outputs at the first and last positions and feeds them to a binary linear classifier that predicts the probability that the sentence is a supporting fact. The classifier is trained by minimizing a binary cross-entropy loss, which is jointly optimized with the normal question answering objective in a multi-task learning setting, with both tasks sharing the same low-level representations.",
+      "answer_points": [
+        "Concatenate the self-attention outputs at the first and last positions for each sentence",
+        "Use a binary linear classifier to predict the probability that the sentence is a supporting fact",
+        "Minimize a binary cross-entropy loss for the classifier",
+        "Jointly optimize this objective with the question answering objective in a multi-task setting, sharing the same low-level representations"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_c9f21183c0c0db2e"
+      ]
+    },
+    {
+      "id": "MH-020",
+      "question": "In MuSiQue, when constructing multihop questions to enforce connected reasoning, what condition should the probability r of answering the end question without using predecessor outputs satisfy relative to p and k, and why?",
+      "reference_answer": "The construction should ensure r << p and, in particular, r < p^k. This makes the shortcut of answering only the final step less likely to succeed than correctly performing all k reasoning steps, which succeed with probability at most p^k, so models have an incentive to perform every step.",
+      "answer_points": [
+        "Require r << p and specifically r < p^k.",
+        "Correctly performing all k steps succeeds with probability at most p^k.",
+        "Answering only the end question without predecessor outputs can succeed with probability as much as r, which does not decrease with k.",
+        "The condition incentivizes models to perform all k reasoning steps rather than cheat."
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_ff096cb044ab75e5"
+      ]
+    },
+    {
+      "id": "MH-021",
+      "question": "How does MuSiQue test dependence on context and preceding answers in condition (2), and how does the HotpotQA full-wiki baseline select its final reading context?",
+      "reference_answer": "For every node, the model must fail without context. For every edge, it must fail with context when the predecessor answer mention is masked. HotpotQA filters with an inverted index to at most 5,000 paragraphs and uses bigram TF-IDF to select the top ten.",
+      "answer_points": [
+        "For every node, the model must fail without context. For every edge, it must fail with context when the predecessor answer mention is masked.",
+        "HotpotQA filters with an inverted index to at most 5,000 paragraphs and uses bigram TF-IDF to select the top ten."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_0e97cb2518b5276f",
+        "ch_52253a087b538a0a"
+      ]
+    },
+    {
+      "id": "MH-022",
+      "question": "Apply the MuSiQue-Ans prediction format to this question about the HotpotQA excerpt. When was Mother Love Bone’s debut album actually released relative to Andrew Wood’s death? Specify both output types and their values.",
+      "reference_answer": "The outputs are the answer and the supporting paragraphs. The album was released a few months after Wood died. The support is paragraph B, Mother Love Bone, sentences 7 and 8.",
+      "answer_points": [
+        "The outputs are the answer and the supporting paragraphs.",
+        "The album was released a few months after Wood died. The support is paragraph B, Mother Love Bone, sentences 7 and 8."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_293bb8eeeda89465",
+        "ch_2d5e8fcb461fea91"
+      ]
+    },
+    {
+      "id": "MH-023",
+      "question": "In HotpotQA's dataset analysis, what share of the sampled questions need chain reasoning, and what does that kind of reasoning require the reader to do?",
+      "reference_answer": "42% of the sampled questions require chain reasoning. For these, the reader must first identify a bridge entity before the second hop can be answered by filling in that bridge.",
+      "answer_points": [
+        "42% of sampled questions require chain reasoning (Type I)",
+        "The reader must first identify a bridge entity",
+        "The second hop is answered by filling in the bridge entity"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_4ffcdc25fc842f5e"
+      ]
+    },
+    {
+      "id": "MH-024",
+      "question": "In HotpotQA, why does the full-wiki setting hurt bridge-entity questions much more than comparison questions, and how does MuSiQue's reported human–model gap for supporting-paragraph identification compare with the datasets it is compared against?",
+      "reference_answer": "In HotpotQA, comparison questions usually mention both entities, which makes retrieval easier, whereas bridge-entity questions require retrieving both entities and therefore suffer more in the full-wiki setting. In MuSiQue, the -Ans variant has a 14-point human–model gap for supporting-paragraph identification, while the other compared datasets have already surpassed the human score.",
+      "answer_points": [
+        "HotpotQA comparison questions usually contain both entities, reducing retrieval difficulty.",
+        "HotpotQA bridge-entity questions require retrieving both entities, so their performance drops significantly in the full-wiki setting.",
+        "MuSiQue's -Ans variant has a 14-point human–model gap for supporting-paragraph identification.",
+        "For the other compared datasets, supporting-paragraph identification has surpassed the human score."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_d1fbfdad7eb4a2ea",
+        "ch_4d8a51e00c999d31"
+      ]
+    },
+    {
+      "id": "MH-025",
+      "question": "In HotpotQA's dataset analysis, what does the comparison between the overall estimate and the 100-example sample from train-medium and train-hard combined suggest about the prevalence of single-hop and unanswerable questions?",
+      "reference_answer": "Both estimates are low and consistent: the overall estimate puts single-hop questions at about 6% and unanswerable ones at about 2%, while the 100-example sample from train-medium and train-hard combined found 2% single-hop and 2% unanswerable. This suggests that such questions are rare in HotpotQA, though the single-hop share is somewhat lower in the sampled subset.",
+      "answer_points": [
+        "Overall estimate: about 6% of sampled questions are answerable with one of the two paragraphs, and about 2% are unanswerable.",
+        "In the 100-example sample from train-medium and train-hard combined, single-hop questions are 2% and unanswerable questions are 2%.",
+        "Both figures indicate that single-hop and unanswerable questions are uncommon, with the single-hop proportion lower in the sampled subset."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_c79f42d62312d96d"
+      ]
+    },
+    {
+      "id": "MH-026",
+      "question": "How do the data-collection approaches described for HotpotQA and MuSiQue differ in what they use to make the resulting dataset harder to cheat?",
+      "reference_answer": "HotpotQA curates Wikipedia categories and manually checks sampled paragraph pairs to ensure they can support multi-hop questions, while also using bonus structures to motivate higher-quality, more efficient worker output. MuSiQue instead builds questions through a single-hop question composition pipeline, producing mixed hops, multiple reasoning-graph types, and unanswerable subquestions that make the dataset more challenging and less cheatable.",
+      "answer_points": [
+        "HotpotQA manually curates 591 Wikipedia categories and checks sampled paragraph pairs for whether a multi-hop question can be asked.",
+        "HotpotQA uses bonus structures to incentivize higher-quality and more efficient crowd-worker output.",
+        "MuSiQue uses a single-hop question composition pipeline that yields mixed hops, multiple reasoning-graph types, and unanswerable subquestions.",
+        "MuSiQue states that these pipeline outputs make the dataset more challenging and less cheatable."
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_dd3edd2efde2be6d",
+        "ch_51093e0f1e2b5c41"
+      ]
+    },
+    {
+      "id": "MH-027",
+      "question": "In MuSiQue's analysis of harder distractors (step 7), the authors create four variations of the -Ans setting. What two dimensions do these variations change, and what is the difference between the \"Full wikipedia\" (FW) and \"positive distractors\" (PD) settings?",
+      "reference_answer": "The four variations change two dimensions: the number of distractors (10 or 20 paragraphs) and the source of the distractors. FW draws distractors from full Wikipedia, while PD uses gold context paragraphs from the good single-hop questions from step 1, which are likely to appear as supporting (positive) paragraphs in the final dataset.",
+      "answer_points": [
+        "The variations differ in the number of distractors: 10 paragraphs versus 20 paragraphs.",
+        "The variations also differ in the source of the distractors: Full wikipedia (FW) versus gold context paragraphs from good single-hop questions from step 1.",
+        "PD is called positive distractors because those paragraphs are likely to appear as supporting (positive) paragraphs in the final dataset."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_5ca2e75f4d10b646"
+      ]
+    },
+    {
+      "id": "MH-028",
+      "question": "According to the HotpotQA paper, why do earlier QA datasets that rely only on distant supervision make it hard for models to learn the underlying reasoning process and produce explainable predictions, and how does HotpotQA's design address this limitation?",
+      "reference_answer": "Because distant supervision tells a system only the answer, not which supporting facts lead to it, models struggle to learn the reasoning process and make explainable predictions. HotpotQA addresses this by providing strong supervision about the text from which the answer is derived, guiding systems toward meaningful and explainable reasoning over multiple documents in natural language.",
+      "answer_points": [
+        "Distant supervision reveals only the answer, not the supporting facts that lead to it.",
+        "This makes it difficult for models to learn the underlying reasoning process and make explainable predictions.",
+        "HotpotQA provides strong supervision about the text from which the answer is derived.",
+        "HotpotQA requires reasoning over multiple documents in natural language without being constrained to an existing knowledge base or schema."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_e6dc2e05b8aee2d9"
+      ]
+    },
+    {
+      "id": "MH-029",
+      "question": "Why does MuSiQue build multihop questions bottom-up from single-hop questions, and what does the paper report as the resulting advantage over earlier datasets?",
+      "reference_answer": "Building bottom-up from single-hop questions lets the authors systematically explore many multihop candidates and control which questions get composed. This controlled process reduces reasoning shortcuts, minimizes train-test leakage, and adds harder distractors, yielding a dataset with a larger human-model gap and less susceptibility to disconnected reasoning than previous datasets.",
+      "answer_points": [
+        "Bottom-up composition enables systematic exploration of a large space of multihop candidates and greater control over which questions are composed.",
+        "The controlled process reduces potential reasoning shortcuts, minimizes train-test leakage, and includes harder distractor contexts.",
+        "The resulting dataset has a substantially higher human-model gap and is significantly less cheatable via disconnected reasoning than previous datasets."
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_16c1efce4be8970f"
+      ]
+    },
+    {
+      "id": "MH-030",
+      "question": "In the MuSiQue paper's dataset comparison, how many training instances do MuSiQue-Ans, HotpotQA (HQ), and 2WikiMultihopQA (2W) each have, and how are the training sets made equal in size for the experiments?",
+      "reference_answer": "MuSiQue-Ans has 20K training instances, HQ has 90K, and 2W has 167K. For a fair comparison, 20K instances are randomly sampled from each of HQ and 2W, yielding HQ-20k and 2W-20k, so all experiments use equal-sized training sets.",
+      "answer_points": [
+        "MuSiQue-Ans: 20K training instances",
+        "HQ: 90K training instances; 2W: 167K training instances",
+        "20K instances are randomly sampled from HQ and 2W to form HQ-20k and 2W-20k",
+        "The sampling makes training sets equal-sized for fair comparison"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_df1fb6af7564b1f6"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_075a1c52887a4c9f": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 5.2 Results",
+      "page_start": 7,
+      "text_sha1": "39cb01d1a3a9fc344c7ca7c3c35539eae25a5d97"
+    },
+    "ch_e0fb9f51077854f7": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 8.1 MuSiQue is a Challenging Dataset",
+      "page_start": 10,
+      "text_sha1": "012e01423d6a1ec8f076f1a8e4a5b8b87febd934"
+    },
+    "ch_dc2f0968b75989f5": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 2 Data Collection",
+      "page_start": 2,
+      "text_sha1": "005f78b1ade22297d35f74aec5349d87a74c3b7d"
+    },
+    "ch_02163687d45d6595": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 6 Dataset Quality Assessment",
+      "page_start": 7,
+      "text_sha1": "a25c812275f4ca18d138670ff0e5ab8f4ef9fb60"
+    },
+    "ch_11e349a2f46ef430": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 1 Introduction",
+      "page_start": 1,
+      "text_sha1": "52b1a2788b8ab778c8282cd0b3ea1cb0af0f8348"
+    },
+    "ch_77d8b09724334501": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 7.2 Models",
+      "page_start": 9,
+      "text_sha1": "f41a148315beab1438022697fb44e5b0fc0ff3e8"
+    },
+    "ch_9ee51b5c6a2b88dd": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 1 Introduction",
+      "page_start": 1,
+      "text_sha1": "47801931202403b02a795988bdcef4853f0f8541"
+    },
+    "ch_081b3d192c7a0005": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 5,
+      "text_sha1": "6b8e4345c311a1dd11d821753b4433e20ec3d9e7"
+    },
+    "ch_e36c9d368e4eefc8": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 8 Empirical Findings",
+      "page_start": 9,
+      "text_sha1": "81a82cab9318f2776662de76b5ddf88f693040e0"
+    },
+    "ch_e84e057a8a461344": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 1 Introduction",
+      "page_start": 1,
+      "text_sha1": "9db9ee16ca977388b70d36386cfd7148a52eb94a"
+    },
+    "ch_91b39fad56768cef": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 6,
+      "text_sha1": "e02eaeacd2c7cda941c349e26e935d4628e6d60c"
+    },
+    "ch_b6b42b9c545528b3": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 5,
+      "text_sha1": "c589df4a539c473138f6c60a4eb377da47337fcf"
+    },
+    "ch_107fe17e8b602ee1": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup>",
+      "page_start": 4,
+      "text_sha1": "b085e2ddd34c37db4169994b22a49b6e02b24e98"
+    },
+    "ch_98efb7609dc2c673": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 1 Introduction",
+      "page_start": 0,
+      "text_sha1": "7ca7e37a834f9cb9224175eb56dc9b8ff36f12c7"
+    },
+    "ch_ce4ac2854e93b59d": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 4.2 Ensuring Connected Reasoning",
+      "page_start": 3,
+      "text_sha1": "d91bc7c2022cad9c58ef0bc274b19d8963a2fb52"
+    },
+    "ch_c11d7eef7319b780": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 5,
+      "text_sha1": "3bd71bcbb33377f6293d600637071973d2c0a545"
+    },
+    "ch_6c81afcf7d211f4e": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 8.2 Dataset Construction Steps are Valuable",
+      "page_start": 10,
+      "text_sha1": "240d58a99ec11d629bf7545a56f89f02a95deca0"
+    },
+    "ch_3385faa36bdd90a9": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 2 Data Collection",
+      "page_start": 2,
+      "text_sha1": "3cc0c13780c2921c55d210f37071a58e87f38fa4"
+    },
+    "ch_cd57e89e669187f8": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 7.2 Models",
+      "page_start": 9,
+      "text_sha1": "b72bf99e696d1f073e8810b0b408687cf2125e28"
+    },
+    "ch_3f4c8b7186b6defb": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 5.3 Establishing Human Performance",
+      "page_start": 8,
+      "text_sha1": "5ddc262021b093147c829019d84bd0f227dd58ba"
+    },
+    "ch_a1e09f57b5a19407": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 4,
+      "text_sha1": "c2111cd989697ec56ad1fa45bd1cff69466cd017"
+    },
+    "ch_4ffcdc25fc842f5e": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 4 Dataset Analysis",
+      "page_start": 4,
+      "text_sha1": "92be8c13e161013d13ba534b6dfcebd07da5c152"
+    },
+    "ch_c9f21183c0c0db2e": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 5.1 Model Architecture and Training",
+      "page_start": 5,
+      "text_sha1": "045d24ed74ebd61de060652af14f7b7762f78955"
+    },
+    "ch_ff096cb044ab75e5": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 3 Multihop Reasoning Desiderata",
+      "page_start": 2,
+      "text_sha1": "22603c266c8cbab94de3b07fed04f5b3af86a7a6"
+    },
+    "ch_0e97cb2518b5276f": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 4.3 Reading Comprehension Setting",
+      "page_start": 4,
+      "text_sha1": "34bf7d5666565e1ed65b0caecf7696a5756cf93c"
+    },
+    "ch_52253a087b538a0a": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 5.2 Results",
+      "page_start": 6,
+      "text_sha1": "f91d5f59067babfe3dfe3b6146b58e77964223e9"
+    },
+    "ch_293bb8eeeda89465": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "",
+      "page_start": 0,
+      "text_sha1": "adbd898c58ff8fdd14acb7f69611e7f9edada559"
+    },
+    "ch_2d5e8fcb461fea91": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 7.1 Datasets",
+      "page_start": 8,
+      "text_sha1": "068e220c4079aeccebdcf25a1f3b009e69c2aeeb"
+    },
+    "ch_d1fbfdad7eb4a2ea": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 5.2 Results",
+      "page_start": 7,
+      "text_sha1": "2278a323b12e2c3becd40f1e282725d731c78c4f"
+    },
+    "ch_4d8a51e00c999d31": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 8.1 MuSiQue is a Challenging Dataset",
+      "page_start": 9,
+      "text_sha1": "e6ddf6cf099440bf42a02d03e00c8e06903cd290"
+    },
+    "ch_c79f42d62312d96d": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 4 Dataset Analysis",
+      "page_start": 5,
+      "text_sha1": "9a53461488fb74b34256217b27756b0efdd0db25"
+    },
+    "ch_dd3edd2efde2be6d": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > A.2 Further Data Collection Details",
+      "page_start": 10,
+      "text_sha1": "e5eb3ad8c937c6f79a37cb5a1ab050fa3111bd39"
+    },
+    "ch_51093e0f1e2b5c41": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 5 Dataset Construction Pipeline",
+      "page_start": 7,
+      "text_sha1": "a404891cdf816b2bb690806a21462a276a2236ce"
+    },
+    "ch_5ca2e75f4d10b646": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 8.2 Dataset Construction Steps are Valuable",
+      "page_start": 11,
+      "text_sha1": "8e925bb1020b2c43cce8b97a505427626796671e"
+    },
+    "ch_e6dc2e05b8aee2d9": {
+      "doc_id": "746aba0bd34ef684",
+      "doc_filename": "HotpotQA_D18-1259.pdf",
+      "heading_path": "HOTPOTQA: A Dataset for Diverse, Explainable Multi-hop Question Answering > 1 Introduction",
+      "page_start": 1,
+      "text_sha1": "ab95783e97d90a5f6f7805bcb92ee54a7383c72a"
+    },
+    "ch_16c1efce4be8970f": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup>",
+      "page_start": 11,
+      "text_sha1": "ac88d4a360769207bf04c70b5b0ef9c1e88b7b52"
+    },
+    "ch_df1fb6af7564b1f6": {
+      "doc_id": "abed3ae6dd189bb3",
+      "doc_filename": "MuSiQue_2022_tacl-1.31.pdf",
+      "heading_path": "MuSiQue: Multihop Questions via Single-hop Question Composition Harsh Trivedi<sup>\u0005</sup> Niranjan Balasubramanian<sup>\u0005</sup> Tushar Khot<sup>†</sup> Ashish Sabharwal<sup>†</sup> > 7.1 Datasets",
+      "page_start": 7,
+      "text_sha1": "2bccea1956eeb5a69f7a445b96b93f69da882c8c"
+    }
+  },
+  "review": {
+    "previous_revision": "2026-12-27.1",
+    "changed_ids": [
+      "MH-007",
+      "MH-012",
+      "MH-014",
+      "MH-020",
+      "MH-021",
+      "MH-022"
+    ]
+  }
+}

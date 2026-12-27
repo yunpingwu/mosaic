@@ -1,0 +1,941 @@
+{
+  "schema": 1,
+  "kb_key": "dev_printer",
+  "kb_name": "设备手册-打印机",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-27T06:17:29+00:00",
+  "questions": [
+    {
+      "id": "PRN-001",
+      "question": "在 M3070 系列设备上需要输入文本时，应该怎样逐个选择并输入字符？如果输错了字符，又该如何删除？",
+      "reference_answer": "按住或反复按 a 或 b，在可用字符列表中（数字、大小写字母、空格及符号）选择所需字符；显示目标字符后按“确认”，再输入下一个字符。若输错，按“清除/返回”删除该字符。",
+      "answer_points": [
+        "按住或反复按 a 或 b 在字符列表中选择字符",
+        "显示所需字符后按“确认”，然后输入下一个字符",
+        "按“清除/返回”删除输错的字符"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_db2d6cbab433b6fe"
+      ]
+    },
+    {
+      "id": "PRN-002",
+      "question": "Mac 上用 TextEdit 往 M3070 打印时，找不到纸张尺寸和方向。在哪展开更多设置，纸张类型又去哪儿选？",
+      "reference_answer": "在 Apple TextEdit 等应用程序中点击“文件”菜单并选择“打印”，选择 Githon MXXXX 打印机；如需更多页面设置，点击“显示详细信息”。随后在“纸张大小”弹出菜单选择所需纸张大小，选择相应的打印方向，再点击“应用程序”弹出菜单并选择“打印设置”，在“介质类型”弹出菜单中选好正在使用的纸张类型，最后点击“打印”。",
+      "answer_points": [
+        "在应用程序中点击“文件”菜单并选择“打印”，再选择 Githon MXXXX 打印机",
+        "点击“显示详细信息”以设定更多页面设置选项",
+        "通过“纸张大小”弹出菜单选择纸张大小，并选择相应的打印方向",
+        "点击“应用程序”弹出菜单选择“打印设置”，再在“介质类型”弹出菜单选择纸张类型"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_22a9ed57f2c01a6b"
+      ]
+    },
+    {
+      "id": "PRN-003",
+      "question": "Z2 打印机固件更新完成后，如果想查看型号名、墨粉余量、废墨粉和打印总页数这些基本信息，应该怎么操作？",
+      "reference_answer": "在打印机就绪状态下，2秒内连续按3次电源键，看到电源键绿色灯闪烁即表示任务设置成功，打印机会自动打印帮助信息页，从中可查看型号名、墨粉余量、废墨粉和打印总页数。",
+      "answer_points": [
+        "在打印机就绪状态下操作",
+        "2秒内连续按3次电源键",
+        "电源键绿色灯闪烁表示任务设置成功",
+        "打印机会自动打印帮助信息页，可查看型号名、墨粉余量、废墨粉和打印总页数"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_8dfda45dc19895d1"
+      ]
+    },
+    {
+      "id": "PRN-004",
+      "question": "按联想鲸鱼系列手册，为什么不宜让打印机和空调等大功率电器共用电路？如果打印时突然出现怪味或异常声响，应按什么顺序处理？",
+      "reference_answer": "与这些大功率电器共用同一电路可能导致电路过载，甚至引发火灾。设备发出异味或不正常的噪音时，应立即关闭设备，从交流电源插座拔下交流电源插头，并致电产品服务热线。",
+      "answer_points": [
+        "与大功率电器共用同一电路可能导致电路过载，甚至导致火灾",
+        "设备发出异味或不正常的噪音时，应立即关闭设备",
+        "从交流电源插座拔下交流电源插头",
+        "致电产品服务热线"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_41c6484d62444e27"
+      ]
+    },
+    {
+      "id": "PRN-005",
+      "question": "M3070 的说明里同时出现 32℃ 和 35℃，哪一个对应打印质量，哪一个是安全使用的上限？",
+      "reference_answer": "为确保高质量打印，建议的最高环境温度为 32°C；安全使用本设备的最高环境温度为 35°C。",
+      "answer_points": [
+        "建议的最高环境温度为 32°C，目的是确保高质量打印",
+        "安全使用本设备的最高环境温度为 35°C",
+        "两个温度数值不同，需区分“建议”与“安全使用”两种限定"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_7ff7c1e28272739a"
+      ]
+    },
+    {
+      "id": "PRN-006",
+      "question": "M3070 在 Windows 上使用 ControlCenter4。想先修改设备的“扫描到文件”操作，再在高级模式保存一份需要密码才能打开的 PDF，分别在哪儿改？",
+      "reference_answer": "从设备设置进入设备扫描设置，选扫描到文件的选项卡并修改确认。高级模式文件类型选加密 PDF，设置密码，扫描位置选文件夹并指定保存目录。",
+      "answer_points": [
+        "从设备设置进入设备扫描设置，选扫描到文件的选项卡并修改确认",
+        "高级模式文件类型选加密 PDF，设置密码，扫描位置选文件夹并指定保存目录"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_c5a38ef54603ea18",
+        "ch_6cb832cf0fbb6fc7"
+      ]
+    },
+    {
+      "id": "PRN-007",
+      "question": "在 Windows 电脑上，想改一下 M3070 系列打印机扫描键的“扫描到”设置，应该怎么操作？",
+      "reference_answer": "先点击任务栏中的 ControlCenter4 图标并打开，进入“设备设置”选项卡，点击“设备扫描设置”按钮；在弹出的对话框中点击要修改的“扫描到”操作选项卡（图像、OCR、电子邮件或文件），按需更改设置后点击确定。",
+      "answer_points": [
+        "打开任务栏中的 ControlCenter4 图标",
+        "进入设备设置选项卡并点击设备扫描设置按钮",
+        "在对话框中选择图像、OCR、电子邮件或文件选项卡修改设置",
+        "点击确定保存更改"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_c5a38ef54603ea18"
+      ]
+    },
+    {
+      "id": "PRN-008",
+      "question": "在 Mac 的 TextEdit 给 M3070 系列打印，想改纸张大小又想强制走指定纸盒。两个选项分别在哪？手动进纸槽还有一张纸时会先用哪儿的纸？",
+      "reference_answer": "文件菜单选打印和对应打印机，按需显示详细信息，在纸张大小菜单选择尺寸。从应用程序菜单进入打印设置，在纸张来源选择纸盒，若手动进纸槽有纸则会自动从该槽进纸。",
+      "answer_points": [
+        "文件菜单选打印和对应打印机，按需显示详细信息，在纸张大小菜单选择尺寸",
+        "从应用程序菜单进入打印设置，在纸张来源选择纸盒，若手动进纸槽有纸则会自动从该槽进纸"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_22a9ed57f2c01a6b",
+        "ch_6db57753b0f359e1"
+      ]
+    },
+    {
+      "id": "PRN-010",
+      "question": "在 M3070 系列打印机上，如果想先查看内置（常驻）字体的效果再决定用哪种字体，应该怎样操作？在最后一步需要选择哪两个选项之一？",
+      "reference_answer": "按功能键，用 a 或 b 显示[打印]并按确认，再依次选择[打印选项]和[内置字体]并按确认；随后在[HP LaserJet]或[BR-Script 3]中选择其一，最后按停止/退出。",
+      "answer_points": [
+        "按功能键，用 a 或 b 显示[打印]并按确认",
+        "依次选择[打印选项]和[内置字体]并按确认",
+        "在[HP LaserJet]或[BR-Script 3]中选择其一",
+        "最后按停止/退出"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_76cf64372f580f7d"
+      ]
+    },
+    {
+      "id": "PRN-011",
+      "question": "在 M3070 系列打印机上使用身份证复印功能时，M3070/M3075 与 M3070W/M3070D/M3075D/M3070DW/M3070DNA/M3075DNA/M3078DNA/M3070DWA/M3070DHF/M3070DXF 在启动该功能时的操作有什么不同？",
+      "reference_answer": "M3070/M3075 直接按“身份证复印”即可启动该功能；而 M3070W/M3070D/M3075D/M3070DW/M3070DNA/M3075DNA/M3078DNA/M3070DWA/M3070DHF/M3070DXF 需要先按“身份证复印/选项”，再用 a 或 b 选择[身份证复印]并按确认。",
+      "answer_points": [
+        "M3070/M3075：直接按“身份证复印”",
+        "M3070W/M3070D/M3075D/M3070DW/M3070DNA/M3075DNA/M3078DNA/M3070DWA/M3070DHF/M3070DXF：按“身份证复印/选项”",
+        "后一组需用 a 或 b 选择[身份证复印]并按确认"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_a602097dc5e45b40"
+      ]
+    },
+    {
+      "id": "PRN-012",
+      "question": "联想 Z35 想打开双面打印，选纸时只有哪些尺寸合适？还要在打印机特性里选哪种翻页方向？",
+      "reference_answer": "只有 A4 和 Letter 两种纸张尺寸支持开启双面打印。在打印机特性中勾选双面打印选项后，需要选择长边翻页或短边翻页。",
+      "answer_points": [
+        "仅支持 A4、Letter 纸张尺寸开启双面打印",
+        "在打印机特性中选择双面打印选项框",
+        "翻页方式可选长边翻页或短边翻页"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_af8f08d8f5f16c35"
+      ]
+    },
+    {
+      "id": "PRN-013",
+      "question": "M3070 系列无线网络使用 WPA2-PSK 和 AES 时，预共享密钥最短和最长分别可以有多少个字符？",
+      "reference_answer": "预共享密钥（PSK）的长度应介于 8 至 63 个字符之间。",
+      "answer_points": [
+        "使用 WPA-PSK/WPA2-PSK 并采用 TKIP 或 AES",
+        "预共享密钥（PSK）长度介于 8 至 63 个字符之间"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_0778fdf17dfe604c"
+      ]
+    },
+    {
+      "id": "PRN-014",
+      "question": "用手机端“智享家”App给联想海豚打印机配置网络时，需要按什么顺序操作？如果App扫描不到打印机或连接失败，应该怎样处理？",
+      "reference_answer": "先保持手机连接无线网络并开启蓝牙，打开智享家App登录联想账号，点击“+”号选择添加设备；待App扫描到打印机后，点击设备卡片进行连接，并按界面指引完成配网。若未发现打印机或连接失败，则重置网络后再次配置。",
+      "answer_points": [
+        "保持手机连接无线网络并开启蓝牙",
+        "打开智享家App登录联想账号，点击“+”号选择添加设备",
+        "扫描到打印机后点击设备卡片连接，并按界面指引完成配网",
+        "未发现打印机或连接失败时，重置网络后再次配置"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_2feec074ff6e0707"
+      ]
+    },
+    {
+      "id": "PRN-016",
+      "question": "按 M3070 系列手册，在个人无线网络中，WEP、TKIP 和 AES 三种加密方式分别有什么特点？如果要用 IEEE 802.11n 连接无线网络，应如何选择加密方式？",
+      "reference_answer": "WEP 使用有线等效加密，发送和接收数据时带有安全密钥；TKIP 提供融合信息完整性检查和密钥更新机制的每包密钥；AES 通过对称密钥加密提供更强的数据保护。IEEE 802.11n 不支持 WEP 或 TKIP，若要使用 IEEE 802.11n 连接无线网络，建议选择 AES。",
+      "answer_points": [
+        "WEP 使用有线等效加密，发送和接收数据带有安全密钥",
+        "TKIP 提供融合信息完整性检查和密钥更新机制的每包密钥",
+        "AES 通过对称密钥加密提供更强的数据保护",
+        "IEEE 802.11n 不支持 WEP 或 TKIP，建议选择 AES"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_28e60256c7ce5315"
+      ]
+    },
+    {
+      "id": "PRN-017",
+      "question": "在 M7268 系列打印机的设置页签中，如果要修改 Bonjour（mDNS）的主机名和打印机名，应该怎么操作？",
+      "reference_answer": "进入“设置”页签，找到“Bonjour（mDNS）设置”，在其中修改主机名和打印机名；修改完成后点击“应用”按钮，即可将修改内容设置到打印机。",
+      "answer_points": [
+        "进入“设置”页签",
+        "通过“Bonjour（mDNS）设置”修改主机名和打印机名",
+        "修改完成后点击“应用”按钮使设置生效"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_de8d44370f0067be"
+      ]
+    },
+    {
+      "id": "PRN-018",
+      "question": "华为擎云 P5 要把两页原稿缩到一张纸上再印多套，份数和每张复印页数怎么区分？不改设置时浓度和比例是什么？",
+      "reference_answer": "把“每张复印页数”设为 2 即可二合一，再把“份数”从默认的 1 调为需要的套数。复印浓度初始为“默认”，复印比例初始为 100%。",
+      "answer_points": [
+        "份数默认复印1份，可在输入框中输入需要的份数",
+        "每张复印页数默认每张纸复印1页，选择2可将2页原稿缩放到1张纸中",
+        "复印浓度默认为“默认”",
+        "复印比例默认为100%"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_8cd1f6b220dac79e"
+      ]
+    },
+    {
+      "id": "PRN-019",
+      "question": "至像 CS2610DNW 的操作面板设置表能帮助用户了解哪些内容？",
+      "reference_answer": "设置表可帮助用户了解菜单选项和设备程序中的选项。",
+      "answer_points": [
+        "设置表帮助了解菜单选项",
+        "设置表帮助了解设备程序中的选项"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_e54750e2f902db4e"
+      ]
+    },
+    {
+      "id": "PRN-020",
+      "question": "M3070 系列打印机提示需要更换硒鼓时，设备还能继续打印吗？如果继续使用会有什么影响？",
+      "reference_answer": "可以继续使用，但打印质量可能不佳。当硒鼓旋转次数达到工厂预设的旋转极限（即额定打印页数）时，设备液晶显示屏会显示提示更换适用硒鼓的信息。",
+      "answer_points": [
+        "硒鼓旋转次数达到工厂预设的旋转极限（额定打印页数）时，液晶显示屏会提示更换适用的硒鼓",
+        "设备仍可继续使用",
+        "继续使用可能导致打印质量不佳"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_e7c90260f1d37f76"
+      ]
+    },
+    {
+      "id": "PRN-021",
+      "question": "在 Windows 系统上为支持无线联网的 LJ2268 系列打印机安装无线驱动程序时，快速安装流程要求先做哪些准备？安装程序主界面出现后应如何操作才能开启 Wi-Fi？",
+      "reference_answer": "先开启打印机，并将计算机接入打印机将要连接的无线网络；再从官网下载并安装所购机型的驱动程序，然后用 USB 线把打印机连接到计算机。安装程序主界面出现后，选择所需语言，阅读并接受许可协议，勾选“开启 Wi-Fi”，再点击【下一步】。",
+      "answer_points": [
+        "开启打印机，并让计算机接入打印机将要连接的无线网络",
+        "从官网下载并安装所购机型的驱动程序，再用 USB 线连接打印机与计算机",
+        "在安装程序主界面选择语言并接受许可协议",
+        "勾选“开启 Wi-Fi”后点击【下一步】"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_038dcc2076be1122"
+      ]
+    },
+    {
+      "id": "PRN-022",
+      "question": "在 M3070DHF/M3070DXF 上，如果传真存储功能已开启，想直接在设备旁把内存中保存的传真打印出来，应该怎样操作？",
+      "reference_answer": "按“功能”键，用 a 或 b 键依次选择“传真”“远程传真选项”“打印内存中的文档”，每项按“确认”键；然后按“开始”键打印，最后按“停止/退出”键退出。",
+      "answer_points": [
+        "按“功能”键进入菜单",
+        "用 a 或 b 键依次选择“传真”“远程传真选项”“打印内存中的文档”，并分别按“确认”",
+        "按“开始”键打印内存中的传真",
+        "按“停止/退出”键退出"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_dbffa95b3e6e930f"
+      ]
+    },
+    {
+      "id": "PRN-023",
+      "question": "安装联想至像大象系列打印机驱动程序时，从选择安装目录到完成设备添加，需要依次进行哪些操作？",
+      "reference_answer": "点击【浏览】选择所需安装目录后点击【安装】，等待程序自动安装完成；安装完成后勾选【运行 Lenovo Page】并点击【完成】运行驱动程序；随后点击【添加设备】添加打印机并确认连接状态，Wi-Fi 打印机按界面指引添加，设备添加成功后点击【开始使用】完成设置。",
+      "answer_points": [
+        "点击【浏览】选择安装目录，再点击【安装】并等待程序自动安装",
+        "安装完成后勾选【运行 Lenovo Page】，点击【完成】运行驱动程序",
+        "点击【添加设备】添加打印机并确认连接状态，Wi-Fi 打印机按界面指引添加",
+        "设备添加成功后点击【开始使用】完成设置"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_c548eb0a8e672b9c"
+      ]
+    },
+    {
+      "id": "PRN-024",
+      "question": "至像 Z26 通用机型勾选“逆序打印”后，是整份文档倒过来，还是奇偶页分组再倒序？勾选和不勾选分别按什么顺序出纸？",
+      "reference_answer": "勾选“逆序打印”时，先按从大到小的顺序打印偶数页，再按从大到小的顺序打印奇数页；不勾选时，先按从小到大的顺序打印偶数页，再按从小到大的顺序打印奇数页。",
+      "answer_points": [
+        "勾选“逆序打印”：先打印偶数页，顺序为从大到小（如…8、6、4、2），再打印奇数页，顺序为从大到小（如…7、5、3、1）。",
+        "不勾选“逆序打印”：先打印偶数页，顺序为从小到大（如…2、4、6、8），再打印奇数页，顺序为从小到大（如…1、3、5、7）。",
+        "两种情况下都是先打印偶数页、后打印奇数页，区别在于各页组内的打印顺序相反。"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_ea1abbd29affd711"
+      ]
+    },
+    {
+      "id": "PRN-025",
+      "question": "一台 M3070 系列打印机既没有通过操作面板或 BRAdmin 软件手动设置 IP 地址，也没有从 DHCP、BOOTP 或 RARP 服务器自动获取 IP 地址。此时设备会怎样处理 IP 地址？请说明所依据的协议及其地址范围。",
+      "reference_answer": "设备会启用自动专用 IP 寻址（APIPA）协议，自动指定一个 IP 地址，地址范围为 169.254.1.0 至 169.254.254.255。",
+      "answer_points": [
+        "未手动或自动指定 IP 地址时，启用 APIPA 协议",
+        "APIPA 会自动指定 IP 地址",
+        "地址范围为 169.254.1.0 至 169.254.254.255"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_7969f28ade1a3f2d"
+      ]
+    },
+    {
+      "id": "PRN-026",
+      "question": "在 M3070DHF/M3070DXF 的操作面板上，如果要访问已存储的单键拨号传真或电话号码 5-8，应该怎么操作？",
+      "reference_answer": "按住 Shift（转换）键的同时，按该号码对应的单键拨号按键即可访问已存储的 5-8 号单键拨号传真或电话号码。",
+      "answer_points": [
+        "先按住 Shift（转换）键",
+        "同时按下对应号码的单键拨号按键",
+        "该操作用于访问已存储的 5-8 号单键拨号传真或电话号码"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_0f44e95f6868c3c2"
+      ]
+    },
+    {
+      "id": "PRN-027",
+      "question": "用 M3070 系列时，想通过标准网络浏览器对设备进行网络基本管理，需要满足哪些前提条件？",
+      "reference_answer": "需要在网络上使用 TCP/IP 协议，并且打印服务器和计算机都必须配置有效的 IP 地址。满足这些条件后，即可用标准网络浏览器通过 HTTP 对设备进行管理。",
+      "answer_points": [
+        "网络上需使用 TCP/IP 协议",
+        "打印服务器需配置有效的 IP 地址",
+        "计算机需配置有效的 IP 地址",
+        "标准网络浏览器通过 HTTP 对设备进行管理"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_6ce13951e16e6b6f"
+      ]
+    },
+    {
+      "id": "PRN-028",
+      "question": "我在给两台至像设备写网络管理清单。M3070 系列要能从浏览器管理，电脑和打印服务器需满足什么条件？CS2610DNW 所在网络要求走代理，又要在哪儿填哪些参数？",
+      "reference_answer": "M3070 需使用 TCP/IP，打印服务器和电脑都要有有效的 IP 地址。CS2610DNW 在网络基本管理中配置代理服务器地址、端口号、用户名和密码。",
+      "answer_points": [
+        "M3070 需使用 TCP/IP，打印服务器和电脑都要有有效的 IP 地址",
+        "CS2610DNW 在网络基本管理中配置代理服务器地址、端口号、用户名和密码"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_6ce13951e16e6b6f",
+        "ch_0d61cef529d3f301"
+      ]
+    },
+    {
+      "id": "PRN-029",
+      "question": "我用的是联想 Z26 MIC 版，USB 线接电脑安装驱动。开机和接线后从哪儿取安装程序，解压后点哪个按钮？",
+      "reference_answer": "先开启打印机，用USB线把打印机和计算机连接起来；再从随机器附带的光盘里下载本机型的驱动程序，双击下载的驱动程序并打开解压的文件，点击【安装软件包】开始安装驱动程序。",
+      "answer_points": [
+        "先开启打印机，并用USB线连接计算机与打印机",
+        "从随机器附带的光盘里下载本机型的驱动程序",
+        "双击下载的驱动程序，打开解压的文件",
+        "点击【安装软件包】开始安装驱动程序"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_f216aabf7a6f1850"
+      ]
+    },
+    {
+      "id": "PRN-030",
+      "question": "Panda Pro系列打印机出现卡纸时，可以从哪些方面排查原因？",
+      "reference_answer": "可从四方面排查：进纸托盘内纸张装得不正确或装得太多；打印过程中上盖被打开；纸张不符合要求的规格；使用的纸张尺寸超出允许的大小范围。",
+      "answer_points": [
+        "检查进纸托盘内纸张是否装得不正确或装得太多",
+        "确认打印时上盖没有被打开",
+        "确认纸张符合要求的规格",
+        "确认纸张尺寸未超出允许的大小范围"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_fbfeb670e30ef9b4"
+      ]
+    },
+    {
+      "id": "PRN-031",
+      "question": "用 Windows 电脑远程设置这台 M3070 系列打印机时，如果因为防火墙拦住了连不上，需要放行哪两个端口号？另外，如果当初是用随机附带的光盘装的 Multi-Function Suite，防火墙这块还需要自己再设置吗？",
+      "reference_answer": "需要允许通过端口号 137 和 161 通信。如果已从随机安装光盘安装了 Multi-Function Suite，必要的防火墙设置已经完成，无需再自行配置。",
+      "answer_points": [
+        "需要放行的端口号是 137 和 161",
+        "前提是计算机受 Windows 防火墙保护而无法使用远程设置",
+        "从随机安装光盘安装 Multi-Function Suite 后，必要的防火墙设置已完成"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_c6ca4458d78596d7"
+      ]
+    },
+    {
+      "id": "PRN-032",
+      "question": "按 M3、T3 和 M3470 系列手册，在打印服务器上安装 CA 颁发的证书时，为什么必须先安装已有证书，再创建新的 CSR？另外，如果要在计算机上使用 SSL/TLS 信息互通，还需要做什么？",
+      "reference_answer": "因为设备只能安装由本设备证书签订请求（CSR）授予的证书；若在安装前创建新的 CSR，该 CSR 会失效，所以应先安装证书再创建其他 CSR。若要使用 SSL/TLS 信息互通，还必须在计算机中安装 CA 认证的根证书，并联系网络管理员。",
+      "answer_points": [
+        "设备只能安装由本设备 CSR 授予的证书",
+        "先安装证书再创建其他 CSR，否则安装前创建的 CSR 会无效",
+        "使用 SSL/TLS 信息互通时，计算机中也必须安装 CA 认证的根证书",
+        "根证书相关事项需联系网络管理员"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_23143b23a15a312a"
+      ]
+    },
+    {
+      "id": "PRN-033",
+      "question": "在至像 CS2610DNW 上通过 IP 网络打印工资单时，使用 SSL/TLS 有什么好处？",
+      "reference_answer": "SSL/TLS 的主要优势是通过限制未经授权的用户读取发送至设备的数据，保证通过 IP 网络进行安全打印；其最重要的优势是可以安全地打印机密数据，例如工资单，未加密时其他网络用户可读取，使用 SSL/TLS 后只能看到代码页面而看不到实际内容。",
+      "answer_points": [
+        "SSL/TLS 通过限制未经授权用户读取发送至设备的数据，保障 IP 网络安全打印",
+        "SSL/TLS 可安全打印机密数据，如工资单，加密后他人只能看到代码页面"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_11dbea35a759b41f"
+      ]
+    },
+    {
+      "id": "PRN-034",
+      "question": "在 M3070DHF 和 M3070DXF 上，当液晶屏提示更换墨粉盒时选择“继续”模式，设备内存中最多可分别存储多少份传真？另外，M3070DHF 在关闭电源开关后，这些内存中的传真会怎样？",
+      "reference_answer": "M3070DHF 最多可存储 400 份传真，M3070DXF 最多可存储 500 份传真。对于 M3070DHF，如果关闭电源开关，内存中的传真将会丢失。",
+      "answer_points": [
+        "M3070DHF 内存中最多可存储 400 份传真",
+        "M3070DXF 内存中最多可存储 500 份传真",
+        "M3070DHF 关闭电源开关后，内存中的传真会丢失"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_9678f2dcc362660c"
+      ]
+    },
+    {
+      "id": "PRN-035",
+      "question": "按 M3070 系列手册，在 Windows 7、Windows 8.1 或 Windows 10 中，用户为什么只需右击网络文件夹里的设备图标，就能安装打印和扫描驱动程序并查看设备当前状态？",
+      "reference_answer": "因为该功能通过使用网络服务协议实现。借助这一协议，Windows 7、Windows 8.1 或 Windows 10 用户右击网络文件夹中的设备图标即可安装打印和扫描驱动程序，同时也能在计算机中查看设备的当前状态。",
+      "answer_points": [
+        "该功能通过使用网络服务协议实现",
+        "支持 Windows 7、Windows 8.1 或 Windows 10 用户",
+        "右击网络文件夹中的设备图标即可安装打印和扫描驱动程序",
+        "同时可在计算机中查看设备的当前状态"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_9b6dc5ade0a3325f"
+      ]
+    },
+    {
+      "id": "PRN-036",
+      "question": "M3070 系列用 802.11n 接入家里无线网，想选 WPA2-PSK。TKIP 和 AES 该选哪种？共享密钥最少和最多各能填几个字符？",
+      "reference_answer": "802.11n 不支持 WEP 或 TKIP，建议选 AES。预共享密钥长度为 8 到 63 个字符。",
+      "answer_points": [
+        "802.11n 不支持 WEP 或 TKIP，建议选 AES",
+        "预共享密钥长度为 8 到 63 个字符"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_0778fdf17dfe604c",
+        "ch_28e60256c7ce5315"
+      ]
+    },
+    {
+      "id": "PRN-038",
+      "question": "按 M3070 系列手册，在开启设备的访问锁定功能之前，用户需要提前做好什么准备？如果之后忘记了密码，应该怎么处理？",
+      "reference_answer": "开启访问锁定功能前应妥善保存密码。若忘记密码，必须联系管理员或本公司授权维修站，重置设备中存储的所有密码。",
+      "answer_points": [
+        "开启访问锁定功能前需妥善保存密码",
+        "忘记密码时需联系管理员或本公司授权维修站",
+        "由管理员或授权维修站重置设备中存储的所有密码"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_2aa93031285ca0a8"
+      ]
+    },
+    {
+      "id": "PRN-039",
+      "question": "在M3070DHF/M3070DXF上输入“Good 公司”时，应如何操作？请说明字母输入、切换到中文拼音输入以及选择确认的步骤。",
+      "reference_answer": "先确保处于字母输入模式，按4键数次直到显示G后按c确认，再用同样方法输入其余字母；若下一个字母与前一个字母不在同一按键上，可直接按对应按键。随后按a切换到中文输入模式，按4键一次直到显示拼音g并按c确认，继续输入所需拼音，液晶屏下方出现对应中文后按b进入中文选择。最后按a、b、d或c移动光标选择“公司”，按确认完成输入。",
+      "answer_points": [
+        "字母输入模式下按4键数次显示G后按c确认，其余字母用相同方法输入；不同按键上的字母可直接按对应按键",
+        "按a切换到中文输入模式，按4键一次显示拼音g后按c确认，并继续输入所需拼音",
+        "拼音输入后液晶屏下方显示对应中文，按b可直接进入中文选择",
+        "按a、b、d或c移动光标选择“公司”，按确认完成输入"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_0cc6868cc2e0ec67"
+      ]
+    },
+    {
+      "id": "PRN-040",
+      "question": "在 M3070DHF/M3070DXF 上输入传真号码和输入名称时，要插入空格分别应该怎么按键？如果输错了字符，又该如何更正？",
+      "reference_answer": "输入传真号码时，在数字之间按 c 一次即可插入空格；输入名称时，在字符之间按 c 两次。若要修改输错的字符，可按 d 或 c 将光标移到错误字符处，再按清除/返回。",
+      "answer_points": [
+        "传真号码：数字之间按 c 一次插入空格",
+        "名称：字符之间按 c 两次插入空格",
+        "更正：按 d 或 c 将光标移到错误字符处",
+        "更正：按清除/返回"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_7b02652dc87bbd2e"
+      ]
+    },
+    {
+      "id": "PRN-041",
+      "question": "奔图 P3030 的盖板打开且联锁装置失效时，手册提示了哪种风险？应避免哪些操作？",
+      "reference_answer": "会产生等级3B的不可见激光辐射，应避免暴露于激光光束中，不要直视激光光束。",
+      "answer_points": [
+        "盖板打开且连锁装置失效时，会产生等级3B的不可见激光辐射",
+        "应避免暴露于激光光束中",
+        "不要直视激光光束"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_e56cc107170e08da"
+      ]
+    },
+    {
+      "id": "PRN-042",
+      "question": "M3070 说明里不用路由器也能连接的模式叫什么？这是否意味着用浏览器管理时，电脑和打印服务器不用配置有效 IP？",
+      "reference_answer": "无需通过接入点或路由器连接的模式是 Wi-Fi Direct。浏览器管理仍要求网络使用 TCP/IP，电脑和打印服务器都要有有效 IP 地址。",
+      "answer_points": [
+        "无需通过接入点或路由器连接的模式是 Wi-Fi Direct",
+        "浏览器管理仍要求网络使用 TCP/IP，电脑和打印服务器都要有有效 IP 地址"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_5a1ee83584106724",
+        "ch_6ce13951e16e6b6f"
+      ]
+    },
+    {
+      "id": "PRN-043",
+      "question": "M3070 有线接入后电脑端浏览器一直打不开管理页。我已经检查了 TCP/IP 和地址，还想排除以太网模式不匹配。地址要查哪两端？手册列出哪些速率和双工方式？",
+      "reference_answer": "打印服务器和电脑都需有有效 IP 地址。以太网支持 100BASE-TX 和 10BASE-T，各可全双工或半双工，模式设置错误可能导致通信失败。",
+      "answer_points": [
+        "打印服务器和电脑都需有有效 IP 地址",
+        "以太网支持 100BASE-TX 和 10BASE-T，各可全双工或半双工，模式设置错误可能导致通信失败"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_0f9b4272b872042c",
+        "ch_6ce13951e16e6b6f"
+      ]
+    },
+    {
+      "id": "PRN-044",
+      "question": "如果用户给奔图 P3500 打印机使用了非 Pantum 原装耗材，并因此造成设备损坏，会有什么后果？另外，耗材容量是否固定不变？",
+      "reference_answer": "使用非 Pantum 原装耗材导致的任何损坏不在保修范围之内，且公司不建议使用非原装耗材。耗材容量可能会因使用类型不同而有所差异，并非固定不变。",
+      "answer_points": [
+        "因使用非 Pantum 原装耗材导致的任何损坏不在保修范围之内",
+        "公司不建议使用 Pantum 原装耗材以外的耗材",
+        "耗材容量可能会因使用类型不同而有所差异"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_31dd98fc15221b48"
+      ]
+    },
+    {
+      "id": "PRN-045",
+      "question": "在 M3070DHF/M3070DXF 上，把拨号音设置为“检测”和“不检测”有什么区别？如果要设置，应该按什么步骤操作？",
+      "reference_answer": "将拨号音设置为“检测”会缩短拨号音检测静音时间。设置时依次按“功能”，用 a 或 b 显示“初始设置”并按确认，再用 a 或 b 显示“拨号音”并按确认，选择“检测”或“不检测”后按确认，最后按“停止/退出”。",
+      "answer_points": [
+        "设置为“检测”会缩短拨号音检测静音时间",
+        "操作路径为：功能→初始设置→拨号音",
+        "在“检测”和“不检测”之间选择后按确认",
+        "最后按“停止/退出”"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_2c09bad4b939d437"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_038dcc2076be1122": {
+      "doc_id": "eb946b3c25441a10",
+      "doc_filename": "LJ2268系列用户手册.pdf",
+      "heading_path": "1 机器指南 > 6.1 Windows系统安装无线驱动程序",
+      "page_start": 52,
+      "text_sha1": "3f9fb7e57cbc144887648690b0b87005c9c09e71"
+    },
+    "ch_0778fdf17dfe604c": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 625,
+      "text_sha1": "5bde659ca88d8233ba99a0edc1a446d882dc84eb"
+    },
+    "ch_0cc6868cc2e0ec67": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录 > M3070DHF/M3070DXF",
+      "page_start": 606,
+      "text_sha1": "dc5dce070d42be1c2984ef7bc478c214b2f1a56c"
+    },
+    "ch_0d61cef529d3f301": {
+      "doc_id": "a657fda79a2db3b9",
+      "doc_filename": "CS2610DNW_Manuals_ALL_20240423095554.pdf",
+      "heading_path": "为了创造更加美好的环境 > 相关信息",
+      "page_start": 82,
+      "text_sha1": "bcc4c4917e1b79cc40c0ed083fa81038b3abc99a"
+    },
+    "ch_0f44e95f6868c3c2": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 15,
+      "text_sha1": "f4a2c3d118d74a8b7b18028543100778041e1a1e"
+    },
+    "ch_0f9b4272b872042c": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 401,
+      "text_sha1": "6d331e89568e8665ed3da51dbcf629d6e4e28472"
+    },
+    "ch_11dbea35a759b41f": {
+      "doc_id": "a657fda79a2db3b9",
+      "doc_filename": "CS2610DNW_Manuals_ALL_20240423095554.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 112,
+      "text_sha1": "d8cc93a3d6b6ee34b0aaaa8926f99212594deca8"
+    },
+    "ch_22a9ed57f2c01a6b": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 94,
+      "text_sha1": "363a32584b84924ec110d62b0264be78436d7821"
+    },
+    "ch_23143b23a15a312a": {
+      "doc_id": "ba4c96a4c5a865db",
+      "doc_filename": "M3系列&T3&M3470系列用户手册.pdf",
+      "heading_path": "M3/M3 Pro/M3 Plus/M3 Ultra/T3 M3470DNW/M3470DNWA > 将证书安装到本设备上",
+      "page_start": 151,
+      "text_sha1": "c7e4326ab7b9ab607dc5e080b3ed4f9e6eca3d42"
+    },
+    "ch_28e60256c7ce5315": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 619,
+      "text_sha1": "d4c903c49a0c012bbec06983e433337dd51f9d50"
+    },
+    "ch_2aa93031285ca0a8": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 416,
+      "text_sha1": "946cb30dc4e2653d865aee7943898140e1876fd9"
+    },
+    "ch_2c09bad4b939d437": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 468,
+      "text_sha1": "4bea3d81618398819baf849c5871a1c9287ebc79"
+    },
+    "ch_2feec074ff6e0707": {
+      "doc_id": "f13ae3f0e8c518a1",
+      "doc_filename": "联想海豚用户手册.pdf",
+      "heading_path": "给打印机配置网络（手机端App【智享家】/电脑端App【Lenovo Page】）",
+      "page_start": 21,
+      "text_sha1": "7f10498253ce1b59df7b25bbba3e26f8690fcadb"
+    },
+    "ch_31dd98fc15221b48": {
+      "doc_id": "9c4127f4a05f2c31",
+      "doc_filename": "PantumP3500用户手册zh_CNV1.2_1644316283788.pdf",
+      "heading_path": "1.3. 激光碳粉盒",
+      "page_start": 14,
+      "text_sha1": "25b4d8cf12d4ec9c1ec6be42c93818cbb217b78f"
+    },
+    "ch_41c6484d62444e27": {
+      "doc_id": "648fedeb3340ff47",
+      "doc_filename": "联想鲸鱼系列用户手册.pdf",
+      "heading_path": "校准 校准文字 文字 > 电气安全",
+      "page_start": 50,
+      "text_sha1": "e46d3ab7ff2aa3e795df3ccb5115662e4e69ed8d"
+    },
+    "ch_5a1ee83584106724": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 611,
+      "text_sha1": "10c178a1f1cde933ffccf0439ec104da71cd904f"
+    },
+    "ch_6cb832cf0fbb6fc7": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境 > 使用 ControlCenter4 高级模式将扫描数据作为 PDF 文件保存至文件夹(Windows<sup>®</sup>)",
+      "page_start": 170,
+      "text_sha1": "549c062bf343f15ae0b2b96a39c6a6c8f35fb063"
+    },
+    "ch_6ce13951e16e6b6f": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 625,
+      "text_sha1": "0204877750bd122e1f4b304a6efcc8d52b9371f8"
+    },
+    "ch_6db57753b0f359e1": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境 > 更改纸张来源 (Macintosh)",
+      "page_start": 109,
+      "text_sha1": "8cd278c3d1e7787a3850b136c896e23b73cd34fb"
+    },
+    "ch_76cf64372f580f7d": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 121,
+      "text_sha1": "3726c78c83e727fef4d6b9529cb5bacd4ba9c47f"
+    },
+    "ch_7969f28ade1a3f2d": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 615,
+      "text_sha1": "aae7466a3226df666ded392113cb47886f8c4bb0"
+    },
+    "ch_7b02652dc87bbd2e": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录 > M3070DHF/M3070DXF",
+      "page_start": 605,
+      "text_sha1": "9130dfe45909bb048faf7a66926f1f2d0c0e8d65"
+    },
+    "ch_7ff7c1e28272739a": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 593,
+      "text_sha1": "30be8c3403a5334b3eb0b95093f8fd2cfbca583f"
+    },
+    "ch_8cd1f6b220dac79e": {
+      "doc_id": "fb726f3ee6a76157",
+      "doc_filename": "华为擎云 P5 激光多功能一体机 CV81Z-LDM 用户指南-(CV81Z-LDM,06,zh-cn).pdf",
+      "heading_path": "3 设置好复印参数后，点击开始复印。",
+      "page_start": 19,
+      "text_sha1": "d5cd15505697433e30ba850accfe62c880c7b505"
+    },
+    "ch_8dfda45dc19895d1": {
+      "doc_id": "e726834ad8e6e92a",
+      "doc_filename": "Z2_Manuals_Win_20241011153854.pdf",
+      "heading_path": "Z2",
+      "page_start": 20,
+      "text_sha1": "5ca7b0f495c8a389c86bc46b7b78c525efcd5793"
+    },
+    "ch_9678f2dcc362660c": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 554,
+      "text_sha1": "1b62f2340b002b7670374b4ca8f53dd104a4df72"
+    },
+    "ch_9b6dc5ade0a3325f": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 624,
+      "text_sha1": "039d1904511f3f9e7f5ba387f555ddcc0c3f3792"
+    },
+    "ch_a602097dc5e45b40": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境 > 相关信息",
+      "page_start": 202,
+      "text_sha1": "266ce8522dd2c827841e9ff399a3a26d367d9e4e"
+    },
+    "ch_af8f08d8f5f16c35": {
+      "doc_id": "3b23f7a84abddb67",
+      "doc_filename": "Z35打印机用户手册（联想）V01.30-20251030.pdf",
+      "heading_path": "- 双面打印",
+      "page_start": 27,
+      "text_sha1": "cee22f2f29b4fe6fb069b426a43fd025f8e2b7cd"
+    },
+    "ch_c548eb0a8e672b9c": {
+      "doc_id": "6a8b2c12769ebdb9",
+      "doc_filename": "联想至像大象系列打印机用户手册V1.02-20250217.pdf",
+      "heading_path": "Z1 > ⑥点击【浏览】选择所需安装目录，点击【安装】。",
+      "page_start": 12,
+      "text_sha1": "bcebe5f5335bf7cf3fa54986962fa14141f777e2"
+    },
+    "ch_c5a38ef54603ea18": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 142,
+      "text_sha1": "c65b55f83f13264d0c46ce6a80d0532e6b81ad7b"
+    },
+    "ch_c6ca4458d78596d7": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 348,
+      "text_sha1": "8107ad04ffdb550358d9f0c19477b12fb9e3a338"
+    },
+    "ch_db2d6cbab433b6fe": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "附录",
+      "page_start": 604,
+      "text_sha1": "cd057f9f57ba56b18a359ac7fe3c62d13b6b0175"
+    },
+    "ch_dbffa95b3e6e930f": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境 > 打印设备内存中存储的传真",
+      "page_start": 252,
+      "text_sha1": "c529bda08c1cb2bcf3c35178994d45cdae8133a8"
+    },
+    "ch_de8d44370f0067be": {
+      "doc_id": "2a677a752a0310a8",
+      "doc_filename": "M7268系列用户手册.pdf",
+      "heading_path": "10 机器维护 > 概述",
+      "page_start": 103,
+      "text_sha1": "690c1a5a78d588f6c5d6e22b45abc452e9221188"
+    },
+    "ch_e54750e2f902db4e": {
+      "doc_id": "a657fda79a2db3b9",
+      "doc_filename": "CS2610DNW_Manuals_ALL_20240423095554.pdf",
+      "heading_path": "为了创造更加美好的环境",
+      "page_start": 259,
+      "text_sha1": "40d6cb6cae146d4af97232714a024992e3be3003"
+    },
+    "ch_e56cc107170e08da": {
+      "doc_id": "7462712bd6c174ef",
+      "doc_filename": "Pantum P3030 User Guide zh_CN V1_2.pdf",
+      "heading_path": "用户指南 > PANTUM",
+      "page_start": 3,
+      "text_sha1": "f8212c58613c796b17bd9b2cd6b2de2626d2bb19"
+    },
+    "ch_e7c90260f1d37f76": {
+      "doc_id": "bf737f6d789009fa",
+      "doc_filename": "M3070系列用户手册.pdf",
+      "heading_path": "为了创造更加美好的环境 > 了解硒鼓单元",
+      "page_start": 520,
+      "text_sha1": "32a1aeffd6660e071573f1ca8335fc4d6911cec3"
+    },
+    "ch_ea1abbd29affd711": {
+      "doc_id": "ad14f4f11f73a688",
+      "doc_filename": "Z26通用机型打印机用户手册（至像）ver02.30-20251029.pdf",
+      "heading_path": "10）打印顺序",
+      "page_start": 33,
+      "text_sha1": "e0eacde8498cecf88d93c82b5201551660cbda51"
+    },
+    "ch_f216aabf7a6f1850": {
+      "doc_id": "4712f9beebb9b5b0",
+      "doc_filename": "Z26 MIC机型打印机用户手册（联想）ver02.30-20251029.pdf",
+      "heading_path": "1）安装USB打印机",
+      "page_start": 18,
+      "text_sha1": "d738397567800148f7ddeffc7edbf06327339a1c"
+    },
+    "ch_fbfeb670e30ef9b4": {
+      "doc_id": "f4de8cf40e63431e",
+      "doc_filename": "Panda Pro系列打印机用户手册V1.04-20251029.pdf",
+      "heading_path": "1）卡纸的原因",
+      "page_start": 60,
+      "text_sha1": "dd2f531b1d8822d192fc54f8bbf36e51a64f7cb5"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "PRN-002",
+      "PRN-003",
+      "PRN-004",
+      "PRN-005",
+      "PRN-006",
+      "PRN-007",
+      "PRN-008",
+      "PRN-012",
+      "PRN-013",
+      "PRN-014",
+      "PRN-016",
+      "PRN-017",
+      "PRN-018",
+      "PRN-020",
+      "PRN-021",
+      "PRN-024",
+      "PRN-025",
+      "PRN-027",
+      "PRN-028",
+      "PRN-029",
+      "PRN-031",
+      "PRN-032",
+      "PRN-035",
+      "PRN-036",
+      "PRN-038",
+      "PRN-041",
+      "PRN-042",
+      "PRN-043",
+      "PRN-044"
+    ]
+  }
+}

@@ -1,0 +1,593 @@
+{
+  "schema": 1,
+  "kb_key": "dev_network",
+  "kb_name": "设备手册-网络设备",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-27T06:17:09+00:00",
+  "questions": [
+    {
+      "id": "NET-001",
+      "question": "在 H3C MER 系列路由器的配置管理页面中，“保存到下次启动配置文件”和“保存到指定配置文件”这两种保存方式有什么区别？另外，从备份文件恢复配置后，是否需要手动重启设备才能生效？",
+      "reference_answer": "选择“保存到下次启动配置文件”时，当前配置会保存到存储介质根目录下，并将该文件设置为主用下次启动配置文件；选择“保存到指定配置文件”时，可以输入自定义的配置文件名，设备会将当前配置保存到该指定文件中，并将其设置为主用下次启动配置文件。从备份文件恢复配置后，需要手动重启设备，配置才会恢复。",
+      "answer_points": [
+        "“保存到下次启动配置文件”会将当前配置保存到存储介质根目录下，并设为主用下次启动配置文件",
+        "“保存到指定配置文件”允许输入自定义配置文件名，保存到指定文件并设为主用下次启动配置文件",
+        "从备份文件恢复配置后，需要手动重启设备才能恢复配置"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_686e4cd1353079c2"
+      ]
+    },
+    {
+      "id": "NET-002",
+      "question": "按 H3C MSR 系列 V7 手册，在路由器上配置IPsec策略时，如果想让本端受保护网段里主机某个端口发出的流量走IPsec隧道，需要填哪些配置项？对端受保护端口又是什么情况下才能填？",
+      "reference_answer": "需要配置本端受保护网段和本端受保护端口，设备会对本端受保护网段内主机受保护端口发出的报文做IPsec隧道封装。对端受保护网段/掩码和对端受保护端口也要填写，其中对端受保护端口仅在受保护协议选择为TCP或UDP时才支持配置。对端受保护网段内主机受保护端口发出的报文才会被设备做IPsec隧道解封装。",
+      "answer_points": [
+        "本端受保护网段内主机受保护端口发出的报文会被设备进行IPsec隧道封装处理",
+        "对端受保护端口仅在受保护协议选择为TCP或UDP时支持配置",
+        "对端受保护网段内主机受保护端口发出的报文才会被设备进行IPsec隧道解封装处理",
+        "可通过多次执行步骤（9）添加多条保护流"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_f37f08bacb2ee0c9"
+      ]
+    },
+    {
+      "id": "NET-005",
+      "question": "在 H3C NER214W 路由器上，NAT 通常只转换报文头中的 IP 地址和端口信息，为什么 FTP 这类协议还需要 ALG 参与？使用时需要做什么配置？",
+      "reference_answer": "因为 FTP 等特殊协议的应用层数据载荷中可能包含 IP 地址或端口信息，NAT 无法有效转换这些内容，可能导致问题。例如 FTP 的数据连接由控制连接载荷字段动态决定，需要 ALG 转换载荷字段信息以保证数据连接正确建立。使用时只需在路由器上开启相应协议项即可。",
+      "answer_points": [
+        "NAT 通常只转换报文头中的 IP 地址和端口信息，不分析应用层数据载荷字段",
+        "FTP、TFTP 等特殊协议的载荷中可能包含 IP 地址或端口信息，NAT 无法有效转换",
+        "FTP 数据连接由控制连接载荷字段动态决定，需要 ALG 转换载荷字段信息",
+        "使用时只需在路由器上开启相应协议项"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_05c8c6d230f8c464"
+      ]
+    },
+    {
+      "id": "NET-006",
+      "question": "H3C MSR-XS 建用户组，能填一段 IPv6 地址吗？地址范围的起点可以等于终点吗？",
+      "reference_answer": "用户组中IP地址段的起始地址必须小于结束地址。用户组中的IP地址只支持IPv4格式，不支持IPv6格式。",
+      "answer_points": [
+        "IP地址段的起始地址必须小于结束地址",
+        "用户组中的IP地址只支持IPv4格式",
+        "不支持IPv6地址格式"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_4c1300c12b70ae75"
+      ]
+    },
+    {
+      "id": "NET-007",
+      "question": "为 H3C MSR V7 和 UG 写手工升级核对单，哪一份说明要先处理异常主机流量防护，哪一份在版本升级页选择 IPE 并可立即重启？",
+      "reference_answer": "MSR V7 在系统升级的版本升级页选择 IPE 文件，可勾选立即重启设备。UG 先确认异常主机流量防护是否启用，手工升级前需关闭该功能。",
+      "answer_points": [
+        "MSR V7 在系统升级的版本升级页选择 IPE 文件，可勾选立即重启设备",
+        "UG 先确认异常主机流量防护是否启用，手工升级前需关闭该功能"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_be9394355ab5b2ae",
+        "ch_e36b2736f46b8bfc"
+      ]
+    },
+    {
+      "id": "NET-008",
+      "question": "按 H3C MER 系列手册，在 SmartMC 网络中，出接口的作用是什么？配置时对Vlan-interface1有什么限制？",
+      "reference_answer": "出接口是管理设备上的一个三层以太网接口，用于让本PC直接访问成员设备的Web管理页面。SmartMC网络在VLAN 1内建立，因此不能将Vlan-interface1配置为SmartMC网络的出接口。",
+      "answer_points": [
+        "出接口是管理设备上的三层以太网接口",
+        "配置出接口是为了便于本PC直接访问成员设备的Web管理页面",
+        "SmartMC网络在VLAN 1内建立",
+        "不能将Vlan-interface1配置为SmartMC网络的出接口"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_90475702bf6e0ffe"
+      ]
+    },
+    {
+      "id": "NET-009",
+      "question": "在H3C MER系列路由器上配置L2TP服务器端时，PPP认证方式中的PAP和CHAP分别采用几次握手？两者安全性如何区分？",
+      "reference_answer": "PAP采用两次握手机制对用户进行认证，安全性为中等；CHAP采用三次握手机制对用户进行认证，安全性最高。",
+      "answer_points": [
+        "PAP采用两次握手机制，安全性中",
+        "CHAP采用三次握手机制，安全性最高",
+        "两者均属于PPP认证方式，与None（免认证、安全性最低）相区别"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_f318a6548aadb7c5"
+      ]
+    },
+    {
+      "id": "NET-010",
+      "question": "在H3C MER系列路由器上为5G无线网络添加一个SSID配置模板时，需要按什么顺序操作？其中加密方式和高级设置分别怎么处理？",
+      "reference_answer": "先在“无线网络基本设置-5G”处选择无线网络模式、频宽、信道和发射功率等参数，再点击<添加>进入添加SSID配置页面。勾选启用SSID并填写SSID名称，选择加密方式（推荐WPA-PSK/WPA2-PSK），加密接入时需填写共享密钥，并选择加密协议、设置群组密钥更新周期。如需客户端接入管理，勾选高级设置并按需配置客户端隔离、关闭SSID广播、客户端数量和桥接VLAN，最后点击<确定>完成配置。",
+      "answer_points": [
+        "在“无线网络基本设置-5G”处选择无线网络模式、频宽、信道和发射功率等参数，点击<添加>进入添加SSID配置页面",
+        "勾选启用SSID并填写SSID名称，选择加密方式（推荐WPA-PSK/WPA2-PSK），加密接入时填写共享密钥，并选择加密协议、设置群组密钥更新周期",
+        "需要客户端接入管理时勾选高级设置，按需配置客户端隔离、关闭SSID广播、客户端数量和桥接VLAN",
+        "点击<确定>完成配置"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_d985942f982a33dd"
+      ]
+    },
+    {
+      "id": "NET-011",
+      "question": "H3C UG 里新建了一个按端口识别的应用，为什么填完名称和协议还限不了速？从应用组到上下行速率还要怎么配？",
+      "reference_answer": "自定义应用创建后要加入应用组，并在带宽管理中引用。在限制通道页启用流速上限，设定上下行最大流速，勾选选择应用组并选中目标组，点击应用。",
+      "answer_points": [
+        "自定义应用创建后要加入应用组，并在带宽管理中引用",
+        "在限制通道页启用流速上限，设定上下行最大流速，勾选选择应用组并选中目标组，点击应用"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_8139f838e3f2b3d8",
+        "ch_56d61fd23808603d"
+      ]
+    },
+    {
+      "id": "NET-012",
+      "question": "在H3C UG系列路由器的SSID高级设置中，SSID广播的“启用”和“禁用”分别会怎样影响无线客户端接入？另外，“最大客户端数量”和“桥接VLAN”这两个配置项分别用于设置什么？",
+      "reference_answer": "启用SSID广播后，无线客户端搜寻本地可接入的无线网络时能检测到广播的SSID，从而可以建立连接；禁用后，管理员需要向客户端告知SSID名称，客户端才能根据该名称接入无线网络。最大客户端数量用于设置该SSID最多可接入的无线客户端数量，桥接VLAN用于设置无线桥接VLAN的值。",
+      "answer_points": [
+        "启用SSID广播：客户端搜寻本地可接入无线网络时能检测到广播的SSID，从而可以建立连接。",
+        "禁用SSID广播：管理员需向客户端告知SSID名称，客户端才能根据SSID名称接入无线网络。",
+        "最大客户端数量：设置该SSID最多可接入的无线客户端数量。",
+        "桥接VLAN：设置无线桥接VLAN的值。"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_d59e33635088a08b"
+      ]
+    },
+    {
+      "id": "NET-013",
+      "question": "H3C UG 上哪条线路占的流量最多，我想先看看统计，再点进端口改配置。在哪个页面可以连续做这两件事？",
+      "reference_answer": "先单击导航树中的[系统监控/线路监控]菜单项进入线路监控页面；在“线路流量”区段通过列表查看各线路的流量信息；如需查看端口配置，可在“端口状态”区段点击相应端口图标，进入WAN或LAN配置页面。",
+      "answer_points": [
+        "通过导航树[系统监控/线路监控]菜单项进入线路监控页面",
+        "在“线路流量”区段通过列表查看各线路流量信息",
+        "在“端口状态”区段点击端口图标可进入WAN或LAN配置页面"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_c370cd6f7d74a817"
+      ]
+    },
+    {
+      "id": "NET-014",
+      "question": "在H3C UG系列路由器上，如果要控制某个接口是否允许学习动态ARP表项，应该怎样操作？",
+      "reference_answer": "单击导航树中的[网络安全/ARP安全]菜单项进入ARP安全配置页面，再单击“ARP学习管理”页签。然后在指定接口的“ARP学习管理”列点击按钮：设置为开启则该接口允许学习动态ARP表项，设置为关闭则不允许。",
+      "answer_points": [
+        "通过导航树[网络安全/ARP安全]菜单项进入ARP安全配置页面",
+        "单击“ARP学习管理”页签进入配置页面",
+        "在指定接口的“ARP学习管理”列点击按钮设置开启或关闭",
+        "开启表示允许该接口学习动态ARP表项，关闭表示不允许"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_577e3e2deeb3bc1c"
+      ]
+    },
+    {
+      "id": "NET-015",
+      "question": "H3C MER 和 UG 都从备份恢复了配置，接下来都得手工重启吗？UG 对备份文件扩展名还有什么要求？",
+      "reference_answer": "MER 恢复后需要手动重启才生效。UG 使用 .rar 备份，恢复期间要正常供电，完成后自动按新配置重启。",
+      "answer_points": [
+        "MER 恢复后需要手动重启才生效",
+        "UG 使用 .rar 备份，恢复期间要正常供电，完成后自动按新配置重启"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_686e4cd1353079c2",
+        "ch_0ebfa1067f64a82d"
+      ]
+    },
+    {
+      "id": "NET-016",
+      "question": "在 H3C UG 系列路由器上配置 DDOS 攻击防御时，如果要防止来自 Internet 的 Ping 探测，并同时防御 UDP 扫描、TCP SYN 扫描、TCP NULL 扫描、TCP Stealth FIN 扫描和 TCP Xmas Tree 扫描，应启用哪些防御项？配置完成后如何保存生效？",
+      "reference_answer": "应启用 WAN 口 ping 扫描、UDP 扫描、TCP SYN 扫描、TCP NULL 扫描、TCP Stealth FIN 扫描和 TCP Xmas Tree 扫描这几项防御。配置完成后点击<确定>按钮即可完成配置。",
+      "answer_points": [
+        "启用 WAN 口 ping 扫描，使设备不回应来自 Internet 的 Ping 请求",
+        "启用 UDP 扫描、TCP SYN 扫描、TCP NULL 扫描、TCP Stealth FIN 扫描和 TCP Xmas Tree 扫描防御项",
+        "点击<确定>按钮完成配置"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_eed1a7a5afe39ef0"
+      ]
+    },
+    {
+      "id": "NET-018",
+      "question": "在H3C UG系列路由器上，如果想先解除设备序列号与云平台的绑定，再重新开启云服务，需要按什么顺序操作？其中解绑码从哪里获取，云场所定义对输入内容有什么限制？",
+      "reference_answer": "先进入[系统工具/远程管理]菜单的“云服务”页签，点击<云服务解绑>，在确认对话框中输入从云平台获取的解绑码并点击<是>完成解绑；随后将“云服务”按钮设为ON，填写H3C云简网络平台的域名，再填写云场所定义并点击<应用>。云场所定义长度为1-255个字符，只支持数字、字母、下划线、中划线和空格，不能为中文，也不能为全空格。",
+      "answer_points": [
+        "进入[系统工具/远程管理]菜单的“云服务”页签，点击<云服务解绑>，输入从云平台获取的解绑码并点击<是>",
+        "将“云服务”按钮设为ON，填写H3C云简网络平台的域名",
+        "云场所定义长度为1-255个字符，只支持数字、字母、下划线、中划线和空格，不能为中文，不能为全空格",
+        "填写云场所定义后点击<应用>完成配置"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_0caa7d2cd7ddaf21"
+      ]
+    },
+    {
+      "id": "NET-019",
+      "question": "在H3C UG系列路由器上手工升级系统软件时，需要先确认并处理哪项功能？之后按什么顺序完成升级操作？",
+      "reference_answer": "手工升级前，需先到“网络安全->DDOS攻击防御->异常流量防护”页面确认是否启用了异常主机流量防护功能；若已启用，必须先关闭该功能，否则无法进行手工升级。随后依次进入[系统工具/系统升级]菜单，切换到“手工升级”页签，点击<手工升级系统软件>按钮，选择系统软件文件，按需勾选“恢复出厂配置”，最后点击<确定>开始升级。",
+      "answer_points": [
+        "升级前到“网络安全->DDOS攻击防御->异常流量防护”页面确认异常主机流量防护功能状态，若已启用需先关闭",
+        "进入[系统工具/系统升级]菜单并切换到“手工升级”页签",
+        "点击<手工升级系统软件>按钮并选择系统软件文件",
+        "按需勾选“恢复出厂配置”后点击<确定>开始升级"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_e36b2736f46b8bfc"
+      ]
+    },
+    {
+      "id": "NET-020",
+      "question": "H3C UG 上某接口禁用了动态 ARP 学习，白名单页面又没有现成的 ARP 表项可选。到哪儿检查接口开关？不靠表项时怎么批量加源 MAC？",
+      "reference_answer": "在网络安全、ARP 安全的 ARP 学习管理页签检查指定接口。在白名单批量添加时导出模板，填入源 MAC 地址并保存，选择导入文件后确认。",
+      "answer_points": [
+        "在网络安全、ARP 安全的 ARP 学习管理页签检查指定接口",
+        "在白名单批量添加时导出模板，填入源 MAC 地址并保存，选择导入文件后确认"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_577e3e2deeb3bc1c",
+        "ch_4e1b24e02889cac9"
+      ]
+    },
+    {
+      "id": "NET-021",
+      "question": "在H3C UG系列路由器上配置DDOS攻击防御时，如何进入攻击防御配置页面并开启该功能？开启后如何新建一条攻击防御策略，并设置应用接口和单包攻击防御类型？",
+      "reference_answer": "单击导航树中的[网络安全/DDOS攻击防御]菜单项进入DDOS攻击防御配置页面，再单击“攻击防御”页签，勾选“开启 DDOS 攻击防御”选项。随后点击<添加>按钮，在新建攻击防御对话框的“应用接口”处选择应用该策略的接口，并在“单包攻击防御”处选择需要开启防御的单包攻击类型，建议开启全部单包攻击防御。",
+      "answer_points": [
+        "通过[网络安全/DDOS攻击防御]菜单进入配置页面，并切换到“攻击防御”页签",
+        "勾选“开启 DDOS 攻击防御”选项以开启功能",
+        "点击<添加>按钮新建攻击防御策略",
+        "在“应用接口”选择接口，在“单包攻击防御”选择攻击类型，建议开启全部单包攻击防御"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_ee682b54dc7b3197"
+      ]
+    },
+    {
+      "id": "NET-022",
+      "question": "H3C UG 某 IP 总连接上限 100，TCP 上限填 0，UDP 没填。已有 80 条 UDP，为什么还可能开不了一条 TCP？空着和填零区别在哪？",
+      "reference_answer": "不能。TCP连接数上限设为0表示不允许建立TCP连接，因此即使总连接数尚未达到上限，也无法新建TCP连接。UDP连接数留空只是不对UDP连接数单独限制，仍需满足总连接数限制。",
+      "answer_points": [
+        "TCP连接数上限设为0表示不允许建立TCP连接",
+        "新建TCP连接需同时满足总连接数未达上限和TCP连接数未达上限",
+        "UDP连接数留空表示不单独限制UDP连接数，但仍受总连接数限制"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_e0915d27916a01e0"
+      ]
+    },
+    {
+      "id": "NET-023",
+      "question": "在H3C MER系列路由器上删除一个上网用户账户时，需要按什么步骤操作？删除后，正在使用该账户的在线用户会立即下线吗？",
+      "reference_answer": "单击导航树中的[认证管理/用户管理]菜单项进入用户管理配置页面，在用户行的“操作”区域点击删除按钮，并在弹出的“确认提示”对话框中点击<是>按钮完成删除。删除账户不会导致正在使用该账户的在线用户下线，只会使新用户无法使用该账户上线。",
+      "answer_points": [
+        "进入[认证管理/用户管理]菜单项对应的用户管理配置页面",
+        "在用户行的“操作”区域点击删除按钮，并在“确认提示”对话框中点击<是>",
+        "删除不会使正在使用该账户的在线用户下线",
+        "删除后新用户无法使用该账户上线"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_577fe5195543ab5f"
+      ]
+    },
+    {
+      "id": "NET-024",
+      "question": "在H3C ER2100企业级路由器上设置安全策略时，如果想用IKE协商方式建立SA，应该怎么操作？",
+      "reference_answer": "单击主页面上的<新增>按钮，在弹出的对话框中将“协商类型”选择为IKE协商，设置相应参数后单击<增加>按钮即可完成操作。",
+      "answer_points": [
+        "单击主页面上的<新增>按钮",
+        "在弹出的对话框中将“协商类型”选择为IKE协商",
+        "设置相应参数后单击<增加>按钮完成操作"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_a2d0ac54ee85b5cd"
+      ]
+    },
+    {
+      "id": "NET-025",
+      "question": "按 H3C MER 系列手册，在 SmartMC 网络中手动添加设备前，需要预先完成哪些配置？请说明这些配置分别涉及哪些服务、用户和协议。",
+      "reference_answer": "手动添加设备前，需要开启HTTP、HTTPS、Telnet、基于HTTP的NETCONF over SOAP以及全局LLDP功能；配置本地用户admin，密码为admin，服务类型为Telnet、HTTP和HTTPS，RBAC角色为network-admin；将VTY用户线认证方式配置为scheme；并配置设备支持SNMPv2c、SNMP只读团体名为public。",
+      "answer_points": [
+        "开启HTTP、HTTPS、Telnet、基于HTTP的NETCONF over SOAP和全局LLDP功能",
+        "配置本地用户admin，密码为admin，服务类型为Telnet、HTTP和HTTPS，RBAC角色为network-admin",
+        "将VTY用户线认证方式配置为scheme",
+        "配置设备支持SNMPv2c，SNMP只读团体名为public"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_6d68b9a1458ef5c7"
+      ]
+    },
+    {
+      "id": "NET-027",
+      "question": "在H3C MER系列路由器上，如果想查看DHCP服务器已经分配给客户端的IP地址信息，需要按什么步骤操作？",
+      "reference_answer": "先确保设备接口已开启DHCP服务或已配置静态DHCP，然后依次单击导航树中的[网络配置/LAN 配置]菜单项进入LAN配置页面，单击“DHCP分配列表”页签，最后在“DHCP 服务”配置项处选择开启DHCP服务器功能的接口，即可显示该接口已分配地址租约的信息。",
+      "answer_points": [
+        "前提：设备接口已开启DHCP服务或已配置静态DHCP",
+        "单击导航树中的[网络配置/LAN 配置]菜单项，进入LAN配置页面",
+        "单击“DHCP分配列表”页签，进入DHCP分配列表页面",
+        "在“DHCP 服务”配置项处选择开启DHCP服务器功能的接口，查看已分配地址租约信息"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_57c220ababa2440f"
+      ]
+    },
+    {
+      "id": "NET-028",
+      "question": "按 H3C UG 系列手册，在 SNMP 网络架构中，NMS、Agent 和 MIB 各自承担什么角色？为什么 NMS 和 Agent 必须使用相同的 SNMP 版本才能建立连接？",
+      "reference_answer": "NMS 是管理者，负责获取和设置 Agent 上的参数值；Agent 是被管理者，负责接收、处理来自 NMS 的 SNMP 报文，并可在接口状态改变等情况下主动向 NMS 发送告警；MIB 是被管理对象的集合，定义节点层次关系及对象属性，NMS 按访问权限对 MIB 节点进行读/写操作。设备支持 SNMPv1、SNMPv2c 和 SNMPv3，只有 NMS 和 Agent 使用的 SNMP 版本相同时，NMS 才能与 Agent 建立连接。",
+      "answer_points": [
+        "NMS 是 SNMP 网络的管理者，可获取、设置 Agent 上参数的值",
+        "Agent 是被管理者，接收并处理 NMS 的 SNMP 报文，必要时主动发送告警",
+        "MIB 是被管理对象的集合，定义节点层次关系及对象属性，NMS 按访问权限对其进行读/写操作",
+        "设备支持 SNMPv1、SNMPv2c 和 SNMPv3，NMS 与 Agent 的 SNMP 版本相同时才能建立连接"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3a1caa3aec4e8f8e"
+      ]
+    },
+    {
+      "id": "NET-029",
+      "question": "在 H3C UG 系列路由器上，如果只想对某个特定应用协议和端口号进行严格的带宽管理，应该如何创建自定义应用？创建完成后还需要做什么才能让带宽管理真正生效？",
+      "reference_answer": "进入[网络设置/应用组]菜单项的自定义应用配置页面，点击<添加>，填写应用名称，选择应用协议（TCP、UDP 或 TCP+UDP），输入端口号和描述信息，点击<确定>完成创建。创建后还需将该应用添加到应用组，并在配置带宽管理时引用对应的应用组，才能实现对该应用的带宽管理。",
+      "answer_points": [
+        "进入[网络设置/应用组]菜单项，点击<添加>按钮",
+        "填写应用名称，选择TCP、UDP或TCP+UDP协议，输入端口号和描述信息后点击<确定>",
+        "将创建的自定义应用添加到应用组",
+        "在配置带宽管理时引用对应的应用组"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_8139f838e3f2b3d8"
+      ]
+    },
+    {
+      "id": "NET-030",
+      "question": "H3C MER 上同一源 IP 只换了源端口，仍算同一连接吗？换到 UG 设每 IP 总上限 100、TCP 上限 0、UDP 留空，已有 80 条 UDP 时还能开 TCP 吗？",
+      "reference_answer": "MER 中同一源 IP 的源端口不同就算不同连接。UG 的 TCP 上限 0 表示不能新建 TCP，UDP 留空仅表示不单独限制 UDP，仍受总数限制。",
+      "answer_points": [
+        "MER 中同一源 IP 的源端口不同就算不同连接",
+        "UG 的 TCP 上限 0 表示不能新建 TCP，UDP 留空仅表示不单独限制 UDP，仍受总数限制"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_91789fac96a399b5",
+        "ch_e0915d27916a01e0"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_05c8c6d230f8c464": {
+      "doc_id": "9bca763bbe217ded",
+      "doc_filename": "H3C NER214W路由器 用户手册-6W101-整本手册.pdf",
+      "heading_path": "H3C NER214W 路由器",
+      "page_start": 104,
+      "text_sha1": "6c344f8bb2716e33ac8a4dcd9659fce8fca6dd8d"
+    },
+    "ch_0caa7d2cd7ddaf21": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 14.3 远程管理",
+      "page_start": 166,
+      "text_sha1": "0174c9cd45fbafb5897fc592622d95a6d3d2a49e"
+    },
+    "ch_0ebfa1067f64a82d": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 配置管理",
+      "page_start": 168,
+      "text_sha1": "f94d3f13babf1ae5f45010f4004603b0d2c90195"
+    },
+    "ch_3a1caa3aec4e8f8e": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 13.6 SNMP",
+      "page_start": 150,
+      "text_sha1": "60554d636783aab2ed0ec5f700447e9a2a1a252f"
+    },
+    "ch_4c1300c12b70ae75": {
+      "doc_id": "b510fcf25c670c1f",
+      "doc_filename": "H3C MSR-XS系列路由器 用户手册-R0821-6W100-整本手册.pdf",
+      "heading_path": "H3C MSR-XS 系列路由器用户手册",
+      "page_start": 46,
+      "text_sha1": "4859a135fbe0056d7ecaf02fd28d3e519b7a4088"
+    },
+    "ch_4e1b24e02889cac9": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 10.4 MAC地址过滤",
+      "page_start": 104,
+      "text_sha1": "54ad327c823416f4b0f44af8c66205071a88cd13"
+    },
+    "ch_56d61fd23808603d": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 9.2 带宽管理",
+      "page_start": 83,
+      "text_sha1": "05de50b5fbd2dd205ad4a3540b0d16da4db685bf"
+    },
+    "ch_577e3e2deeb3bc1c": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 10.5 ARP安全",
+      "page_start": 107,
+      "text_sha1": "189e1824d8fbeaacd682a0245d670a111b8d7723"
+    },
+    "ch_577fe5195543ab5f": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 8.3 用户管理",
+      "page_start": 93,
+      "text_sha1": "d49cb23eea2b0f6b90e4be6e482662226424172f"
+    },
+    "ch_57c220ababa2440f": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 新增DHCP静态绑定关系",
+      "page_start": 47,
+      "text_sha1": "59110ae5df980130aa75316539e3fb05b0214c5a"
+    },
+    "ch_686e4cd1353079c2": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 11.5 配置管理",
+      "page_start": 139,
+      "text_sha1": "4b0cd19256c072f03f17552dfd19836855d364a7"
+    },
+    "ch_6d68b9a1458ef5c7": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 手动替换",
+      "page_start": 168,
+      "text_sha1": "c9bb02846cbda9c22e4187d68f691acf4ef4d29a"
+    },
+    "ch_8139f838e3f2b3d8": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 8.7 应用组",
+      "page_start": 77,
+      "text_sha1": "038a56236f8fab5dcb651eb735220fab82673e07"
+    },
+    "ch_90475702bf6e0ffe": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 12.3 出接口",
+      "page_start": 156,
+      "text_sha1": "fff0fdaff4dadfcc0928ffc58029624c884f9287"
+    },
+    "ch_91789fac96a399b5": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 7.3 连接限制",
+      "page_start": 78,
+      "text_sha1": "b684177e744430ab1bb0259bf2d81397e5ebd5f6"
+    },
+    "ch_a2d0ac54ee85b5cd": {
+      "doc_id": "08ca483e93514d72",
+      "doc_filename": "H3C ER2100企业级路由器 用户手册-6W104-整本手册.pdf",
+      "heading_path": "H3C ER2100 企业级路由器",
+      "page_start": 57,
+      "text_sha1": "6c1b36d843199ff38249ac63539384f0ad4025e0"
+    },
+    "ch_be9394355ab5b2ae": {
+      "doc_id": "2cc992e0a6325e6d",
+      "doc_filename": "H3C MSR系列开放多业务路由器 Web配置指导(V7)-R6728-6W102-整本手册.pdf",
+      "heading_path": "H3C MSR系列开放多业务路由器 > 1.6 系统升级",
+      "page_start": 140,
+      "text_sha1": "c7f22fc90abad621871ea4fa183e30e518f70a87"
+    },
+    "ch_c370cd6f7d74a817": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 5.1 线路监控",
+      "page_start": 33,
+      "text_sha1": "b8f42e1f582c8d7de487a9ce5206ac6e297ddd0f"
+    },
+    "ch_d59e33635088a08b": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 7.3 高级设置",
+      "page_start": 48,
+      "text_sha1": "dc51ab5d5474d19db17c2467aa938fdc938c6a66"
+    },
+    "ch_d985942f982a33dd": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > × 添加配置模板",
+      "page_start": 29,
+      "text_sha1": "3531530e989bc0cd43174959a52c888901533445"
+    },
+    "ch_e0915d27916a01e0": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 10.3 连接限制",
+      "page_start": 100,
+      "text_sha1": "1b1f698e430ef44ed46f2a2245cfcc6225730be1"
+    },
+    "ch_e36b2736f46b8bfc": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 14.5 系统升级",
+      "page_start": 172,
+      "text_sha1": "cedabc17855217696f5b24fea0a55a2bc729832c"
+    },
+    "ch_ee682b54dc7b3197": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 10.6 DDOS攻击防御",
+      "page_start": 112,
+      "text_sha1": "31c0975c119b997b1b02070b15aa1cc1bbc2600e"
+    },
+    "ch_eed1a7a5afe39ef0": {
+      "doc_id": "49bb213c23b434da",
+      "doc_filename": "H3C UG系列路由器 用户手册-R0130-6W102-整本手册.pdf",
+      "heading_path": "H3C UG 系列路由器 > 10.6 DDOS攻击防御",
+      "page_start": 114,
+      "text_sha1": "e8abbf7d2e66692dce0899fb0eb5c9e2c65c10bc"
+    },
+    "ch_f318a6548aadb7c5": {
+      "doc_id": "5ac6c510a4f0771f",
+      "doc_filename": "H3C MER系列路由器 用户手册-R0821-6W105-整本手册.pdf",
+      "heading_path": "H3C MER 系列路由器用户手册 > 9.2 L2TP服务器端",
+      "page_start": 104,
+      "text_sha1": "599fe5e48185cbb088c576060ab5e6b23f23c2e5"
+    },
+    "ch_f37f08bacb2ee0c9": {
+      "doc_id": "2cc992e0a6325e6d",
+      "doc_filename": "H3C MSR系列开放多业务路由器 Web配置指导(V7)-R6728-6W102-整本手册.pdf",
+      "heading_path": "H3C MSR系列开放多业务路由器 > IPsec 基本配置",
+      "page_start": 90,
+      "text_sha1": "c5c3e3925895b6d84428768627f34bab454f9241"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "NET-002",
+      "NET-006",
+      "NET-007",
+      "NET-008",
+      "NET-011",
+      "NET-013",
+      "NET-015",
+      "NET-020",
+      "NET-022",
+      "NET-025",
+      "NET-028",
+      "NET-030"
+    ]
+  }
+}

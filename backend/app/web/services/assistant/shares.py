@@ -30,7 +30,10 @@ def pair_turns(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 {
                     "question": pending_question,
                     "answer": str(item.get("content") or ""),
-                    "citations": item.get("citations") or [],
+                    "citations": [
+                        {k: v for k, v in citation.items() if k != "filename"}
+                        for citation in item.get("citations") or []
+                    ],
                 }
             )
             pending_question = None

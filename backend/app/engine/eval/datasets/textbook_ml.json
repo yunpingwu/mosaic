@@ -1,0 +1,626 @@
+{
+  "schema": 1,
+  "kb_key": "textbook_ml",
+  "kb_name": "教材-机器学习(周志华)",
+  "revision": "2026-12-27.3",
+  "gold_policy": "直接证据集合；每题保留支撑参考答案的主 chunk，未做全库穷举相关性标注。",
+  "generated_by": {
+    "provider": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "generated_at": "2026-12-26T14:19:01+00:00",
+  "questions": [
+    {
+      "id": "ML-001",
+      "question": "朴素贝叶斯分类时，很多概率相乘容易发生什么数值问题？怎样利用对数避免这一问题？",
+      "reference_answer": "概率连乘可能出现数值下溢。取对数把连乘转化为连加。",
+      "answer_points": [
+        "概率连乘可能出现数值下溢",
+        "取对数把连乘转化为连加"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_86bcc89842ca707d"
+      ]
+    },
+    {
+      "id": "ML-002",
+      "question": "在半监督学习中，如果采用生成式方法，并假设所有数据（无论是否有标记）都由同一个潜在模型生成，那么应如何把未标记数据纳入学习过程？具体求解思路是什么？",
+      "reference_answer": "生成式方法假设所有数据都由同一个潜在模型生成，因此可通过潜在模型的参数把未标记数据与学习目标联系起来。未标记数据的标记可看作模型的缺失参数，通常基于EM算法进行极大似然估计求解。不同生成式方法的区别主要在于对生成式模型的假设不同。",
+      "answer_points": [
+        "假设所有数据（无论是否有标记）都由同一个潜在模型生成",
+        "通过潜在模型的参数将未标记数据与学习目标联系起来",
+        "将未标记数据的标记视为模型的缺失参数",
+        "通常基于EM算法进行极大似然估计求解"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_fbebf9626bd1fc64"
+      ]
+    },
+    {
+      "id": "ML-003",
+      "question": "在有限假设空间 H 中，用样本集 D 估计假设 h 的泛化误差 E(h) 与经验误差 Ê(h)。若要求对任意 h∈H 都有 |E(h)−Ê(h)|≤ε 以至少 1−δ 的概率成立，应如何由有限假设空间的联合界推导出所需样本量 m？请给出 m 的表达式，并说明该结论与二分类问题中基于 Rademacher 复杂度的泛化误差界在适用对象上的区别。",
+      "reference_answer": "由联合界可得 P(∃h∈H:|E(h)−Ê(h)|>ε) ≤ 2|H|exp(−2mε²)。令该上界不超过 δ，可解得 m ≥ (1/(2ε²))ln(2|H|/δ)。有限假设空间的这一结论针对有限假设空间 H；而定理 12.6 的 Rademacher 复杂度界针对二分类假设空间 H:X→{−1,+1}，定理 12.5 中区间 [0,1] 上的实值函数空间则只适用于回归问题。",
+      "answer_points": [
+        "利用联合界得到 P(∃h∈H:|E(h)−Ê(h)|>ε) ≤ 2|H|exp(−2mε²)",
+        "令上界不超过 δ，得到 m ≥ (1/(2ε²))ln(2|H|/δ)",
+        "有限假设空间结论针对有限假设空间 H",
+        "定理 12.6 的 Rademacher 复杂度界针对二分类假设空间 H:X→{−1,+1}，而定理 12.5 的实值函数空间结论只适用于回归问题"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_2a08fbac89d9faad",
+        "ch_0002ac4a3f6e36cf"
+      ]
+    },
+    {
+      "id": "ML-004",
+      "question": "高维分类中，训练时几乎见不到完整的属性组合，预测时又常把一串很小的数乘成零。朴素贝叶斯如何分别处理这两个问题？",
+      "reference_answer": "估计联合概率会遇到组合爆炸和样本稀疏，给定类别后假设各属性相互独立可简化估计。概率连乘容易下溢，常取对数把乘法改为加法。",
+      "answer_points": [
+        "估计联合概率会遇到组合爆炸和样本稀疏，给定类别后假设各属性相互独立可简化估计",
+        "概率连乘容易下溢，常取对数把乘法改为加法"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_b5cee2eb60f4232c",
+        "ch_86bcc89842ca707d"
+      ]
+    },
+    {
+      "id": "ML-005",
+      "question": "样本有限时，直接统计一整组属性在各类里同时出现的概率有什么麻烦？朴素贝叶斯靠什么假设简化，后验概率的计算会变成什么形式？",
+      "reference_answer": "因为类条件概率 P(x|c) 是所有属性上的联合概率，直接基于有限训练样本估计会遇到组合爆炸和样本稀疏问题，属性越多越严重。朴素贝叶斯分类器因此假设在已知类别下所有属性相互独立，即每个属性独立地对分类结果发生影响。这样后验概率可写成 P(c|x)=P(c)/P(x)·∏_{i=1}^{d}P(x_i|c)。",
+      "answer_points": [
+        "直接估计联合概率会面临组合爆炸和样本稀疏问题，属性数越多越严重",
+        "属性条件独立性假设指：对已知类别，假设所有属性相互独立，每个属性独立地对分类结果发生影响",
+        "在该假设下，后验概率可重写为 P(c|x)=P(c)/P(x)·∏_{i=1}^{d}P(x_i|c)"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_b5cee2eb60f4232c"
+      ]
+    },
+    {
+      "id": "ML-006",
+      "question": "在集成学习中，同质集成和异质集成在个体学习器的来源和称呼上有什么区别？为什么异质集成中通常不再有“基学习算法”这一说法？",
+      "reference_answer": "同质集成中的个体学习器由同一种学习算法从训练数据产生，称为基学习器，相应算法称为基学习算法；异质集成中的个体学习器由不同学习算法生成，常称为组件学习器或直接称为个体学习器。由于异质集成没有统一的生成算法，因此通常不再有基学习算法。",
+      "answer_points": [
+        "同质集成的个体学习器由同种学习算法产生，称为基学习器，相应算法称为基学习算法",
+        "异质集成的个体学习器由不同学习算法生成，常称为组件学习器或直接称为个体学习器",
+        "异质集成不存在统一的基学习算法，因此通常不再有基学习算法这一说法"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_3414a44d7106b66d"
+      ]
+    },
+    {
+      "id": "ML-007",
+      "question": "用同一种学习算法训练出一批很弱的模型，再用 Boosting 组合。按学习器来源这是什么集成？从偏差和方差看，它主要想改善哪一项？",
+      "reference_answer": "同一学习算法产生的基学习器组成同质集成。Boosting 主要关注降低偏差，能基于较弱的基学习器构建较强的集成。",
+      "answer_points": [
+        "同一学习算法产生的基学习器组成同质集成",
+        "Boosting 主要关注降低偏差，能基于较弱的基学习器构建较强的集成"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_3414a44d7106b66d",
+        "ch_076f676dc5bf33d1"
+      ]
+    },
+    {
+      "id": "ML-008",
+      "question": "在计算学习理论中，若学习算法是 ERM 且稳定的，根据定理 12.9 可以得出什么结论？",
+      "reference_answer": "若学习算法 L 是 ERM 且稳定的，则假设空间 H 可学习。",
+      "answer_points": [
+        "前提是学习算法 L 同时满足 ERM 和稳定",
+        "结论是假设空间 H 可学习"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_78e623b72d2db1d5"
+      ]
+    },
+    {
+      "id": "ML-009",
+      "question": "原始特征很多，要在 PCA 和多分类 LDA 之间选一个。前者要求保留 95% 的特征值总量，后者有 N 个类别，两者通常怎样决定投影维数？",
+      "reference_answer": "PCA 选累计特征值占比达到 95% 的最小维数。多分类 LDA 通常投影到 N−1 维，维数与类别数相关。",
+      "answer_points": [
+        "PCA 选累计特征值占比达到 95% 的最小维数",
+        "多分类 LDA 通常投影到 N−1 维，维数与类别数相关"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_fd2226226f4e3389",
+        "ch_c69d1fb80bee6e52"
+      ]
+    },
+    {
+      "id": "ML-010",
+      "question": "在强化学习中，如果状态空间是连续的、有无穷多个状态，为什么不能继续使用表格值函数？教材提出的一种直接学习连续状态空间值函数的做法是什么？",
+      "reference_answer": "表格值函数把值函数表示为数组，每个状态对应一个数组元素，且修改一个状态的值不会影响其他状态；连续状态空间有无穷多个状态，无法用表格逐一记录。教材提出直接对连续状态空间的值函数进行学习，例如在状态空间为 n 维实数空间时，将值函数表示为状态的线性函数 V_θ(x)=θᵀx。",
+      "answer_points": [
+        "表格值函数以数组形式为每个有限状态保存一个值，修改一个状态的值不影响其他状态",
+        "连续状态空间有无穷多个状态，无法用表格值函数逐一记录",
+        "教材提出直接对连续状态空间的值函数进行学习",
+        "在 n 维实数状态空间中，可将值函数表示为线性函数 V_θ(x)=θᵀx"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_448b3cd68780293d"
+      ]
+    },
+    {
+      "id": "ML-011",
+      "question": "在规则学习中，如果从训练集学到的规则集合无法覆盖某些未见示例，通常应如何配置规则学习算法来处理这些未被覆盖的样本？",
+      "reference_answer": "规则学习算法通常会设置一条“默认规则”，由它来处理规则集合未覆盖的样本。例如，可以为规则集合增加一条默认规则：“未被规则1、2覆盖的都不是好瓜”。",
+      "answer_points": [
+        "规则集合可能无法覆盖所有未见示例，这种情况在属性数目很多时常出现",
+        "规则学习算法通常设置一条“默认规则”来处理未被规则集合覆盖的样本",
+        "默认规则示例：“未被规则1、2覆盖的都不是好瓜”"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_c3e33b0a2a8aaf5a"
+      ]
+    },
+    {
+      "id": "ML-012",
+      "question": "在聚类任务中，为什么有时会使用不满足直递性的“非度量距离”？请结合“人”“马”“人马”的例子说明这种距离的设计思路。",
+      "reference_answer": "因为某些任务希望“人”和“马”分别与“人马”相似，但“人”与“马”很不相似。为此可令“人”“马”到“人马”的距离都较小，而“人”与“马”之间的距离很大，此时距离不再满足直递性，称为非度量距离。",
+      "answer_points": [
+        "相似度度量通常由距离定义，距离越大相似度越小",
+        "任务希望“人”“马”分别与“人马”相似，但“人”与“马”很不相似",
+        "可令“人”“马”到“人马”的距离较小，而“人”与“马”的距离很大",
+        "这种距离不满足直递性，因此称为非度量距离"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_76ffc434d10344bc"
+      ]
+    },
+    {
+      "id": "ML-013",
+      "question": "在稀疏表示与字典学习里，要同时学稀疏系数和字典矩阵，为什么不能像 LASSO 那样直接求解？实际求解时是怎么交替优化的？",
+      "reference_answer": "因为除了类似 LASSO 中的系数 α_i，还要学习字典矩阵 B，所以问题比 LASSO 麻烦得多。受 LASSO 启发，可采用变量交替优化：先固定字典 B，参照 LASSO 的解法为每个样本 x_i 求对应的 α_i；再固定 α_i，更新字典 B。",
+      "answer_points": [
+        "除系数 α_i 外还需学习字典矩阵 B，因此比 LASSO 更麻烦",
+        "采用变量交替优化策略求解",
+        "第一步固定字典 B，参照 LASSO 解法为每个样本 x_i 求 α_i",
+        "第二步固定 α_i 来更新字典 B"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_42ef38257c98f098"
+      ]
+    },
+    {
+      "id": "ML-014",
+      "question": "“10次10折交叉验证”和“100次留出法”都进行了100次训练/测试，二者在评估结果如何得到这一点上有什么区别？另外，当数据集有m个样本时，交叉验证法的哪个特例对应k=m？",
+      "reference_answer": "10次10折交叉验证会随机使用不同的划分重复10次，最终评估结果是这10次10折交叉验证结果的均值；100次留出法只是进行了100次训练/测试。当k=m时，交叉验证法的特例是留一法（Leave-One-Out，简称LOO）。",
+      "answer_points": [
+        "10次10折交叉验证随机使用不同划分重复10次，最终取这10次结果的均值",
+        "100次留出法进行了100次训练/测试",
+        "k=m时得到交叉验证法的特例留一法（LOO）"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_5df97ab6470397b9"
+      ]
+    },
+    {
+      "id": "ML-015",
+      "question": "从偏差和方差的角度来说，Boosting 主要想解决的是哪一部分误差？为什么它能把本身很弱的基学习器组合成很强的集成模型？",
+      "reference_answer": "Boosting 主要关注降低偏差。因此，即使基学习器的泛化性能相当弱，Boosting 也能基于它们构建出很强的集成模型。",
+      "answer_points": [
+        "从偏差-方差分解的角度看，Boosting 主要关注降低偏差",
+        "Boosting 能基于泛化性能相当弱的学习器构建出很强的集成"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_076f676dc5bf33d1"
+      ]
+    },
+    {
+      "id": "ML-016",
+      "question": "在软间隔支持向量机中，为什么通常不直接求解以 0/1 损失为目标的问题，而要改用 hinge 损失、指数损失或对率损失这类替代损失？这些替代损失一般需要满足哪些性质？",
+      "reference_answer": "因为 0/1 损失非凸、非连续，数学性质不好，导致相应优化问题不易直接求解。替代损失一般具有较好的数学性质，通常是凸的连续函数，并且是 0/1 损失的上界。",
+      "answer_points": [
+        "0/1 损失非凸、非连续，数学性质不好，使相应问题不易直接求解",
+        "替代损失一般具有较好的数学性质",
+        "替代损失通常是凸的连续函数",
+        "替代损失通常是 0/1 损失的上界"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_80ee057ae0afa2a8"
+      ]
+    },
+    {
+      "id": "ML-017",
+      "question": "用主成分分析（PCA）降维时，如果希望从重构角度自动确定低维空间维数 d'，应该怎样设置和计算？另外，训练完成后要把新样本投影到低维空间，需要保留哪些量、按什么步骤做？",
+      "reference_answer": "先设定一个重构阈值 t（例如 95%），再选取使前 d' 个特征值之和与全部 d 个特征值之和的比值不小于 t 的最小 d'。投影新样本时只需保留 W 和样本均值向量：先用均值向量对新样本做向量减法完成中心化，再与 W 做矩阵-向量乘法，即可得到低维表示。",
+      "answer_points": [
+        "设置重构阈值 t（如 95%），选取满足 Σ_{i=1}^{d'} λ_i / Σ_{i=1}^{d} λ_i ≥ t 的最小 d'",
+        "PCA 只需保留 W 与样本的均值向量",
+        "对新样本先用均值向量做向量减法进行中心化",
+        "再通过矩阵-向量乘法将中心化后的样本投影到低维空间"
+      ],
+      "category": "procedure",
+      "gold_chunk_ids": [
+        "ch_fd2226226f4e3389"
+      ]
+    },
+    {
+      "id": "ML-018",
+      "question": "马尔可夫随机场（MRF）属于哪一类图模型？它用势函数（因子）来做什么？",
+      "reference_answer": "马尔可夫随机场是典型的马尔可夫网，属于无向图模型。它有一组势函数（亦称因子），是定义在变量子集上的非负实函数，主要用于定义概率分布函数。",
+      "answer_points": [
+        "马尔可夫随机场是典型的马尔可夫网，属于无向图模型",
+        "势函数亦称因子，是定义在变量子集上的非负实函数",
+        "势函数主要用于定义概率分布函数"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_1bdf6381712f4bb0"
+      ]
+    },
+    {
+      "id": "ML-019",
+      "question": "多分类 LDA 要构造投影矩阵，能否直接把总散度当类内散度？两者和类间散度有什么关系，N 类时要选哪些方向？",
+      "reference_answer": "总散度等于类内散度与类间散度之和，类内散度为各类别散度之和。在通常的可逆情形下，取类间与类内散度广义特征值问题中最大的 N−1 个特征值对应的方向。",
+      "answer_points": [
+        "总散度等于类内散度与类间散度之和，类内散度为各类别散度之和",
+        "在通常的可逆情形下，取类间与类内散度广义特征值问题中最大的 N−1 个特征值对应的方向"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_c69d1fb80bee6e52",
+        "ch_f5749ea8d256eb5d"
+      ]
+    },
+    {
+      "id": "ML-020",
+      "question": "在线性判别分析中，总散度矩阵 S_t 被分解为类间散度矩阵 S_b 与类内散度矩阵 S_w 之和。若把 S_w 定义为各类别散度矩阵 S_{w_i} 之和，其中每个 S_{w_i} 由该类样本相对该类均值向量 μ_i 的偏差外积求和得到，那么 S_t 的表达式为什么可以写成所有样本相对全体均值向量 μ 的偏差外积之和？请说明这一分解成立的原因。",
+      "reference_answer": "因为总散度矩阵 S_t 等于类间散度矩阵 S_b 与类内散度矩阵 S_w 之和，而 S_w 又被重定义为各类别散度矩阵 S_{w_i} 之和，其中 S_{w_i} 是类内样本相对该类均值 μ_i 的偏差外积之和。将 S_b 与这些类内散度相加后，恰好合并为所有样本相对全体均值 μ 的偏差外积之和，因此 S_t 可写成该形式。",
+      "answer_points": [
+        "S_t = S_b + S_w",
+        "S_w 被重定义为各类别散度矩阵 S_{w_i} 之和",
+        "S_{w_i} 由类内样本相对该类均值 μ_i 的偏差外积求和得到",
+        "合并后 S_t 等于所有样本相对全体均值 μ 的偏差外积之和"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_f5749ea8d256eb5d"
+      ]
+    },
+    {
+      "id": "ML-021",
+      "question": "模型更偏爱某个属性，就说明它已经做了嵌入式特征选择吗？如果真的要靠约束把许多权重压成零，理想目标和常用近似各是什么？",
+      "reference_answer": "源于领域知识的假设偏好可以只是归纳偏好，不能直接判为特征选择。L0 直接对应非零分量个数，但不连续、难优化，常用 L1 近似。",
+      "answer_points": [
+        "源于领域知识的假设偏好可以只是归纳偏好，不能直接判为特征选择",
+        "L0 直接对应非零分量个数，但不连续、难优化，常用 L1 近似"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_87431d9546a82db7",
+        "ch_1536df23240da2f7"
+      ]
+    },
+    {
+      "id": "ML-022",
+      "question": "在西瓜问题中，假设空间由形如“(色泽=?)∧(根蒂=?)∧(敲声=?)”的假设组成，其中色泽有3种可能取值、根蒂有2种、敲声有2种。计算假设空间规模时，为什么是4×3×3+1=37，而不是3×2×2=12？",
+      "reference_answer": "因为每个属性除了各自的可能取值外，还要考虑通配符“*”，表示该属性取什么值都合适，所以色泽有3+1=4种选择，根蒂和敲声各有2+1=3种选择。此外还要加上表示“好瓜”概念根本不成立的空假设∅，因此规模为4×3×3+1=37。",
+      "answer_points": [
+        "每个属性除具体取值外还需计入通配符“*”，表示该属性无论取什么值都合适",
+        "色泽有3+1=4种选择，根蒂和敲声各有2+1=3种选择",
+        "还需加上表示“好瓜”概念不成立的空假设∅",
+        "因此假设空间规模为4×3×3+1=37，而非仅按具体取值组合计算的3×2×2=12"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_957c93c6960c6571"
+      ]
+    },
+    {
+      "id": "ML-023",
+      "question": "在主成分分析中，如果对协方差矩阵做特征值分解后得到特征值 λ1≥λ2≥…≥λd，要降到 d′ 维，应该取哪些特征向量来构成投影矩阵 W？另外，PCA 也可以理解为逐一选取方差最大方向：取完 w1 之后，下一步是对哪个矩阵做特征值分解来得到 w2？",
+      "reference_answer": "应取前 d′ 个特征值（即 λ1 到 λd′）对应的特征向量构成 W=(w1,w2,…,wd′)。逐一选取方差最大方向时，取完 w1 后，下一步是对 Σxixiᵀ − λ1w1w1ᵀ 做特征值分解，取其中最大特征值对应的特征向量作为 w2。",
+      "answer_points": [
+        "对协方差矩阵 XXᵀ 做特征值分解，并将特征值按 λ1≥λ2≥…≥λd 排序",
+        "取前 d′ 个特征值对应的特征向量构成 W=(w1,w2,…,wd′)",
+        "逐一选取方差最大方向时，先取最大特征值对应的特征向量 w1",
+        "得到 w2 需对 Σxixiᵀ − λ1w1w1ᵀ 做特征值分解，并取最大特征值对应的特征向量"
+      ],
+      "category": "confusable",
+      "gold_chunk_ids": [
+        "ch_5ffba1381db32303"
+      ]
+    },
+    {
+      "id": "ML-024",
+      "question": "用朴素贝叶斯处理许多属性，再考虑把不同类别判错的代价。有限样本下为什么要简化类条件概率估计？得到后验概率后怎样计算判成第 i 类的风险？",
+      "reference_answer": "直接估计联合概率会遇到组合爆炸和样本稀疏，因而假设给定类别后各属性相互独立。条件风险 R(c_i∣x)=Σⱼ λᵢⱼ P(c_j∣x)，其中 λᵢⱼ 是把真实类别 j 判为 i 的损失。",
+      "answer_points": [
+        "直接估计联合概率会遇到组合爆炸和样本稀疏，因而假设给定类别后各属性相互独立",
+        "条件风险 R(c_i∣x)=Σⱼ λᵢⱼ P(c_j∣x)，其中 λᵢⱼ 是把真实类别 j 判为 i 的损失"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_b5cee2eb60f4232c",
+        "ch_01acb89c6b7126d3"
+      ]
+    },
+    {
+      "id": "ML-025",
+      "question": "在序贯覆盖里生成规则时，如果每次只挑一个“最优”文字，容易因为太贪心而卡在局部最优。有什么相对温和的改进办法？它具体怎么操作？",
+      "reference_answer": "可以采用集束搜索（beam search）来缓解。每轮保留最优的 b 个逻辑文字，下一轮都用它们构建候选集，再从候选集中留下最优的 b 个供再下一轮使用。",
+      "answer_points": [
+        "改进办法是集束搜索（beam search）",
+        "每轮保留最优的 b 个逻辑文字",
+        "下一轮用这些文字构建候选集，再保留最优的 b 个继续使用"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_e41cd377ebed91af"
+      ]
+    },
+    {
+      "id": "ML-026",
+      "question": "做 PCA 时我只定了保留 95% 的重构阈值。要把这个要求落实成实际投影矩阵，怎样决定列数和每一列取哪个方向？",
+      "reference_answer": "累计最大的若干特征值，选占总和比例至少为 95% 的最小个数 d′。按特征值从大到小，取前 d′ 个对应的特征向量作为 W 的列。",
+      "answer_points": [
+        "累计最大的若干特征值，选占总和比例至少为 95% 的最小个数 d′",
+        "按特征值从大到小，取前 d′ 个对应的特征向量作为 W 的列"
+      ],
+      "category": "multi_hop",
+      "gold_chunk_ids": [
+        "ch_fd2226226f4e3389",
+        "ch_5ffba1381db32303"
+      ]
+    },
+    {
+      "id": "ML-027",
+      "question": "在神经网络中，如果想提高模型容量，增加隐层数目和单纯增加隐层神经元数目相比，哪种方式更有效？为什么？另外，为什么多隐层神经网络难以直接用标准BP算法训练？",
+      "reference_answer": "增加隐层数目更有效，因为它不仅增加了带激活函数的神经元数目，还增加了激活函数嵌套的层数。多隐层神经网络难以直接用标准BP算法训练，是因为误差在多隐层内逆传播时往往会发散，不能收敛到稳定状态。",
+      "answer_points": [
+        "增加隐层数目比单纯增加隐层神经元数目更有效",
+        "增加隐层数既增加带激活函数的神经元数目，也增加激活函数嵌套的层数",
+        "多隐层神经网络难以直接用标准BP算法训练",
+        "误差在多隐层内逆传播时往往会发散，不能收敛到稳定状态"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_6cde2f1f5d6f07b3"
+      ]
+    },
+    {
+      "id": "ML-029",
+      "question": "在嵌入式特征选择中，为什么通常用 L1 范数而不是 L0 范数来施加稀疏约束？",
+      "reference_answer": "对权重施加稀疏约束最自然的是使用 L0 范数，因为它直接对应非零分量尽可能少；但 L0 范数不连续，难以优化求解，因此常改用 L1 范数来近似。",
+      "answer_points": [
+        "稀疏约束最自然的做法是使用 L0 范数，即希望权重非零分量尽可能少",
+        "L0 范数不连续，难以优化求解",
+        "因此常使用 L1 范数来近似 L0 范数"
+      ],
+      "category": "reasoning",
+      "gold_chunk_ids": [
+        "ch_1536df23240da2f7"
+      ]
+    },
+    {
+      "id": "ML-030",
+      "question": "TSVM 在迭代求解时，为什么一开始要把未标记样本对应的权重 C_u 设得比有标记样本的 C_l 小？之后这个权重又是怎么变化的？",
+      "reference_answer": "因为未标记样本的伪标记很可能不准确，所以先把 C_u 设得比 C_l 小，让有标记样本起更大作用。标记指派调整完成后，再逐渐增大 C_u 以提高未标记样本对优化目标的影响，直到 C_u = C_l 为止。",
+      "answer_points": [
+        "未标记样本的伪标记很可能不准确，因此初始 C_u 要小于 C_l，使有标记样本作用更大",
+        "标记指派调整完成后逐渐增大 C_u，以提高未标记样本对优化目标的影响",
+        "最终增大到 C_u = C_l 为止"
+      ],
+      "category": "lexical",
+      "gold_chunk_ids": [
+        "ch_0e319e9cc9f9f6db"
+      ]
+    }
+  ],
+  "gold_chunks": {
+    "ch_0002ac4a3f6e36cf": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 12 章 计算学习理论 > 12.5 Rademacher复杂度",
+      "page_start": 297,
+      "text_sha1": "4f7afd82e7df0ba359a5f930a69570e9c9bfe4a2"
+    },
+    "ch_01acb89c6b7126d3": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 7 章 贝叶斯分类器 > 7.1 贝叶斯决策论",
+      "page_start": 162,
+      "text_sha1": "b8ec77b3e2ca4c1d5483b648950a5e5492cda2b7"
+    },
+    "ch_076f676dc5bf33d1": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第8章 集成学习 > 8.2 Boosting",
+      "page_start": 192,
+      "text_sha1": "1c8593e702a77792796b4c665c982c202f003cd5"
+    },
+    "ch_0e319e9cc9f9f6db": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 13 章 半监督学习 > 13.3 半监督SVM",
+      "page_start": 314,
+      "text_sha1": "5e0fe8d0a06b0b2875a9fe3556928cd1e6f9a2dc"
+    },
+    "ch_1536df23240da2f7": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第11章 特征选择与稀疏学习 > 11.4 嵌入式选择与 $L_{1}$ 正则化",
+      "page_start": 267,
+      "text_sha1": "97816cb4749cef8bfa3dee4b44a956ebe192ddc0"
+    },
+    "ch_1bdf6381712f4bb0": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 14 章 概率图模型 > 14.2 马尔可夫随机场",
+      "page_start": 337,
+      "text_sha1": "ae492d8e03eaf7f16ef7effac441f2305a7d01ac"
+    },
+    "ch_2a08fbac89d9faad": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 12 章 计算学习理论 > 12.3 有限假设空间",
+      "page_start": 287,
+      "text_sha1": "1cb1f70932f6fde95546cfe621df82bd683212a5"
+    },
+    "ch_3414a44d7106b66d": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第8章 集成学习 > 8.1 个体与集成",
+      "page_start": 186,
+      "text_sha1": "30d265ad0e547dafb8726841642424887f28b525"
+    },
+    "ch_42ef38257c98f098": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第11章 特征选择与稀疏学习 > 11.5 稀疏表示与字典学习",
+      "page_start": 271,
+      "text_sha1": "65a53433a30a7219e05b8bdfa5d87cf7981da2b6"
+    },
+    "ch_448b3cd68780293d": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 16 章 强化学习 > 16.5 值函数近似",
+      "page_start": 403,
+      "text_sha1": "60538dec6f59eb7792c30a9b5b6c464898476747"
+    },
+    "ch_5df97ab6470397b9": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第2章 模型评估与选择 > 2.2 评估方法",
+      "page_start": 41,
+      "text_sha1": "44771eedfac898e882da9e8cb3e9858d6522909f"
+    },
+    "ch_5ffba1381db32303": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 10 章 降维与度量学习 > 10.3 主成分分析",
+      "page_start": 246,
+      "text_sha1": "5220327fe785b6ec1fb52d50010d10a05588907f"
+    },
+    "ch_6cde2f1f5d6f07b3": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第5章 神经网络 > 5.6 深度学习",
+      "page_start": 128,
+      "text_sha1": "0b7781b96a8e00ddaf03e78da68c4bef7800234a"
+    },
+    "ch_76ffc434d10344bc": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第9章 聚类 > 9.3 距离计算",
+      "page_start": 216,
+      "text_sha1": "d62bd16e531357c42c876b24450b9600e34747a2"
+    },
+    "ch_78e623b72d2db1d5": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 12 章 计算学习理论 > 12.6 稳定性",
+      "page_start": 301,
+      "text_sha1": "3afe63ff73e747ec23717f7361189abae69dff92"
+    },
+    "ch_80ee057ae0afa2a8": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 6 章 支持向量机 > 6.4 软间隔与正则化",
+      "page_start": 145,
+      "text_sha1": "0a6458b68c41a336a409bc1d222f3073e877e957"
+    },
+    "ch_86bcc89842ca707d": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 7 章 贝叶斯分类器 > 7.3 朴素贝叶斯分类器",
+      "page_start": 167,
+      "text_sha1": "b018d7dab5aea8b440a59a2ccc9009b7a837ed52"
+    },
+    "ch_87431d9546a82db7": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第1章 绪论 > 1.4 归纳偏好",
+      "page_start": 21,
+      "text_sha1": "a34b9fcc056e82aa8514cfb0fe742918adba3c76"
+    },
+    "ch_957c93c6960c6571": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第1章 绪论 > 1.3 假设空间",
+      "page_start": 20,
+      "text_sha1": "d3b9d92091c9f279665665b580d7eeb2adc9a080"
+    },
+    "ch_b5cee2eb60f4232c": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 7 章 贝叶斯分类器 > 7.3 朴素贝叶斯分类器",
+      "page_start": 165,
+      "text_sha1": "69d3e4b2401648b23b0d1ada2f5806ed04af52b2"
+    },
+    "ch_c3e33b0a2a8aaf5a": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第15章 规则学习 > 15.1 基本概念",
+      "page_start": 363,
+      "text_sha1": "d43efa47bc363a7aed53019b1428bf4079947e65"
+    },
+    "ch_c69d1fb80bee6e52": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第3章 线性模型 > 3.4 线性判别分析",
+      "page_start": 78,
+      "text_sha1": "cc12984214fda94e2556d1ae1b8895add161b592"
+    },
+    "ch_e41cd377ebed91af": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第15章 规则学习 > 15.2 序贯覆盖",
+      "page_start": 366,
+      "text_sha1": "98dfa448726a7718f3a4a9f6153fe71f252e2909"
+    },
+    "ch_f5749ea8d256eb5d": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第3章 线性模型 > 3.4 线性判别分析",
+      "page_start": 77,
+      "text_sha1": "d015b1fecdc21849cd1db63809dc36f2b021b9d8"
+    },
+    "ch_fbebf9626bd1fc64": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 13 章 半监督学习 > 13.2 生成式方法",
+      "page_start": 310,
+      "text_sha1": "e5930233b1786404692aaefb838b3cfc9f4d1aa5"
+    },
+    "ch_fd2226226f4e3389": {
+      "doc_id": "b1451aa5c8755966",
+      "doc_filename": "机器学习_Machine_Learning_(Chinese_Edition)_(Zhou_Zh..pdf",
+      "heading_path": "第 10 章 降维与度量学习 > 10.3 主成分分析",
+      "page_start": 246,
+      "text_sha1": "7bee9c670e37d704ef2da89705249a51bc002f65"
+    }
+  },
+  "review": {
+    "method": "Codex 基于本机语料复核和改写，保留原出题信息",
+    "changed_ids": [
+      "ML-004",
+      "ML-005",
+      "ML-007",
+      "ML-009",
+      "ML-019",
+      "ML-021",
+      "ML-024",
+      "ML-026"
+    ]
+  }
+}
