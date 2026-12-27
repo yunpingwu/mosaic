@@ -10,3 +10,5 @@ def test_approx_counter() -> None:
     assert counter.count("") == 0
     assert counter.count("字" * 10) == 7
     assert counter.count("字" * 10) == counter.count("字" * 10)
+    clipped = counter.truncate("字" * 1000, 100)
+    assert counter.count(clipped) <= 100

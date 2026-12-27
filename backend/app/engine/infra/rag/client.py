@@ -1,7 +1,12 @@
-"""硅基流动嵌入与精排。按响应 index 还原输入顺序。"""
+"""硅基流动嵌入与精排。按响应 index 还原输入顺序。
+
+免费模型重试/额度等待耗尽后自动改走同系列 Pro 模型（``Pro/...``）兜底一次；
+Pro 也失败才向上抛出，失败记录由上层任务/调用方处理。
+"""
+
+from __future__ import annotations
 
 import asyncio
-import os
 
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
@@ -9,14 +14,9 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 from app.engine.config import embedding_config
 from app.engine.core import logger
 
-from .quota import reserve, token_cost, wait_for_quota
+from .quota import QuotaExceededError, reserve, token_cost, wait_for_quota
 
-_client = httpx.Client(
-    base_url="https://api.siliconflow.cn/v1/",
-    timeout=30,
-    proxy=os.getenv("https_proxy") or os.getenv("HTTPS_PROXY"),
-    trust_env=False,
-)
+_client = httpx.Client(base_url="https://api.siliconflow.cn/v1/", timeout=30)
 _backoff = wait_exponential_jitter(max=30)
 
 
@@ -44,12 +44,19 @@ _retry_http = retry(
     before_sleep=_log_retry,
     reraise=True,
 )
-_reserve = wait_for_quota(reserve)
+
+# 免费通道重试/额度等待耗尽视为死信，交 Pro 档兜底；参数/密钥类错误不兜底。
+_FALLBACK_ERRORS = (httpx.TransportError, httpx.HTTPStatusError, QuotaExceededError)
 
 
 @wait_for_quota
-async def _areserve(tokens: int) -> float:
-    return reserve(tokens)
+def _reserve_sync(tokens: int, tier: str = "free") -> float:
+    return reserve(tokens) if tier == "free" else reserve(tokens, tier=tier)
+
+
+@wait_for_quota
+async def _areserve(tokens: int, tier: str = "free") -> float:
+    return reserve(tokens) if tier == "free" else reserve(tokens, tier=tier)
 
 
 def _request_rows(endpoint: str, payload: dict) -> list[dict]:
@@ -57,6 +64,9 @@ def _request_rows(endpoint: str, payload: dict) -> list[dict]:
     if not key:
         raise ValueError("未配置 SILICONFLOW_API_KEY")
     response = _client.post(endpoint, json=payload, headers={"Authorization": f"Bearer {key}"})
+    # 嵌入偶发 400（输入已在上层按 token 上限截断），按 HTTPStatusError 交给 tenacity 重试
+    if endpoint == "embeddings" and response.status_code == 400:
+        response.raise_for_status()
     if not response.is_server_error and not response.is_success and response.status_code not in (408, 429):
         raise ValueError(f"硅基流动 {endpoint} 请求失败，HTTP {response.status_code}，模型 {payload['model']}")
     response.raise_for_status()
@@ -69,13 +79,42 @@ def _request_rows(endpoint: str, payload: dict) -> list[dict]:
 
 
 @_retry_http
-def request_rows(endpoint: str, payload: dict) -> list[dict]:
-    _reserve(token_cost(payload))
+def _request_tier_sync(endpoint: str, payload: dict, tier: str) -> list[dict]:
+    _reserve_sync(token_cost(payload), tier)
     return _request_rows(endpoint, payload)
 
 
 @_retry_http
-async def arequest_rows(endpoint: str, payload: dict) -> list[dict]:
+async def _request_tier_async(endpoint: str, payload: dict, tier: str) -> list[dict]:
     tokens = await asyncio.to_thread(token_cost, payload)
-    await _areserve(tokens)
+    await _areserve(tokens, tier)
     return await asyncio.to_thread(_request_rows, endpoint, payload)
+
+
+def _pro_payload(payload: dict) -> dict | None:
+    model = str(payload.get("model") or "")
+    if not model or model.startswith("Pro/"):
+        return None
+    return {**payload, "model": f"Pro/{model}"}
+
+
+def request_rows(endpoint: str, payload: dict) -> list[dict]:
+    try:
+        return _request_tier_sync(endpoint, payload, "free")
+    except _FALLBACK_ERRORS as exc:
+        pro = _pro_payload(payload)
+        if pro is None:
+            raise
+        logger.warning(f"硅基流动 {endpoint} 免费通道重试耗尽 ({type(exc).__name__})，切 Pro 模型兜底")
+        return _request_tier_sync(endpoint, pro, "pro")
+
+
+async def arequest_rows(endpoint: str, payload: dict) -> list[dict]:
+    try:
+        return await _request_tier_async(endpoint, payload, "free")
+    except _FALLBACK_ERRORS as exc:
+        pro = _pro_payload(payload)
+        if pro is None:
+            raise
+        logger.warning(f"硅基流动 {endpoint} 免费通道重试耗尽 ({type(exc).__name__})，切 Pro 模型兜底")
+        return await _request_tier_async(endpoint, pro, "pro")

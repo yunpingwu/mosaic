@@ -5,6 +5,7 @@ settings 在 import 时实例化一次；运行时改值请 monkeypatch 域对�
 
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -13,6 +14,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 全项目仅此一处加载 .env；子 Settings 类从 os.environ 读取
 load_dotenv()
+
+# 部分桌面代理导出 socks://，HTTPX 只接受明确的版本。仅规范当前进程，保留代理优先级和 NO_PROXY。
+for _key in ("ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
+    if os.getenv(_key, "").lower().startswith("socks://"):
+        os.environ[_key] = "socks5://" + os.environ[_key].split("://", 1)[1]
 
 
 class LLMSettings(BaseSettings):
@@ -59,6 +65,8 @@ class EmbeddingSettings(BaseSettings):
     api_key: str = Field(default="", validation_alias="SILICONFLOW_API_KEY", repr=False)
     rpm: int = Field(default=1800, gt=0, validation_alias="SILICONFLOW_RPM")
     tpm: int = Field(default=450000, ge=64, validation_alias="SILICONFLOW_TPM")
+    # Pro 模型档单独预算（免费档重试耗尽后兜底）
+    tpm_pro: int = Field(default=1_000_000, ge=64, validation_alias="SILICONFLOW_TPM_PRO")
     # 可选的本地 tokenizer，用于切分和限流
     model_path: str = Field(default="", validation_alias="EMBEDDING_MODEL_PATH")
     model_name: str = Field(default="BAAI/bge-m3", validation_alias="EMBEDDING_MODEL")
@@ -81,6 +89,8 @@ class MineruSettings(BaseSettings):
 
     url: str = Field(default="", validation_alias="MINERU_BASE_URL")
     token: str = Field(default="", validation_alias="MINERU_API_KEY")
+    # 单批轮询超时：全本手册分片多，16 片并发解析可能需要 >10 分钟
+    poll_timeout_seconds: float = Field(default=600.0, gt=0, validation_alias="MINERU_POLL_TIMEOUT")
 
 
 class MinioSettings(BaseSettings):

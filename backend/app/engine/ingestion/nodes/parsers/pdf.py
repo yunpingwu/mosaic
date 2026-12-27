@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -210,6 +211,9 @@ def _split_pdf(
     max_bytes: int = MINERU_MAX_BYTES,
 ) -> list[tuple[Path, int, int]]:
     """按页数切分，单分片超字节上限时递归对半切；返回 (part, start, end)。"""
+    # pypdf 的 PdfWriter.add_page 会递归克隆整个对象树；3000 页整本手册默认 1000 层会 RecursionError
+    if sys.getrecursionlimit() < 20000:
+        sys.setrecursionlimit(20000)
     reader = PdfReader(str(path))
     total = len(reader.pages)
     if total == 0:

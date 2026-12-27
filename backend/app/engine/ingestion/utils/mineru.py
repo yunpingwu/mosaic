@@ -40,11 +40,6 @@ class MineruClient:
         self.timeout = timeout
         self._transport = transport
 
-    def _client(self, timeout: float) -> httpx.AsyncClient:
-        # 仅使用 HTTPS 代理，避免系统 ALL_PROXY 的 socks:// 让 httpx 初始化失败。
-        proxy = None if self._transport else os.getenv("https_proxy") or os.getenv("HTTPS_PROXY")
-        return httpx.AsyncClient(timeout=timeout, transport=self._transport, proxy=proxy, trust_env=False)
-
     def _headers(self) -> dict[str, str]:
         return {"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"}
 
@@ -53,7 +48,7 @@ class MineruClient:
         url_map: dict[str, str] = {}
         remaining = list(files)
 
-        async with self._client(self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, transport=self._transport) as client:
             for attempt in range(max_retries + 1):
                 if not remaining:
                     break
@@ -82,7 +77,7 @@ class MineruClient:
                 poll_url = f"{self.base_url}/api/v4/extract-results/batch/{batch_id}"
                 start_time = asyncio.get_running_loop().time()
                 while True:
-                    if asyncio.get_running_loop().time() - start_time > 600:
+                    if asyncio.get_running_loop().time() - start_time > mineru_config.poll_timeout_seconds:
                         raise MineruError(f"轮询超时，batch_id={batch_id}")
                     poll_response = await client.get(poll_url, headers=self._headers())
                     poll_response.raise_for_status()
@@ -139,7 +134,7 @@ class MineruClient:
         output_dir.mkdir(parents=True, exist_ok=True)
         extracted: list[str] = []
 
-        async with self._client(120.0) as client:
+        async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
             for index, url in enumerate(zip_urls):
                 if url is None:
                     continue

@@ -1,18 +1,42 @@
 """批量生成稠密向量并校验维度。"""
 
 import math
-from itertools import batched
 
 from app.engine.config import embedding_config
 from app.engine.trace import astage
 
 from .client import arequest_rows, request_rows
+from .tokens import EMBEDDING_MAX_BATCH_TOKENS, EMBEDDING_MAX_INPUT_TOKENS, get_token_counter
+
+_MAX_BATCH_SIZE = 32
 
 
 def _batches(texts: list[str]):
+    """按「最多 32 条且总 token 不超预算」组批；超长输入（如完整表格块）按模型上限截断。
+
+    仅影响向量输入，不改库内正文。按 token 组批避免单个超大块把整批 TPM 预留拉满。
+    """
     if not isinstance(texts, list) or not texts:
         raise ValueError("texts 必须是非空列表")
-    for batch in batched(texts, 32, strict=False):
+    counter = get_token_counter()
+    limit = EMBEDDING_MAX_INPUT_TOKENS - 64
+    batch: list[str] = []
+    batch_tokens = 0
+    for raw in texts:
+        if not isinstance(raw, str):
+            raise ValueError("texts 必须是非空字符串列表")
+        text = raw
+        tokens = counter.count(text) + 2
+        if tokens > limit:
+            text = counter.truncate(text, limit)
+            tokens = counter.count(text) + 2
+        if batch and (len(batch) >= _MAX_BATCH_SIZE or batch_tokens + tokens > EMBEDDING_MAX_BATCH_TOKENS):
+            yield {"model": embedding_config.model_name, "input": batch}
+            batch = []
+            batch_tokens = 0
+        batch.append(text)
+        batch_tokens += tokens
+    if batch:
         yield {"model": embedding_config.model_name, "input": batch}
 
 

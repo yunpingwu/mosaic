@@ -32,15 +32,11 @@ node_modules/
 # IDE 和本地开发工具配置
 .idea/
 .vscode/
-.trae/
-.reasonix/
 
 # 操作系统生成的文件
 .DS_Store
 Thumbs.db
 
-/backend/upload
-/backend/ingest
 # 知识库上传暂存与摄入产物
 /backend/uploads/
 # 复习资料生成产物
@@ -60,14 +56,10 @@ docker/*-data/
 docker/data/
 docker/.env
 
-# LLM脚本
-/backend/scripts/
-
 # 运行日志和临时文件
 *.log
 *.tmp
 *.temp
 
-# pytest/pytorch 在仓库根目录留下的本地临时产物
-pytest-of-*/
-torchinductor_*/
+# agent运行时文件
+.agent

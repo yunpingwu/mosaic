@@ -14,11 +14,18 @@ from typing import Protocol
 from app.engine.config import embedding_config
 from app.engine.core import logger
 
+# BGE-M3 单条输入上限；留余量给标题前缀与特殊 token
+EMBEDDING_MAX_INPUT_TOKENS = 8192
+# 单次嵌入请求的 token 总预算（不按 32 条硬打包，避免一个超大表格拖慢 TPM 窗口）
+EMBEDDING_MAX_BATCH_TOKENS = 16384
+
 
 class TokenCounter(Protocol):
     name: str
 
     def count(self, text: str) -> int: ...
+
+    def truncate(self, text: str, max_tokens: int) -> str: ...
 
 
 class ApproxTokenCounter:
@@ -29,6 +36,10 @@ class ApproxTokenCounter:
     def count(self, text: str) -> int:
         return 0 if not text else max(1, math.ceil(len(text) * 0.7))
 
+    def truncate(self, text: str, max_tokens: int) -> str:
+        max_chars = max(1, int(max_tokens * 10 / 7) - 1)
+        return text[:max_chars]
+
 
 class BgeM3TokenCounter:
     name = "bge-m3"
@@ -38,6 +49,12 @@ class BgeM3TokenCounter:
 
     def count(self, text: str) -> int:
         return 0 if not text else len(self._tokenizer.encode(text, add_special_tokens=False))
+
+    def truncate(self, text: str, max_tokens: int) -> str:
+        ids = self._tokenizer.encode(
+            text, add_special_tokens=False, truncation=True, max_length=max_tokens
+        )
+        return self._tokenizer.decode(ids, skip_special_tokens=True)
 
 
 @lru_cache(maxsize=1)

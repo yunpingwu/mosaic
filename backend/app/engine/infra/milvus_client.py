@@ -93,36 +93,36 @@ def delete_by_field(collection_name: str, field: str, value: str) -> None:
 
 
 def _field_counts(collection_name: str, field: str) -> dict[str, int]:
-    """扫描标量字段并统计每个值出现次数；一次扫描供 distinct/count 复用。
+    """用强一致 query_iterator 统计标量字段频次。
 
-    不用 query_iterator：它偶尔拿不到 mvccTs，刚 flush 的数据会漏读；普通 query
-    带 limit/offset 分批更稳。单批 16384 是 Milvus 常见上限。
+    普通 query 的 (offset+limit) 上限是 16384，整本手册级集合会超窗；iterator
+    配合 Strong consistency 既能翻全量，也能读到刚 flush 的数据。
     """
     if not collection_exists(collection_name):
         return {}
     client = get_client()
     counts: dict[str, int] = {}
-    batch_size = 16384
-    offset = 0
-    while True:
-        rows = client.query(
-            collection_name,
-            filter="",
-            output_fields=[field],
-            limit=batch_size,
-            offset=offset,
-            timeout=10,
-        )
-        for row in rows:
-            value = str(row.get(field) or "")
-            if value:
-                counts[value] = counts.get(value, 0) + 1
-        if len(rows) < batch_size:
-            break
-        offset += batch_size
-        if offset >= batch_size * 16:
-            logger.warning(f"分字段扫描达到分批上限，可能截断: {collection_name}")
-            break
+    iterator = client.query_iterator(
+        collection_name,
+        filter="",
+        batch_size=2000,
+        output_fields=[field],
+        consistency_level="Strong",
+    )
+    try:
+        while True:
+            try:
+                batch = iterator.next()
+            except StopIteration:
+                break
+            if not batch:
+                break
+            for row in batch:
+                value = str(row.get(field) or "")
+                if value:
+                    counts[value] = counts.get(value, 0) + 1
+    finally:
+        iterator.close()
     return counts
 
 
