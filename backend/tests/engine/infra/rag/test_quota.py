@@ -1,57 +1,45 @@
-"""硅基流动限额：SQLite 滑动窗口跨线程/跨进程、分档预算与等待超时。"""
+"""共享限流与档位、入库预留和等待超时。"""
 
-import sqlite3
-import time
-from concurrent.futures import ThreadPoolExecutor
+import asyncio
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
+from uuid import uuid4
 
 import pytest
 
+from app.engine.config import embedding_config
+from app.engine.config.settings import EmbeddingSettings
 from app.engine.infra.rag import quota
 from app.engine.infra.rag.tokens import ApproxTokenCounter
 
 
-def _remaining(path, bucket):
-    conn = sqlite3.connect(path)
-    try:
-        if bucket == "rpm":
-            return conn.execute("SELECT COUNT(*) FROM events WHERE bucket='rpm'").fetchone()[0]
-        return conn.execute("SELECT COALESCE(SUM(units),0) FROM events WHERE bucket=?", (bucket,)).fetchone()[0]
-    finally:
-        conn.close()
+def test_limits_follow_environment(monkeypatch):
+    monkeypatch.setenv("SILICONFLOW_RPM", "8000")
+    monkeypatch.setenv("SILICONFLOW_TPM", "4000000")
+    monkeypatch.setenv("SILICONFLOW_TPM_PRO", "9000000")
+    monkeypatch.setenv("SILICONFLOW_SEARCH_RESERVE_PERCENT", "10")
+    monkeypatch.setattr(quota, "embedding_config", EmbeddingSettings())
+    assert quota._limits("free") == (8000, 4000000)
+    assert quota._limits("pro") == (8000, 9000000)
+    with quota.ingestion_quota():
+        assert quota._limits("free") == (7200, 3600000)
+        assert quota._limits("pro") == (7200, 8100000)
+        assert asyncio.run(asyncio.to_thread(quota._limits, "free")) == (7200, 3600000)
+    assert quota._limits("free") == (8000, 4000000)
 
 
-@pytest.mark.parametrize(("rpm", "units", "allowed"), [(5, 100, 5), (100, 8, 4)])
-def test_concurrent_requests_obey_both_limits(monkeypatch, tmp_path, rpm, units, allowed):
-    db = tmp_path / "quota.sqlite3"
-    monkeypatch.setattr(quota, "_DB_PATH", db)
-    monkeypatch.setattr(quota, "_rpm", rpm)
-    monkeypatch.setattr(quota, "_tpm", units)
-    monkeypatch.setattr(quota, "_tpm_pro", units)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        delays = list(pool.map(quota.reserve, [65] * 24))
-    assert delays.count(0) == allowed
-    assert _remaining(db, "rpm") == allowed
-    assert _remaining(db, "tpm:free") == 2 * allowed
+def test_delay_waits_for_both_limits_and_separates_tokens():
+    rows = [(100, 3, 20, 90), (105, 1, 80, 0)]
+    assert quota._delay(rows, 90, "free", 25, 4, 100) == 15
+    assert quota._delay(rows, 90, "pro", 10, 4, 100) == 10
+    assert quota._delay(rows, 90, "pro", 10, 5, 100) == 0
+    assert quota._delay(rows, 90, "free", 1, 5, 100) == 10
 
 
-def test_oversize_request_fails_without_waiting(monkeypatch, tmp_path):
-    monkeypatch.setattr(quota, "_DB_PATH", tmp_path / "quota.sqlite3")
-    monkeypatch.setattr(quota, "_tpm", 10)
+def test_oversize_request_fails_without_waiting(monkeypatch):
+    monkeypatch.setattr(embedding_config, "tpm", 100)
     with pytest.raises(quota.QuotaExceededError, match="SILICONFLOW_TPM"):
-        quota.reserve(10 * quota._UNIT + 1)
-
-
-def test_pro_tier_has_its_own_tpm_budget(monkeypatch, tmp_path):
-    db = tmp_path / "quota.sqlite3"
-    monkeypatch.setattr(quota, "_DB_PATH", db)
-    monkeypatch.setattr(quota, "_rpm", 100)
-    monkeypatch.setattr(quota, "_tpm", 4)
-    monkeypatch.setattr(quota, "_tpm_pro", 100)
-    assert quota.reserve(65) == 0
-    assert quota.reserve(65) == 0
-    assert quota.reserve(65) > 0  # free 档 4 units 用完
-    assert quota.reserve(65, tier="pro") == 0  # Pro 档独立预算
-    assert _remaining(db, "tpm:pro") == 2
+        quota.reserve(101)
 
 
 def test_wait_timeout_raises_explicit_error(monkeypatch):
@@ -64,25 +52,44 @@ def test_wait_timeout_raises_explicit_error(monkeypatch):
         quota.wait_for_quota(always_full)()
 
 
-def test_window_expires_old_events(monkeypatch, tmp_path):
-    db = tmp_path / "quota.sqlite3"
-    monkeypatch.setattr(quota, "_DB_PATH", db)
-    monkeypatch.setattr(quota, "_rpm", 1)
-    monkeypatch.setattr(quota, "_tpm", 4)
-    assert quota.reserve(65) == 0
-    assert quota.reserve(65) > 0
-    # 把旧事件挪到窗口之外，下一请求应立即通过
-    conn = sqlite3.connect(db)
-    conn.execute("UPDATE events SET ts = ts - 61")
-    conn.commit()
-    conn.close()
-    assert quota.reserve(65) == 0
-    # 确认清理确实按 60s 窗口进行
-    assert quota.reserve(65) > 0
-    assert time.time() > 0
-
-
 def test_fallback_reserves_utf8_bytes_and_repeated_rerank_queries(monkeypatch):
     monkeypatch.setattr(quota, "get_token_counter", ApproxTokenCounter)
     assert quota.token_cost({"input": ["中", "a"]}) == 8
     assert quota.token_cost({"query": "中", "documents": ["a", "b"]}) == 16
+
+
+def _ingest_requests(group):
+    embedding_config.quota_group = group
+    embedding_config.rpm = 20
+    embedding_config.tpm = 1800
+    embedding_config.search_reserve_percent = 10
+    with quota.ingestion_quota():
+        return sum(quota.reserve(100) == 0 for _ in range(12))
+
+
+@pytest.mark.integration
+def test_postgres_shared_window(monkeypatch):
+    """真实 PostgreSQL，多进程使用随机独立组，无外部模型请求。"""
+    group = f"test-{uuid4()}"
+    monkeypatch.setattr(embedding_config, "quota_group", group)
+    monkeypatch.setattr(embedding_config, "rpm", 20)
+    monkeypatch.setattr(embedding_config, "tpm", 1800)
+    monkeypatch.setattr(embedding_config, "tpm_pro", 200)
+    try:
+        with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
+            assert sum(pool.map(_ingest_requests, [group] * 4)) == 16
+        assert quota.reserve(200) == 0
+        assert quota.reserve(1) > 0
+        assert quota.reserve(200, tier="pro") == 0
+        assert quota.reserve(1, tier="pro") > 0
+        monkeypatch.setattr(embedding_config, "tpm", 5000)
+        assert quota.reserve(100) == quota.reserve(100) == 0
+        assert quota.reserve(1) > 0
+        monkeypatch.setattr(embedding_config, "rpm", 21)
+        assert quota.reserve(1) == 0
+        with quota._get_pool().connection() as conn:
+            conn.execute("UPDATE knowledge.siliconflow_quota SET expires_at = expires_at - 65 WHERE quota_group = %s", (group,))
+        assert quota.reserve(5000) == 0
+    finally:
+        with quota._get_pool().connection() as conn:
+            conn.execute("DELETE FROM knowledge.siliconflow_quota WHERE quota_group = %s", (group,))

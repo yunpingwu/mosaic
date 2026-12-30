@@ -11,7 +11,6 @@ from app.engine.assistant.search.dense import search_hybrid_in_collection
 from app.engine.assistant.search.rerank import arerank_hits, rerank_texts, select_top_hits
 from app.engine.assistant.search.sources import doc_key, order_sources
 from app.engine.assistant.tools.knowledge import (
-    _CROSS_KB_PER_KB_LIMIT,
     _MAX_CROSS_KB,
     _enrich_hits_with_section_codes,
     _rrf_merge_multi,
@@ -78,17 +77,18 @@ async def retrieve(case, vec, manifest, local):
     scopes = q.get("kb_keys", [key])
     query = q["question"]
     cross = len(scopes) > 1
-    pool = rerank_config.candidate_pool
+    depth, pool, k = rerank_config.limits(len(scopes))
     groups = []
     for kb in scopes:
         entry = manifest[kb]
         collection = entry["collection_name"]
-        hits = await search_hybrid_in_collection(collection, vec, query, _CROSS_KB_PER_KB_LIMIT if cross else pool)
+        hits = await search_hybrid_in_collection(collection, vec, query, depth)
         if cross:
             hits = _enrich_hits_with_section_codes(collection, hits)
         groups.append(({"kb_id": entry["kb_id"], "name": entry["kb_name"]}, [dict(h, _scope=kb, _kb_id=entry["kb_id"]) for h in hits]))
-    candidates = [x["hit"] for x in _rrf_merge_multi(groups)[:pool]] if cross else groups[0][1]
-    k = rerank_config.top_k
+    recalled = [x["hit"] for x in _rrf_merge_multi(groups)] if cross else groups[0][1]
+    recalled = recalled[: rerank_config.retrieval_pool]
+    candidates = recalled[:pool]
     ranked = []
     if candidates:
         ranked = local.rank(query, candidates, k) if local else await arerank_hits(query, candidates, k)
@@ -110,6 +110,13 @@ async def retrieve(case, vec, manifest, local):
         "kb": key,
         "revision": revision,
         "k": k,
+        "limits": {
+            "retrieval": rerank_config.retrieval_pool,
+            "rerank": pool,
+            "single": rerank_config.limits(1)[2],
+            "cross": rerank_config.limits(2)[2],
+        },
+        "recalled_ids": [h["id"] for h in recalled],
         "keep_first": rerank_config.keep_first,
         "source_mode": rerank_config.source_mode,
         "before_source_ids": before_source,

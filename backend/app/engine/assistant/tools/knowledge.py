@@ -2,8 +2,7 @@
 
 检索工具只认逻辑 ``kb_id`` / ``default_kb_id``，物理 collection 由 Web 注入的
 ``kb_catalog`` 解析；统一走「dense + sparse 混合召回 → 交叉编码精排」：
-单库召回 20 条精排取 5 条；跨库（``kb_id=\"all\"``）每库召回 10 条，RRF 合并后
-取前 20 条送精排取 5 条。模型永远看不到 collection 名。
+默认召回 40 条，跨库均分深度并按 RRF 合并，前 20 条精排，单库返回 5 条、跨库 10 条。模型永远看不到 collection 名。
 """
 
 from __future__ import annotations
@@ -34,9 +33,6 @@ from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
 from app.engine.infra.rag import agenerate_embeddings
 from app.engine.trace import astage, mark_tool
-
-# 跨库时每个库的混合召回条数；合并后仍按 candidate_pool 截断再精排
-_CROSS_KB_PER_KB_LIMIT = 10
 
 # 正文内嵌的图片标记：切块时图片行被替换为「【图: 简介】」，此处按简介回绑 url
 _FIGURE_MARK_PATTERN = re.compile(r"【图: (.*?)】")
@@ -420,12 +416,13 @@ async def knowledge_search(
     kb_ids = [entry["kb_id"] for entry in scopes]
     kb_names = [entry["name"] for entry in scopes]
     cross_kb = len(scopes) > 1
+    depth, pool, top_k = rerank_config.limits(len(scopes))
     mark_tool(kb_ids=kb_ids, query=search_query, cross_kb=cross_kb)
     logger.info(f"knowledge_search({','.join(kb_names)}, {search_query!r}, cross={cross_kb})")
 
     try:
         if cross_kb:
-            # 跨库：每库混合召回 10 条 → 节内代码补拉 → RRF 合并 → 截断到候选池送精排
+            # 跨库：按库均分召回深度 → 节内代码补拉 → RRF 合并 → 截断到候选池送精排
             scope_hits: list[tuple[dict, list[dict]]] = []
             dense = (await agenerate_embeddings([search_query]))["dense"][0]
             for entry in scopes:
@@ -434,7 +431,7 @@ async def knowledge_search(
                     collection_name,
                     dense,
                     search_query,
-                    limit=_CROSS_KB_PER_KB_LIMIT,
+                    limit=depth,
                     expr=heading_path_expr(chapter),
                     output_fields=KB_SEARCH_OUTPUT_FIELDS,
                 )
@@ -443,30 +440,31 @@ async def knowledge_search(
                     (entry, [{**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in chunks])
                 )
             merged = _rrf_merge_multi(scope_hits)
-            candidates = [item["hit"] for item in merged[: rerank_config.candidate_pool]]
+            recalled = [item["hit"] for item in merged[: rerank_config.retrieval_pool]]
         else:
-            # 单库：dense + sparse 混合召回候选池（20 条）→ 精排取 top_k（5 条）→ 节内代码补拉
+            # 单库：dense + sparse 混合召回 → 截断到精排预算 → 取 top_k → 节内代码补拉
             entry = scopes[0]
             collection_name = entry["collection_name"]
             chunks = await search_by_query_in_collection(
                 collection_name,
                 search_query,
-                limit=rerank_config.candidate_pool,
+                limit=depth,
                 expr=heading_path_expr(chapter),
                 output_fields=KB_SEARCH_OUTPUT_FIELDS,
             )
-            candidates = [
+            recalled = [
                 {**hit, "_kb_id": entry["kb_id"], "_kb_name": entry["name"]} for hit in chunks
             ]
 
-        mark_tool(recall=len(candidates))
+        candidates = recalled[:pool]
+        mark_tool(recall=len(recalled), rerank_candidates=len(candidates))
         if candidates:
             try:
                 async with astage("rerank_ms"):
-                    hits = await arerank_hits(search_query, candidates, rerank_config.top_k)
+                    hits = await arerank_hits(search_query, candidates, top_k)
             except Exception as exc:  # 精排降级：回退首阶段顺序，不阻断检索
-                logger.warning(f"检索精排失败，回退首阶段 TOP{rerank_config.top_k}：{exc}")
-                hits = candidates[: rerank_config.top_k]
+                logger.warning(f"检索精排失败，回退首阶段 TOP{top_k}：{exc}")
+                hits = candidates[:top_k]
         else:
             hits = []
         sources = await lookup_sources(hits)

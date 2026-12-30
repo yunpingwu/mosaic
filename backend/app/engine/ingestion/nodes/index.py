@@ -23,6 +23,7 @@ from app.engine.config import knowledge_config
 from app.engine.core import logger
 from app.engine.infra import milvus_client
 from app.engine.infra.rag import agenerate_embeddings
+from app.engine.infra.rag.quota import ingestion_quota
 from app.engine.ingestion.ir.chunks import read_chunks
 from app.engine.ingestion.pipeline.state import IngestionState, overall_status
 from app.engine.ingestion.utils import images, knowledge_store, table_assets
@@ -125,7 +126,8 @@ async def _index_file(chunk_path: Path, collection: str, kb_id: str) -> tuple[in
     image_keys, images_ok = await _publish_images(chunks, chunk_path.parent, kb_id, doc_id)
     # 所有远程批次成功后再替换，避免限流或超时清空已有文档。
     texts = [str(chunk["embed_text"]) for chunk in chunks]
-    dense = (await agenerate_embeddings(texts))["dense"]
+    with ingestion_quota():
+        dense = (await agenerate_embeddings(texts))["dense"]
     rows = [_row(chunk, vector) for chunk, vector in zip(chunks, dense, strict=True)]
     indexed = await asyncio.to_thread(_replace_rows, collection, doc_id, rows)
     return indexed, image_keys if images_ok else set(), table_keys

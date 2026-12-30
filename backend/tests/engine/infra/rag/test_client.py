@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import httpx
 import pytest
@@ -6,6 +7,12 @@ import pytest
 from app.engine.config import embedding_config
 from app.engine.infra.rag import agenerate_embeddings, arerank_scores, client, embedding, generate_embeddings
 from app.engine.infra.rag.tokens import ApproxTokenCounter
+
+
+@pytest.fixture(autouse=True)
+def isolate_quota(monkeypatch):
+    monkeypatch.setattr(client, "reserve", lambda tokens, tier: 0)
+    monkeypatch.setattr(embedding_config, "pro_fallback", False)
 
 
 @pytest.fixture
@@ -59,7 +66,7 @@ def test_retry_only_failed_batch_and_charge_each_attempt(monkeypatch):
     monkeypatch.setattr(embedding_config, "dim", 1)
     monkeypatch.setattr(embedding_config, "api_key", "test")
     monkeypatch.setattr(client, "token_cost", lambda payload: len(payload["input"]))
-    monkeypatch.setattr(client, "reserve", lambda tokens: costs.append(tokens) or 0)
+    monkeypatch.setattr(client, "reserve", lambda tokens, tier: costs.append(tokens) or 0)
     monkeypatch.setattr(client._client, "post", post)
     result = asyncio.run(agenerate_embeddings(list(map(str, range(33)))))
     assert attempts == costs == [32, 1, 1]
@@ -69,14 +76,19 @@ def test_retry_only_failed_batch_and_charge_each_attempt(monkeypatch):
 def test_quota_wait_is_cancellable(monkeypatch):
     async def run():
         blocked = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+        workers = []
 
-        def busy(tokens):
-            blocked.set()
+        def busy(tokens, tier):
+            workers.append(threading.get_ident())
+            loop.call_soon_threadsafe(blocked.set)
             return 60
 
         monkeypatch.setattr(client, "reserve", busy)
         task = asyncio.create_task(client._areserve(100))
         await asyncio.wait_for(blocked.wait(), 1)
+        assert loop_thread not in workers
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -96,7 +108,7 @@ def test_oversized_input_is_clipped_before_embedding(monkeypatch):
     monkeypatch.setattr(embedding_config, "dim", 1)
     monkeypatch.setattr(embedding_config, "api_key", "test")
     monkeypatch.setattr(client, "token_cost", lambda payload: 1)
-    monkeypatch.setattr(client, "reserve", lambda tokens: 0)
+    monkeypatch.setattr(client, "reserve", lambda tokens, tier: 0)
     monkeypatch.setattr(embedding, "get_token_counter", lambda: ApproxTokenCounter())
     monkeypatch.setattr(client._client, "post", post)
     huge = "英文表格内容" * 2000
@@ -120,7 +132,7 @@ def test_retry_transient_400_embedding(monkeypatch):
     monkeypatch.setattr(embedding_config, "dim", 1)
     monkeypatch.setattr(embedding_config, "api_key", "test")
     monkeypatch.setattr(client, "token_cost", lambda payload: 1)
-    monkeypatch.setattr(client, "reserve", lambda tokens: 0)
+    monkeypatch.setattr(client, "reserve", lambda tokens, tier: 0)
     monkeypatch.setattr(client._client, "post", post)
     result = generate_embeddings(["文本"])
     assert len(attempts) == 2
@@ -153,6 +165,7 @@ def _fallback_post(seen, fail_free=True):
 
 
 def test_sync_embedding_falls_back_to_pro_after_retries(monkeypatch):
+    monkeypatch.setattr(embedding_config, "pro_fallback", True)
     seen, tiers = [], []
 
     def reserve(tokens, tier="free"):
@@ -171,6 +184,7 @@ def test_sync_embedding_falls_back_to_pro_after_retries(monkeypatch):
 
 
 def test_async_embedding_falls_back_to_pro_after_retries(monkeypatch):
+    monkeypatch.setattr(embedding_config, "pro_fallback", True)
     seen, tiers = [], []
 
     def reserve(tokens, tier="free"):
@@ -191,6 +205,7 @@ def test_async_embedding_falls_back_to_pro_after_retries(monkeypatch):
 def test_quota_exhausted_falls_back_to_pro(monkeypatch):
     from app.engine.infra.rag.quota import QuotaExceededError
 
+    monkeypatch.setattr(embedding_config, "pro_fallback", True)
     seen, tiers = [], []
 
     def reserve(tokens, tier="free"):
@@ -207,3 +222,35 @@ def test_quota_exhausted_falls_back_to_pro(monkeypatch):
     assert generate_embeddings(["文本"])["dense"] == [[1.0]]
     assert seen == [f"Pro/{embedding_config.model_name}"]
     assert tiers == ["free", "pro"]
+
+
+def test_explicit_pro_uses_pro_quota_sync_and_async(monkeypatch):
+    tiers = []
+    monkeypatch.setattr(client, "reserve", lambda tokens, tier: tiers.append(tier) or 0)
+    monkeypatch.setattr(client, "_request_rows", lambda endpoint, payload: [])
+    payload = {"model": "Pro/BAAI/bge-m3", "input": ["文本"]}
+    client.request_rows("embeddings", payload)
+    asyncio.run(client.arequest_rows("embeddings", payload))
+    assert tiers == ["pro", "pro"]
+
+
+@pytest.mark.parametrize("use_async", [False, True])
+def test_pro_requires_opt_in(monkeypatch, use_async):
+    seen = []
+    monkeypatch.setattr(embedding_config, "api_key", "test")
+    monkeypatch.setattr(client._client, "post", _fallback_post(seen))
+    payload = {"model": "BAAI/bge-m3", "input": ["文本"]}
+    with pytest.raises(httpx.HTTPStatusError):
+        if use_async:
+            asyncio.run(client.arequest_rows("embeddings", payload))
+        else:
+            client.request_rows("embeddings", payload)
+    assert seen == [payload["model"]] * 4
+
+
+def test_bad_input_never_switches_to_pro(monkeypatch):
+    monkeypatch.setattr(embedding_config, "pro_fallback", True)
+    response = httpx.Response(400, request=httpx.Request("POST", "https://example.org"))
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        response.raise_for_status()
+    assert client._pro_payload({"model": "BAAI/bge-m3"}, exc.value) is None

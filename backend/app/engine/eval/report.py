@@ -65,13 +65,29 @@ def read_rows(path):
         raise ValueError(f"有失败记录，不能作为完整结果: {errors}")
     if not rows or len({r["id"] for r in rows}) != len(rows):
         raise ValueError("输入为空或题号重复")
-    if len({(r["embedding"], r["reranker"], r["k"], r.get("keep_first", 0), r.get("source_mode", "text")) for r in rows}) != 1:
+    configs = set()
+    for r in rows:
+        limits = r.get("limits")
+        if limits is not None:
+            expected_k = limits["cross" if len(r.get("kb_keys", [])) > 1 else "single"]
+            if r["k"] != expected_k or len(r["retrieved_ids"]) > expected_k:
+                raise ValueError(f"{r['id']} 返回条数与检索范围不匹配")
+            if len(r["recalled_ids"]) > limits["retrieval"] or r["candidate_ids"] != r["recalled_ids"][: limits["rerank"]]:
+                raise ValueError(f"{r['id']} 候选池不匹配")
+        policy = tuple(sorted(limits.items())) if limits is not None else r["k"]
+        configs.add((r["embedding"], r["reranker"], policy, r.get("keep_first", 0), r.get("source_mode", "text")))
+    if len(configs) != 1:
         raise ValueError("不同配置不能混合汇总")
     return rows
 
 
 def diagnostics(row):
     metrics = scores(row)
+    if "limits" in row:
+        gold = set(row["gold_chunk_ids"])
+        metrics["retrieval_recall"] = len(gold.intersection(row["recalled_ids"])) / len(gold)
+        metrics["recall_at_5"] = len(gold.intersection(row["retrieved_ids"][:5])) / len(gold)
+        metrics["complete_at_5"] = int(gold.issubset(row["retrieved_ids"][:5]))
     if "before_source_ids" in row:
         first = row["retrieved_ids"][:1]
         metrics["first_hit"] = int(bool(set(first).intersection(row["gold_chunk_ids"])))
@@ -124,6 +140,9 @@ def main():
     if args.expected is not None and len(rows) != args.expected:
         parser.error(f"预期 {args.expected} 题，实有 {len(rows)} 题")
     config = {key: rows[0][key] for key in ("embedding", "reranker", "k")}
+    if "limits" in rows[0]:
+        config.pop("k")
+        config["limits"] = rows[0]["limits"]
     config["keep_first"] = rows[0].get("keep_first", 0)
     config["source_mode"] = rows[0].get("source_mode", "text")
     if args.judgments:

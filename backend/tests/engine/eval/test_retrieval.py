@@ -88,7 +88,7 @@ def test_cross_kb_ranking(monkeypatch):
     q = dict(question="query", kb_keys=list(manifest), gold_chunk_ids=["a0", "b1"])
     gold = {cid: dict(kb_key=cid[0], text_sha1=text_sha1(cid[1])) for cid in q["gold_chunk_ids"]}
     result = asyncio.run(run.retrieve(("cross_kb", "rev", q, gold), [1.0], manifest, None))
-    assert calls == [("a", "query", 10), ("b", "query", 10)]
+    assert calls == [("a", "query", 20), ("b", "query", 20)]
     assert result["candidate_ids"] == ["a0", "b0", "a1", "b1"]
     assert result["retrieved_ids"][0] == "b1"
     assert result["equivalent"] == {"a0": "a0", "b1": "b1"}
@@ -204,3 +204,42 @@ def test_source_diagnostics_separate_document_and_chunk():
     assert summary["first_hit"] == 0
     assert summary["before_source_rr"] == 1
     assert summary["rr"] == 0.5
+
+
+def test_limits_share_depth_and_cap_each_stage():
+    from app.engine.config.settings import RerankSettings
+
+    settings = RerankSettings(RETRIEVAL_CANDIDATE_POOL=40, RERANKER_CANDIDATE_POOL=20,
+                              RERANKER_TOP_K=5, RERANKER_CROSS_KB_TOP_K=10)
+    assert settings.limits(1) == (40, 20, 5)
+    assert settings.limits(2) == (20, 20, 10)
+    assert settings.limits(3) == (14, 20, 10)
+    assert settings.limits(5) == (8, 20, 10)
+    settings.retrieval_pool = 4
+    assert settings.limits(2) == (2, 4, 4)
+    with pytest.raises(ValueError):
+        settings.limits(0)
+
+
+def test_report_scope_specific_cutoffs(tmp_path):
+    limits = dict(retrieval=40, rerank=20, single=5, cross=10)
+    ids = ["x", "a", "y", "z", "w", "b"]
+    single = dict(row(), limits=limits, k=5, candidate_ids=ids, recalled_ids=ids, retrieved_ids=ids[:5])
+    cross = dict(single, id="q2", kb="cross_kb", kb_keys=["a", "b"], k=10, retrieved_ids=ids)
+    path = tmp_path / "hits"
+
+    def read(second):
+        path.write_text(json.dumps(single) + "\n" + json.dumps(second))
+        return report.read_rows(path)
+
+    metrics = report.summarize(read(cross))["all"]
+    assert metrics["retrieval_recall"] == 1
+    assert metrics["recall"] == 0.75
+    assert metrics["recall_at_5"] == 0.5
+    assert metrics["complete_at_5"] == 0
+    with pytest.raises(ValueError, match="范围"):
+        read(dict(cross, k=5))
+    with pytest.raises(ValueError, match="候选池"):
+        read(dict(cross, candidate_ids=ids[1:]))
+    with pytest.raises(ValueError, match="不同配置"):
+        read(dict(cross, limits=dict(limits, retrieval=30)))

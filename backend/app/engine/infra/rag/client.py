@@ -1,7 +1,6 @@
 """硅基流动嵌入与精排。按响应 index 还原输入顺序。
 
-免费模型重试/额度等待耗尽后自动改走同系列 Pro 模型（``Pro/...``）兜底一次；
-Pro 也失败才向上抛出，失败记录由上层任务/调用方处理。
+仅在开启 SILICONFLOW_PRO_FALLBACK 后允许自动切换 Pro 模型。
 """
 
 from __future__ import annotations
@@ -45,18 +44,18 @@ _retry_http = retry(
     reraise=True,
 )
 
-# 免费通道重试/额度等待耗尽视为死信，交 Pro 档兜底；参数/密钥类错误不兜底。
+# 普通模型重试或额度等待耗尽时，按开关决定是否切换 Pro。
 _FALLBACK_ERRORS = (httpx.TransportError, httpx.HTTPStatusError, QuotaExceededError)
 
 
 @wait_for_quota
 def _reserve_sync(tokens: int, tier: str = "free") -> float:
-    return reserve(tokens) if tier == "free" else reserve(tokens, tier=tier)
+    return reserve(tokens, tier=tier)
 
 
 @wait_for_quota
 async def _areserve(tokens: int, tier: str = "free") -> float:
-    return reserve(tokens) if tier == "free" else reserve(tokens, tier=tier)
+    return await asyncio.to_thread(reserve, tokens, tier=tier)
 
 
 def _request_rows(endpoint: str, payload: dict) -> list[dict]:
@@ -91,18 +90,26 @@ async def _request_tier_async(endpoint: str, payload: dict, tier: str) -> list[d
     return await asyncio.to_thread(_request_rows, endpoint, payload)
 
 
-def _pro_payload(payload: dict) -> dict | None:
+def _tier(payload: dict) -> str:
+    return "pro" if str(payload.get("model")).startswith("Pro/") else "free"
+
+
+def _pro_payload(payload: dict, exc: Exception) -> dict | None:
+    if not embedding_config.pro_fallback:
+        return None
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 400:
+        return None
     model = str(payload.get("model") or "")
-    if not model or model.startswith("Pro/"):
+    if not model or _tier(payload) == "pro":
         return None
     return {**payload, "model": f"Pro/{model}"}
 
 
 def request_rows(endpoint: str, payload: dict) -> list[dict]:
     try:
-        return _request_tier_sync(endpoint, payload, "free")
+        return _request_tier_sync(endpoint, payload, _tier(payload))
     except _FALLBACK_ERRORS as exc:
-        pro = _pro_payload(payload)
+        pro = _pro_payload(payload, exc)
         if pro is None:
             raise
         logger.warning(f"硅基流动 {endpoint} 免费通道重试耗尽 ({type(exc).__name__})，切 Pro 模型兜底")
@@ -111,9 +118,9 @@ def request_rows(endpoint: str, payload: dict) -> list[dict]:
 
 async def arequest_rows(endpoint: str, payload: dict) -> list[dict]:
     try:
-        return await _request_tier_async(endpoint, payload, "free")
+        return await _request_tier_async(endpoint, payload, _tier(payload))
     except _FALLBACK_ERRORS as exc:
-        pro = _pro_payload(payload)
+        pro = _pro_payload(payload, exc)
         if pro is None:
             raise
         logger.warning(f"硅基流动 {endpoint} 免费通道重试耗尽 ({type(exc).__name__})，切 Pro 模型兜底")

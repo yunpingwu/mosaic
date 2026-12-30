@@ -66,8 +66,8 @@ def test_knowledge_search_fast_path(monkeypatch) -> None:
     assert "指针是C语言的核心概念" in first["snippet"]
 
 
-def test_knowledge_search_recalls_20_then_reranks_to_top5(monkeypatch) -> None:
-    """首阶段召回 candidate_pool=20 条，精排纯按分数取 top_k=5。"""
+def test_knowledge_search_recalls_40_then_reranks_to_top5(monkeypatch) -> None:
+    """单库取 40，实际候选较少时不填充。"""
     seen: dict = {}
     hits = [
         {"id": "a", "entity": {"text": "甲", "chapter": "第1章", "section": "1.1"}},
@@ -88,7 +88,7 @@ def test_knowledge_search_recalls_20_then_reranks_to_top5(monkeypatch) -> None:
 
     content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
 
-    assert seen == {"search_limit": 20, "candidates": 2, "top_k": 5}
+    assert seen == {"search_limit": 40, "candidates": 2, "top_k": 5}
     assert content.index("[片段1｜C语言程序设计｜b｜第1章 > 1.2]") < content.index(
         "[片段2｜C语言程序设计｜a｜第1章 > 1.1]"
     ), "最终顺序应由精排分数决定"
@@ -292,7 +292,7 @@ def test_knowledge_search_uses_kb_heading_path_and_output_fields(monkeypatch) ->
 
     assert seen["expr"] == 'heading_path like "第3章%"'
     assert seen["output_fields"] is search.KB_SEARCH_OUTPUT_FIELDS
-    assert seen["limit"] == 20
+    assert seen["limit"] == 40
     assert "[片段1｜数据库系统概论｜c1｜第3章 > 3.1 大数据概述]" in content
     assert artifact["chunks"][0]["location"] == "第3章 > 3.1 大数据概述"
     assert (artifact["chunks"][0]["kb_id"], artifact["chunks"][0]["kb_name"]) == ("kb_c", "数据库系统概论")
@@ -357,7 +357,7 @@ def test_knowledge_search_failure_raises(monkeypatch) -> None:
 
 
 def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
-    """kb_id="all"：每库召回 10 条 → 合并 → 精排，片段保留各自知识库名。"""
+    """kb_id="all"：每库召回 20 条 → 合并 → 精排，片段保留各自知识库名。"""
     calls: list[dict] = []
 
     async def _per_collection(collection_name: str, dense, search_query: str, **kwargs) -> list[dict]:
@@ -382,14 +382,14 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
 
     embed.assert_awaited_once_with(["对比两库"])
     assert {call["collection"] for call in calls} == {"tb_c", "tb_t"}
-    assert all(call["limit"] == 10 for call in calls), f"跨库每库应召回 10 条: {calls}"
+    assert all(call["limit"] == 20 for call in calls), f"跨库每库应召回 20 条: {calls}"
     assert "｜C语言程序设计｜" in content and "｜T｜" in content
     assert artifact["kb_ids"] == ["kb_c", "kb_t"]
     assert {chunk["kb_id"] for chunk in artifact["chunks"]} == {"kb_c", "kb_t"}
 
 
 def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
-    """跨库每库 10 条合并后可能超过候选池，送精排前应截到 candidate_pool=20。"""
+    """跨库每库 20 条合并后可能超过候选池，送精排前应截到 candidate_pool=20。"""
     seen: dict = {}
 
     async def _per_collection(collection_name: str, dense, search_query: str, **kwargs) -> list[dict]:
@@ -415,8 +415,8 @@ def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
         )
     )
 
-    assert (seen["candidates"], seen["top_k"]) == (20, 5)
-    assert len(artifact["chunks"]) == 5
+    assert (seen["candidates"], seen["top_k"]) == (20, 10)
+    assert len(artifact["chunks"]) == 10
 
 
 async def _fake_hybrid(collection_name: str, search_query: str, chapter: str | None = None, **kwargs) -> list[dict]:
@@ -440,3 +440,22 @@ def test_source_matching_keeps_names_out_of_model_content(monkeypatch):
     lookup.assert_awaited_once_with({("kb_c", "old"), ("kb_c", "new")})
     assert ".pdf" not in content and content.index("new") < content.index("old")
     assert artifact["citations"][0]["filename"] == "2024版.pdf"
+
+
+def test_single_kb_caps_rerank_and_fallback(monkeypatch):
+    seen = {}
+
+    async def recall(*args, limit, **kwargs):
+        return [{"id": str(i), "entity": {"text": str(i)}} for i in range(limit)]
+
+    async def rank(query, candidates, top_k):
+        seen["ids"] = [hit["id"] for hit in candidates]
+        raise RuntimeError("rerank unavailable")
+
+    monkeypatch.setattr(search, "mark_tool", seen.update)
+    monkeypatch.setattr(search, "search_by_query_in_collection", recall)
+    monkeypatch.setattr(search, "arerank_hits", rank)
+    _, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    assert (seen["recall"], seen["rerank_candidates"]) == (40, 20)
+    assert seen["ids"] == list(map(str, range(20)))
+    assert [chunk["id"] for chunk in artifact["chunks"]] == list(map(str, range(5)))

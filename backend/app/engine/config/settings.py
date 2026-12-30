@@ -64,9 +64,12 @@ class EmbeddingSettings(BaseSettings):
 
     api_key: str = Field(default="", validation_alias="SILICONFLOW_API_KEY", repr=False)
     rpm: int = Field(default=1800, gt=0, validation_alias="SILICONFLOW_RPM")
-    tpm: int = Field(default=450000, ge=64, validation_alias="SILICONFLOW_TPM")
-    # Pro 模型档单独预算（免费档重试耗尽后兜底）
-    tpm_pro: int = Field(default=1_000_000, ge=64, validation_alias="SILICONFLOW_TPM_PRO")
+    tpm: int = Field(default=450000, gt=0, validation_alias="SILICONFLOW_TPM")
+    # Pro 模型单独计 TPM，与普通模型共享 RPM。
+    tpm_pro: int = Field(default=1_000_000, gt=0, validation_alias="SILICONFLOW_TPM_PRO")
+    pro_fallback: bool = Field(default=False, validation_alias="SILICONFLOW_PRO_FALLBACK")
+    search_reserve_percent: int = Field(default=10, ge=0, lt=100, validation_alias="SILICONFLOW_SEARCH_RESERVE_PERCENT")
+    quota_group: str = Field(default="default", min_length=1, validation_alias="SILICONFLOW_QUOTA_GROUP")
     # 可选的本地 tokenizer，用于切分和限流
     model_path: str = Field(default="", validation_alias="EMBEDDING_MODEL_PATH")
     model_name: str = Field(default="BAAI/bge-m3", validation_alias="EMBEDDING_MODEL")
@@ -270,13 +273,22 @@ class RerankSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     model_name: str = Field(default="BAAI/bge-reranker-v2-m3", validation_alias="RERANKER_MODEL")
-    top_k: int = Field(default=5, validation_alias="RERANKER_TOP_K")
-    # 首阶段混合召回送到精排的候选条数（单库 20；跨库合并后同样截到 20）
-    candidate_pool: int = Field(default=20, validation_alias="RERANKER_CANDIDATE_POOL")
+    top_k: int = Field(default=5, gt=0, validation_alias="RERANKER_TOP_K")
+    cross_kb_top_k: int = Field(default=10, gt=0, validation_alias="RERANKER_CROSS_KB_TOP_K")
+    retrieval_pool: int = Field(default=40, gt=0, validation_alias="RETRIEVAL_CANDIDATE_POOL")
+    candidate_pool: int = Field(default=20, gt=0, validation_alias="RERANKER_CANDIDATE_POOL")
     source_mode: Literal["text", "heading", "local", "source"] = Field(default="source", validation_alias="RERANKER_SOURCE_MODE")
     keep_first: int = Field(default=2, ge=0, validation_alias="RERANKER_KEEP_FIRST")
     # 旧 RRF+精排加权融合权重仅用于复现历史配置
     fusion_alpha: float = Field(default=0.6, validation_alias="RERANKER_FUSION_ALPHA")
+
+    def limits(self, scope_count: int) -> tuple[int, int, int]:
+        """返回每库检索深度、精排总上限、最终条数。各阶段受上游预算约束。"""
+        if scope_count < 1:
+            raise ValueError("至少需要一个检索范围")
+        depth = (self.retrieval_pool + scope_count - 1) // scope_count
+        pool = min(self.retrieval_pool, self.candidate_pool)
+        return depth, pool, min(pool, self.cross_kb_top_k if scope_count > 1 else self.top_k)
 
 
 class BudgetSettings(BaseSettings):

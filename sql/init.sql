@@ -104,3 +104,13 @@ CREATE TABLE IF NOT EXISTS assistant.shares (
 );
 
 CREATE INDEX IF NOT EXISTS idx_shares_owner_id ON assistant.shares (owner_id);
+
+-- 硅基流动限流。每个共享账号按秒汇总，记录请求数和两档 token 预估量。
+CREATE TABLE IF NOT EXISTS knowledge.siliconflow_quota (
+    quota_group TEXT NOT NULL,
+    expires_at  BIGINT NOT NULL,
+    requests    BIGINT NOT NULL,
+    free_tokens BIGINT NOT NULL,
+    pro_tokens  BIGINT NOT NULL,
+    PRIMARY KEY (quota_group, expires_at)
+);

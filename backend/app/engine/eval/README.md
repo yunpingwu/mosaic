@@ -3,7 +3,7 @@
 离线知识库评测的题集构建与检索侧 Ragas 评测。只供 CLI / 测试导入，**不要**被 `app/web`
 或运行期 `app/engine` 模块引用。不生成用户答案。
 
-[594 题线上评测结果与问题定位](results-2026-12-27-expanded.md)
+[首轮 40、精排 20、单库 5 和跨库 10 的线上结果](results-2026-12-30-pool.md) · [594 题线上基线与问题定位](results-2026-12-27-expanded.md)
 
 当前共 594 题，覆盖 20 个知识库、90 份文档。552 道单库题和 42 道跨库题共引用 752 次证据，其中 436 道单证据、158 道双证据。原评测结果留在 `data/eval/2026-12-27/`，仅适用于修订前题集。[下一批资料下载清单](sources.md)
 
@@ -148,7 +148,7 @@ Web 在请求内按用户及 (kb_id, doc_id) 批量读取入选文档名称，�
 
 当前默认 `RERANKER_KEEP_FIRST=2`，在最终 Top K 中保留首轮前两条，其余由精排补齐。设为 0 可复现旧版纯精排。历史结果没有 `keep_first` 字段时按 0 处理，禁止混合汇总。
 
-在 `backend/` 下执行。以下命令将问题和候选段发给硅基流动，再将问题、参考答案和前五段发给 DeepSeek。原始产物含知识库正文，只保存到 Git 忽略的目录。线上检索使用项目配置，语义评分使用独立可选依赖。
+在 `backend/` 下执行。以下命令将问题和候选段发给硅基流动，再将问题、参考答案和最终返回的片段发给 DeepSeek。原始产物含知识库正文，只保存到 Git 忽略的目录。线上检索使用项目配置，语义评分使用独立可选依赖。
 
 ```bash
 uv run --with 'transformers==4.57.6' python -m app.engine.eval.run --remote --out data/eval/hits.jsonl
@@ -171,9 +171,11 @@ uv run python -m app.engine.eval.report data/eval/hits.jsonl --judgments data/ev
 | gold recall@k | `\|gold ∩ top-k\| / \|gold\|`（确定性护栏） | 否 |
 | MRR@k | 首个命中 gold 的排名倒数（确定性护栏） | 否 |
 
-被测检索路径复用生产 `assistant/search`：单库混合召回 20 → 精排 5；跨库按
-`knowledge_search` 的每库 10 → RRF → 精排。注意生产跨库 `all` 只 fan-out 前 5 个库。
+评测和生产检索共用 `RerankSettings.limits`。首轮目标 `RETRIEVAL_CANDIDATE_POOL=40`，跨库按库数均分并向上取整，RRF 合并后按目标截取。生产跨库 `all` 最多搜索 5 个库。每题最多送 `RERANKER_CANDIDATE_POOL=20` 条精排，单库返回 `RERANKER_TOP_K=5` 条，跨库返回 `RERANKER_CROSS_KB_TOP_K=10` 条。实际条数受上游候选数量限制。
 
-评测给定正确的知识库范围，使用原始问题，批量编码。跨库保留精排前的代码补拉，单库只评精排前五，排除随后附加的代码。精排失败按失败记录，不用回退结果冒充精排。未评估选库、改写或生成。
+评测给定正确的知识库范围，使用原始问题，批量编码。跨库保留精排前的代码补拉，单库排除精排后附加的代码。精排失败按失败记录，未评估选库、改写或回答生成。
 
-`pool_recall` 表示候选池召回，`before_recall` 与 `before_rr` 表示精排前的前五。精排后 `recall` 和 `rr` 分别为严格 ID 召回与倒数排名，`complete` 表示找齐所有标注的题目比例。`same_text_recall` 额外允许同库且去首尾空白后正文完全相同的替代段，只作诊断，不能证明机型匹配。Ragas Precision 是按相关项排名计算的 AP，不能解释成前五条中相关文段的占比。
+- `retrieval_recall` 和 `pool_recall` 分别统计首轮列表和送精排候选的严格 ID 召回。旧结果仅记录后者。
+- `before_recall` 与 `before_rr` 统计精排前的前 K 条。精排后 `recall` 和 `rr` 分别为严格 ID 召回与首个命中的排名倒数，`complete` 表示找齐全部标注的题目比例。
+- `recall_at_5` 与 `complete_at_5` 统一截取最终结果前五条。保留首轮候选和来源调序会受 K 影响，因此跨库截前五与直接设置 K=5 可能不同。Ragas 使用实际返回的完整列表，Context Precision 按相关项排名计算 AP。
+- `same_text_recall` 额外允许同库且去首尾空白后正文完全相同的替代段，只作诊断，不能证明机型或版本匹配。
