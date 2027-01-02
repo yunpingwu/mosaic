@@ -81,3 +81,20 @@ def test_active_skill_survives_context_pressure() -> None:
     view = asyncio.run(middleware.awrap_model_call(_request(messages), handler))
     assert view[1] == skill
     assert view[2].content.startswith("（较早工具结果已清理")
+
+
+def test_cumulative_budget_keeps_evidence_and_recent_results(monkeypatch):
+    from app.engine.config import agent_config
+
+    monkeypatch.setattr(agent_config, "turn_tool_chars", 3000)
+    middleware = ContextBuilderMiddleware(trigger_tokens=999999, keep_recent_tools=2)
+    pending = _tool(1).model_copy(update={"artifact": {"type": "python_pending"}})
+    verification = _tool(2).model_copy(update={"artifact": {"verification": {"issues": ["异常"]}}})
+    messages = [HumanMessage("任务"), pending, verification, *(_tool(i) for i in range(3, 7))]
+
+    async def handler(request):
+        return request.messages
+
+    view = asyncio.run(middleware.awrap_model_call(_request(messages), handler))
+    assert view[1:3] == [pending, verification] and view[-2:] == messages[-2:]
+    assert all("较早工具结果已清理" in item.text for item in view[3:5])

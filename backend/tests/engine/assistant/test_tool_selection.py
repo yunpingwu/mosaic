@@ -893,3 +893,31 @@ def test_script_waits_for_dependent_write_in_same_batch():
         _call("run_python", {"inputs": ["other.md"]}, "independent"),
     ]
     assert set(_batch_denials(_input(), calls, {})) == {"dependent"}
+
+
+def test_large_file_result_stream_and_history_match(scripted, tmp_path):
+    from app.engine.assistant.events import stream_assistant
+    from app.web.services.assistant.read_models import _result_page, build_history
+
+    source = tmp_path / "test/demo/a.txt"
+    source.parent.mkdir(parents=True)
+    source.write_text("原文" * 20000)
+    scripted(AIMessage("", tool_calls=[_call("read_file", {"filename": "a.txt"})]), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        events = [event async for event in stream_assistant(agent, _input("读文件"), _CONFIG, "demo")]
+        tool = next(event for event in events if event["type"] == "tool")
+        messages = (await agent.aget_state(_CONFIG)).values["messages"]
+        step = build_history(messages)[-1]["steps"][-1]
+        assert tool["result_id"] == step["result_id"]
+        assert tool["content"] == step["content"] and len(step["content"]) <= 2001
+        assert "外部资料·" not in tool["content"]
+        page = _result_page(messages, source.parent, tool["result_id"], 10000, 8000)
+        assert len(page["content"]) == 8000 and page["next_offset"] == 18000
+        assert "原文" in page["content"]
+        stored = next(m for m in messages if m.type == "tool")
+        assert stored.artifact["offloaded"] and "content" not in stored.artifact
+        assert "外部资料·" in stored.content
+
+    asyncio.run(run())

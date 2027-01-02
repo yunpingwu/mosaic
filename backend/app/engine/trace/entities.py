@@ -203,31 +203,27 @@ class RequestMetrics:
         return list(seen)
 
     def to_record(self) -> dict[str, Any]:
-        """转成落库记录（毫秒保留 2 位小数）。
-
-        显式排列字段：时间和请求标识靠前，回答/检索证据紧随其后，耗时与 token 指标置于末尾。
-        """
-        record = {
+        """仅输出固定统计字段，不能透传请求、步骤、动态标签或异常正文。"""
+        return {
             "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "request_id": self.request_id,
-            "session_id": self.session_id,
-            "query": self.query,
-            "answer_content": self.answer_content,
-            "retrieved_chunk_ids": self.retrieved_chunk_ids,
-            "stage_ms": {k: round(v, 2) for k, v in self.stage_ms.items()},
+            "stage_ms": {
+                key: round(self.stage_ms[key], 2)
+                for key in ("total_ms", "llm_first_event_ms", "llm_first_token_ms", "llm_total_ms", "compaction_ms", "completion_ms")
+                if key in self.stage_ms
+            },
             "llm_calls": self.llm_calls,
             "prompt_tokens": self.prompt_tokens,
             "cached_tokens": self.cached_tokens,
             "completion_tokens": self.completion_tokens,
             "tool_calls": sum(isinstance(step, ToolStep) for step in self.steps),
-            "compacted": self.compacted,
+            "tool_output_offloaded": int(self.context.get("tool_output_offloaded", 0)),
+            "tool_output_offloaded_chars": int(self.context.get("tool_output_offloaded_chars", 0)),
+            "context_editing_cleared": int(self.context.get("context_editing_cleared", 0)),
+            "session_index_failed": bool(self.context.get("session_index_failed")),
+            "compacted": self.compacted is not None,
+            "failed": self.error_type is not None,
             "output_leak_suspected": self.output_leak_suspected,
-            "steps": [step.to_record() for step in self.steps],
-            "error_type": self.error_type,
         }
-        if self.context:
-            record["context"] = self.context
-        return record
 
 
 def _round(value: float | None, digits: int = 1) -> float | None:

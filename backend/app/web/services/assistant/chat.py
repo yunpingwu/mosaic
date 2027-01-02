@@ -21,6 +21,7 @@ from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.search.sources import Directory, DocKey, document_lookup
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.turns.cancellation import cancelled_replies
+from app.engine.attachments.paths import checkpoint_refs
 from app.engine.config import current_context_window
 from app.engine.core import logger
 from app.engine.core.safety import detect_prompt_leak
@@ -28,6 +29,7 @@ from app.engine.trace import end_request, flush_metrics, mark_stage, start_reque
 from app.web.db import postgres
 from app.web.repo.ingest import KnowledgeRepository
 from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
+from app.web.services.assistant.read_models import index_snapshot
 from app.web.utils.sse import format_sse
 
 
@@ -61,6 +63,8 @@ async def prepare_chat(
     snapshot = await graph.aget_state(config)
     values = snapshot.values or {}
 
+    if attachments is not None:
+        attachments = checkpoint_refs(attachments)
     catalog = [dict(entry) for entry in (kb_catalog or [])]
     if kb and kb_catalog is None:
         catalog.append(dict(kb))
@@ -91,7 +95,7 @@ async def prepare_chat(
         if any(
             item["attachment_id"] not in current
             or any(current[item["attachment_id"]].get(k) != item.get(k) for k in ("source_path", "filename", "size", "created_at"))
-            for item in values.get("attachments") or []
+            for item in checkpoint_refs(values.get("attachments") or [])
         ):
             raise HTTPException(status_code=409, detail="附件已变化，请重新发起任务。")
         # 明确指定中断，避免准备请求后、SSE 开始前会话切换到其他操作。
@@ -115,7 +119,7 @@ async def prepare_chat(
         "kb_id": default_kb_id,
         "kb_name": entry.get("name"),
         "kb_document_count": entry.get("document_count", 0),
-        "attachments": attachments if attachments is not None else (values.get("attachments") or []),
+        "attachments": attachments if attachments is not None else checkpoint_refs(values.get("attachments") or []),
         "user_profile": profile if effective_memory else "",
         "memory_enabled": effective_memory,
         "web_search_enabled": web_search_enabled,
@@ -156,8 +160,21 @@ async def chat_events(
 
     token = document_lookup.set(resolve)
     turn_completed = False
+    thread_id = (config.get("configurable") or {}).get("thread_id")
+    indexed = not thread_id
+
+    async def sync(snapshot) -> None:
+        nonlocal indexed
+        try:
+            if thread_id and snapshot.values:
+                await index_snapshot(thread_id, snapshot)
+            indexed = True
+        except Exception:
+            # 摘要是可重建的派生数据，不能破坏已完成的回答或待审批操作。
+            metrics.context["session_index_failed"] = True
+
     try:
-        async for ev in stream_assistant(assistant_input, config, session_id):
+        async for ev in _stream_assistant_events(get_graph(), assistant_input, config, session_id, on_snapshot=sync):
             if ev.get("type") == "done":
                 turn_completed = True
             yield format_sse(ev)
@@ -167,23 +184,24 @@ async def chat_events(
         yield format_sse({"type": "error", "message": str(exc)})
     except Exception as exc:
         metrics.error_type = type(exc).__name__
-        logger.exception(f"统一对话执行失败: {exc}")
         yield format_sse({"type": "error", "message": "回答生成失败"})
     finally:
         document_lookup.reset(token)
-        # 总耗时 = 请求进入到最后一条事件（含收尾落盘前），随后聚合落库
+        if not indexed:
+            # 断流、异常或首次同步失败时，补一次已提交的快照。
+            try:
+                await sync(await get_graph().aget_state(config))
+            except Exception:
+                metrics.context["session_index_failed"] = True
+        # 总耗时 = 请求进入到最后一条事件，只输出汇总统计
         mark_stage("total_ms", (time.perf_counter() - t_start) * 1000)
-        # 输出侧留痕（不拦截：流式已把 token 发给前端，事后无法撤回）：
-        # 答案疑似复述系统提示词或漏出配置形态时告警并落进 metrics 记录
         if detect_prompt_leak(metrics.answer_content, load_assistant_prompt("system")):
             metrics.output_leak_suspected = True
-            logger.warning(f"回答疑似泄露系统提示词/敏感形态（session {session_id}）")
         flush_metrics()
         end_request()
         # 只有完整收尾（收到 done）才清理：ask_confirm/ask_clarify 是中途暂停，续跑还要用挂起状态
-        if turn_completed:
-            thread_id = str((config.get("configurable") or {}).get("thread_id") or session_id)
-            await _prune_turn_checkpoints(thread_id)
+        if turn_completed and indexed:
+            await _prune_turn_checkpoints(str(thread_id or session_id))
 
 
 async def _prune_turn_checkpoints(thread_id: str) -> None:
@@ -196,7 +214,7 @@ async def _prune_turn_checkpoints(thread_id: str) -> None:
     try:
         await get_checkpointer().aprune([thread_id], strategy="keep_latest")
     except Exception as exc:
-        logger.warning(f"checkpoint 清理失败（thread {thread_id}）：{exc}")
+        logger.warning(f"checkpoint 清理失败：{type(exc).__name__}")
 
 
 async def stream_assistant(

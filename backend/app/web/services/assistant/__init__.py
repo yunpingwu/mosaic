@@ -19,6 +19,7 @@ from app.web.services.assistant.read_models import (
     delete_session,
     history,
     sessions,
+    tool_result,
 )
 from app.web.services.assistant.session_edit import (
     fork_session,
@@ -46,6 +47,7 @@ __all__ = [
     "raw_file",
     "read_file",
     "sessions",
+    "tool_result",
     "setup_checkpointer",
     "split_turns",
     "stream_assistant",

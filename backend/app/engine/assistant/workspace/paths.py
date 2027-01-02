@@ -8,7 +8,10 @@ _INTERNAL = {"assets", "scratch", "tool_results"}
 
 
 def text_target(name: str) -> bool:
-    suffix = PurePosixPath(name).suffix.lower()
+    path = PurePosixPath(name)
+    if path.parts and path.parts[0].casefold() == "tool_results":
+        return False  # 历史回执允许模型分页回读，不允许工作区写工具覆盖
+    suffix = path.suffix.lower()
     return suffix not in {
         ".doc",
         ".xls",

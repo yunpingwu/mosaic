@@ -17,6 +17,7 @@ from app.engine.assistant.tools.implementations.images import stage_image
 from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.assistant.turns.messages import current_turn_messages
 from app.engine.assistant.workspace.paths import resolve, task_root
+from app.engine.attachments.paths import runtime_ref
 from app.engine.core import paths
 from app.engine.core.safety import wrap_untrusted
 
@@ -65,7 +66,7 @@ async def run_python(
             ref = refs.get(key)
             if not ref or not ref.get("source_path"):
                 return "附件 ID 不在当前会话中或原件已删除。", {}
-            path = Path(ref["source_path"])
+            path = Path(runtime_ref(ref)["source_path"])
             expected = resolve(paths.CHAT_UPLOAD_ROOT, f"{user_id}/{task_id}/{key}/{path.name}")
             if path != expected or path.name != ref.get("filename") or path.parent.name != key:
                 return "附件原件与清单不符。", {}

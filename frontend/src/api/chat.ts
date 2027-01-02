@@ -56,7 +56,7 @@ export interface StreamHandlers {
   /** 澄清反问请求（任务描述不明确时 助手追问用户；作答经 clarify_answers 续跑） */
   onClarify?: (info: { sessionId: string; interruptId: string; questions: ClarifyQuestion[]; maxQuestions: number; error?: string }) => void
   /** 工具调用进度（检索结果等；从前端折叠展示，不混入正文） */
-  onTool?: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string; outcome?: ToolOutcome }) => void
+  onTool?: (info: { status: 'start' | 'done'; name: string; id?: string; result_id?: string; content?: string; outcome?: ToolOutcome }) => void
   /** 模型思考/推理内容（前端折叠展示，帮助看清思路） */
   onThought?: (content: string) => void
 }
@@ -110,6 +110,7 @@ function handleFrame(raw: string, handlers: StreamHandlers): void {
           status: ev.status === 'done' ? 'done' : 'start',
           name: (ev.name as string) ?? 'tool',
           id: (ev.id as string) ?? undefined,
+          result_id: ev.result_id as string | undefined,
           outcome: ev.outcome as ToolOutcome | undefined,
           content: (ev.content as string) ?? '',
         })
@@ -196,7 +197,7 @@ export async function listSessions(limit = 50): Promise<SessionInfo[]> {
 }
 
 /**
- * 获取某会话的历史消息与知识库范围（后端已限制最近 50 轮）。
+ * 获取某会话的历史消息与知识库范围。
  * @param sessionId 会话 ID
  * @returns 消息列表 + 会话锁定的 kb 范围
  */
@@ -403,4 +404,11 @@ export async function deleteAttachment(sessionId: string, attachmentId: string):
   await http.delete(`/assistant/attachments/${encodeURIComponent(attachmentId)}`, {
     params: { session_id: sessionId },
   })
+}
+export async function fetchToolResult(session: string, key: string, offset: number) {
+  const { data } = await http.get<{ content: string; next_offset: number | null }>(
+    `/assistant/sessions/${encodeURIComponent(session)}/tool-results/${encodeURIComponent(key)}`,
+    { params: { offset } },
+  )
+  return data
 }

@@ -14,7 +14,9 @@ FastAPI 实例、lifespan 与路由装配都在本模块（组合根），``app/
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+import os
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
@@ -63,7 +65,18 @@ async def lifespan(app: FastAPI):
         assistant_service.init_graph(postgres_client.get_assistant_pool(), memory_store)
         await assistant_service.setup_checkpointer()
 
-        yield
+        if os.getenv("MOSAIC_CHECKPOINT_MAINTENANCE") == "1":
+            from app.web.services.assistant.maintenance import maintain_sessions
+
+            maintenance = asyncio.create_task(maintain_sessions())
+            try:
+                yield
+            finally:
+                maintenance.cancel()
+                with suppress(asyncio.CancelledError):
+                    await maintenance
+        else:
+            yield
     finally:
         from app.engine.infra import milvus_client, minio_client
 

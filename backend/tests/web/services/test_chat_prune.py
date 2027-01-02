@@ -1,14 +1,12 @@
 """SSE 收尾清理：只有完整 done 才调 aprune(keep_latest)，暂停/失败不清理。
 
 桩：假图（只给 aget_state/astream）、假 checkpointer 记录 aprune 调用；
-LOGS_DIR 指到 tmp_path，避免用例往真实 logs 目录写 metrics。
 """
 
 import asyncio
 from types import SimpleNamespace
 from typing import Any
 
-from app.engine.trace import metrics as trace_metrics
 from app.web.services.assistant import chat as chat_service
 
 
@@ -55,7 +53,6 @@ def _run(
     config: dict | None = None,
     fail: Exception | None = None,
 ) -> list[str]:
-    monkeypatch.setattr(trace_metrics, "LOGS_DIR", tmp_path)
     monkeypatch.setattr(chat_service, "get_graph", lambda: _FakeGraph(snapshot, fail=fail))
     monkeypatch.setattr(chat_service, "get_checkpointer", lambda: checkpointer)
     run_config = config or {"configurable": {"thread_id": "7:s1"}}
@@ -131,3 +128,14 @@ def test_prune_falls_back_to_session_id_without_thread_config(monkeypatch, tmp_p
     )
 
     assert checkpointer.calls == [(["s1"], "keep_latest")]
+
+
+def test_index_failure_preserves_answer_and_prior_checkpoint(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    save = AsyncMock(side_effect=RuntimeError("index unavailable"))
+    monkeypatch.setattr(chat_service, "index_snapshot", save)
+    saver = _FakeCheckpointer()
+    frames = _run(monkeypatch, tmp_path, snapshot=_snapshot(), checkpointer=saver)
+    assert any('"type": "done"' in frame for frame in frames)
+    assert save.await_count == 2 and not saver.calls

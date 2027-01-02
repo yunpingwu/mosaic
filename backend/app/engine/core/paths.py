@@ -1,20 +1,25 @@
-"""项目内固定路径常量：web 与 assistant 共用，避免 web 反向依赖助手工具。"""
+"""Web 与 Agent 的运行目录。未配置时兼容原有开发目录。"""
 
 from pathlib import Path, PurePath
 
-# 文件落盘根目录：任务文件落在 {MATERIAL_ROOT}/u{user_id}/{task_id}/ 下
-MATERIAL_ROOT = Path(__file__).resolve().parents[3] / "assistant"
+from app.engine.config.settings import DATA_ROOT
 
-# 知识库上传根目录：{UPLOAD_ROOT}/{owner_id}/{kb_id}/{task_id}/{files,work}
-UPLOAD_ROOT = Path(__file__).resolve().parents[3] / "uploads"
-
-# 聊天会话附件根目录：{CHAT_UPLOAD_ROOT}/{user_id}/{session_id}/{attachment_id}/
-# 与知识库上传分开：附件只服务当前会话，不自动入库，TTL 清理也更安全。
-CHAT_UPLOAD_ROOT = UPLOAD_ROOT / "chat"
-
-# 会话归档根目录：{THREAD_ARCHIVE_ROOT}/{user_id}/{session_id}.jsonl
-# 轮边界压缩后把旧消息移出 checkpoint，回显从归档补齐；运行数据，不入库。
-THREAD_ARCHIVE_ROOT = Path(__file__).resolve().parents[3] / "data" / "thread_archives"
+_BACKEND = Path(__file__).resolve().parents[3]
+if DATA_ROOT:
+    root = Path(DATA_ROOT).expanduser()
+    if not root.is_absolute():
+        raise ValueError("MOSAIC_DATA_ROOT 必须为绝对路径")
+    MATERIAL_ROOT = root / "agent/workspaces"
+    CHAT_UPLOAD_ROOT = root / "agent/attachments"
+    THREAD_ARCHIVE_ROOT = root / "agent/archives"
+    PREVIEW_ROOT = root / "agent/previews"
+    UPLOAD_ROOT = root / "knowledge/uploads"
+else:
+    MATERIAL_ROOT = _BACKEND / "assistant"
+    UPLOAD_ROOT = _BACKEND / "uploads"
+    CHAT_UPLOAD_ROOT = UPLOAD_ROOT / "chat"
+    THREAD_ARCHIVE_ROOT = _BACKEND / "data/thread_archives"
+    PREVIEW_ROOT = MATERIAL_ROOT / ".previews"
 
 
 WORD_SOURCES = ".artifacts"

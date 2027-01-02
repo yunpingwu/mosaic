@@ -13,6 +13,7 @@ from app.engine.assistant.context.attachments import attachment_manifest
 from app.engine.assistant.tools.receipts import receipt_tool
 from app.engine.attachments.cache import ensure_parsed
 from app.engine.attachments.media import recognize
+from app.engine.attachments.paths import runtime_ref
 from app.engine.attachments.sheets import read_range
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
@@ -26,7 +27,7 @@ _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".t
 
 
 def _refs(attachments: list[dict] | None) -> list[dict]:
-    return [dict(item) for item in (attachments or []) if item.get("attachment_id")]
+    return [runtime_ref(item) for item in (attachments or []) if item.get("attachment_id")]
 
 
 async def resolve_attachment(attachment_id: str, attachments: list[dict] | None) -> tuple[dict | None, str | None]:

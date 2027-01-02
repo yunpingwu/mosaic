@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.engine.attachments.media import EXTRA_SUFFIXES, parse_extra
+from app.engine.attachments.paths import local_path
 from app.engine.config import attachment_config
 from app.engine.core import logger
 from app.engine.ingestion.service import parse_attachment_file
@@ -22,15 +23,29 @@ def _write_meta(root: Path, meta: dict[str, Any], *, create: bool = False) -> bo
         root.mkdir(parents=True, exist_ok=True)
     target = root / _META_NAME
     tmp = root / f".{_META_NAME}.tmp"
-    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    stored = dict(meta)
+    for key in ("source_path", "ir_path"):
+        if stored.get(key):
+            stored[key] = Path(stored[key]).relative_to(root).as_posix()
+    tmp.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(target)
     return True
 
 
 def _read_meta(root: Path) -> dict[str, Any] | None:
     try:
-        return json.loads((root / _META_NAME).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        meta = json.loads((root / _META_NAME).read_text(encoding="utf-8"))
+        for key in ("source_path", "ir_path"):
+            if not meta.get(key):
+                continue
+            path = Path(meta[key])
+            if path.is_absolute():
+                # 旧版绝对路径按附件 ID 后的尾部重定位，兼容迁移与分叉。
+                index = path.parts.index(root.name)
+                path = Path(*path.parts[index + 1:])
+            meta[key] = str(local_path(root, str(path)))
+        return meta
+    except (OSError, ValueError, TypeError, AttributeError):
         return None
 
 

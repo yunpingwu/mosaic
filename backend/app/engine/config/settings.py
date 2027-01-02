@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 全项目仅此一处加载 .env；子 Settings 类从 os.environ 读取
 load_dotenv()
+DATA_ROOT = os.getenv("MOSAIC_DATA_ROOT", "").strip()
 
 # 部分桌面代理导出 socks://，HTTPX 只接受明确的版本。仅规范当前进程，保留代理优先级和 NO_PROXY。
 for _key in ("ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
@@ -292,16 +293,13 @@ class AgentSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore")
 
+    tool_result_chars: int = Field(default=30_000, ge=1000, validation_alias="AGENT_TOOL_RESULT_CHARS")
+    turn_tool_chars: int = Field(default=48_000, ge=2000, validation_alias="AGENT_TURN_TOOL_CHARS")
     model_calls: int = Field(default=80, ge=2, validation_alias="AGENT_MODEL_CALL_LIMIT")
 
 
 class TraceSettings(BaseSettings):
-    """观测落盘保真度（steps 时间线里 message/工具结果的正文留多少）。
-
-    三档：digest 只留长度与指纹（最省，判「两次调用是否同前缀」够用）；preview 另留首尾
-    摘要（排障主用档）；full 连正文一起落（日志大 10~20 倍，只在复现具体问题时开）。
-    单个助手调用的输入有一两万 token，全量落盘会让单条记录膨胀到数百 KB。
-    """
+    """仅控制请求内的观测数据，不影响标准输出的统计字段。"""
 
     model_config = SettingsConfigDict(extra="ignore")
 

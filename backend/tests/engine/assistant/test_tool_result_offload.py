@@ -1,7 +1,6 @@
 """大工具结果外溢：全文落盘、消息只留预览与 full_path。"""
 
 import asyncio
-from pathlib import Path
 
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
@@ -46,7 +45,7 @@ def test_large_artifact_is_offloaded(tmp_path, monkeypatch) -> None:
     assert len(result.content) < len(full)
     full_path = result.artifact["full_path"]
     assert full_path.endswith("tool_results/c1.md")
-    assert Path(full_path).read_text(encoding="utf-8") == full
+    assert (tmp_path / "u1/t1" / full_path).read_text(encoding="utf-8") == full
     assert result.artifact["chunks"] == [{"id": "ch1"}], "原有元数据不能丢"
 
 
@@ -82,9 +81,53 @@ def test_reused_call_id_does_not_replace_previous_full_text(tmp_path, monkeypatc
         async def handle(_request):
             return _result(content)
         result = await middleware.awrap_tool_call(request, handle)
-        return Path(result.artifact["full_path"])
+        return tmp_path / "u1/t1" / result.artifact["full_path"]
 
     first = asyncio.run(run("A" * 40000))
     second = asyncio.run(run("B" * 40000))
     assert first != second
     assert first.read_text() == "A" * 40000 and second.read_text() == "B" * 40000
+
+
+def test_turn_budget_counts_args_and_parallelism(tmp_path, monkeypatch):
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
+    state = {
+        "workspace": "u1", "task_id": "t1",
+        "messages": [
+            HumanMessage("任务"),
+            _result("旧" * 2000),
+            AIMessage("", tool_calls=[{"id": str(i), "name": "lookup", "args": {"code": "字" * 600}} for i in range(2)]),
+        ],
+    }
+    middleware = ToolResultOffloadMiddleware(turn_chars=6000)
+
+    async def handler(_):
+        return ToolMessage(content="正文" * 900, name="lookup", tool_call_id="1")
+
+    result = asyncio.run(middleware.awrap_tool_call(_request(state=state), handler))
+    assert result.artifact["full_chars"] == 1800
+    assert "content" not in result.artifact
+    assert (tmp_path / "u1/t1" / result.artifact["full_path"]).read_text() == "正文" * 900
+    state["messages"].append(HumanMessage("下一轮"))
+    assert asyncio.run(middleware.awrap_tool_call(_request(state=state), handler)).artifact is None
+
+
+def test_preserve_approval_error_and_reread(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
+    middleware = ToolResultOffloadMiddleware(threshold_chars=1000)
+    request = _request(state={"workspace": "u1", "task_id": "t1"})
+
+    async def handler(_):
+        return msg
+
+    for fields in (
+        {"artifact": {"type": "python_pending"}},
+        {"artifact": {"verification": {"issues": ["未通过"]}}},
+        {"status": "error"},
+        {"name": "read_file", "artifact": {"rel_path": "tool_results/c1.md"}},
+    ):
+        msg = ToolMessage(content="x" * 4000, tool_call_id="c1", **fields)
+        assert asyncio.run(middleware.awrap_tool_call(request, handler)) is msg
+    assert not list(tmp_path.iterdir())

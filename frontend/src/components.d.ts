@@ -19,5 +19,6 @@ declare module 'vue' {
     PreviewPanel: typeof import('./components/preview/PreviewPanel.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ToolResult: typeof import('./components/ToolResult.vue')['default']
   }
 }

@@ -198,9 +198,10 @@ def test_history_hides_summarization_recap() -> None:
     assert items[0]["content"] == "再讲讲组相联"
 
 
-def test_history_reads_offloaded_full_path(tmp_path) -> None:
-    """大工具结果外溢后，回显从 artifact.full_path 读回全文，而不是只显示预览。"""
-    full = tmp_path / "tool.md"
+def test_history_defers_offloaded_full_path(tmp_path) -> None:
+    """历史只显示预览，全文按当前会话的相对路径分页读取。"""
+    full = tmp_path / "tool_results/tool.md"
+    full.parent.mkdir()
     full.write_text("完整检索原文" * 100, encoding="utf-8")
     messages = [
         HumanMessage(content="查资料"),
@@ -209,14 +210,18 @@ def test_history_reads_offloaded_full_path(tmp_path) -> None:
             content="预览",
             tool_call_id="c1",
             name="knowledge_search",
-            artifact={"content": "预览", "full_path": str(full), "offloaded": True},
+            artifact={"content": "预览", "full_path": "/old/session/tool_results/tool.md", "offloaded": True},
         ),
         AIMessage(content="回答"),
     ]
 
-    items = svc.build_history(messages)
-
-    assert items[-1]["steps"][-1]["content"] == full.read_text(encoding="utf-8")
+    step = svc.build_history(messages)[-1]["steps"][-1]
+    assert step["content"] == "预览" and "full_path" not in step
+    page = read_models._result_page(messages, tmp_path, step["result_id"], 0, 50)
+    assert page["next_offset"] == 50
+    rest = read_models._result_page(messages, tmp_path, step["result_id"], 50, 1000)
+    assert rest["next_offset"] is None
+    assert page["content"] + rest["content"] == full.read_text(encoding="utf-8")
 
 
 def test_history_merges_archived_messages(monkeypatch) -> None:
@@ -279,3 +284,24 @@ def test_sessions_skip_summarization_recap(monkeypatch) -> None:
     assert items[0]["title"] == "第一问"
     assert items[0]["kb_name"] == "T"
     assert items[0]["updated_at"] == "2026-10-16T00:00:00"
+
+
+def test_tool_page_requires_session_membership_and_rejects_symlink(tmp_path):
+    import pytest
+
+    from app.engine.assistant.turns.tool_results import result_view
+    from app.web.exceptions.assistant import ArtifactNotFound
+
+    inline = ToolMessage(content="文😀" * 3000, name="web_fetch", tool_call_id="c")
+    key = result_view(inline)["result_id"]
+    assert read_models._result_page([inline], tmp_path, key, 1, 3) == {"content": "😀文😀", "next_offset": 4}
+    with pytest.raises(ArtifactNotFound):
+        read_models._result_page([], tmp_path, key, 0, 10)
+    link = tmp_path / "tool_results/test.md"
+    link.parent.mkdir()
+    secret = tmp_path / "other.txt"
+    secret.write_text("其他文件")
+    link.symlink_to(secret)
+    external = inline.model_copy(update={"artifact": {"full_path": "tool_results/test.md"}})
+    with pytest.raises(ArtifactNotFound):
+        read_models._result_page([external], tmp_path, result_view(external)["result_id"], 0, 10)

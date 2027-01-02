@@ -144,10 +144,9 @@ def build_artifact(
     kb_ids: list[str] | None = None,
     kb_names: list[str] | None = None,
 ) -> dict:
-    """组装 ToolMessage.artifact：原文与片段定位随消息落库，但不发给模型。
+    """组装检索回执，工具中间件在写入 checkpoint 前去重或外置正文。
 
-    发给模型的只有 ``content``（实测 ChatOpenAI 序列化请求时不带 artifact），历史降级把
-    content 换成一行记录后，回显与审计仍能从这里的 ``content`` 取回原文。
+    片段定位和引用保留在 artifact 中，不发送给模型。
     跨库检索时顶层带 ``kb_ids/kb_names``，每个 chunk 记录自己的来源。
     """
     records = []

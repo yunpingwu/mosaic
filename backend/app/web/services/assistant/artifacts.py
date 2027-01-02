@@ -24,13 +24,12 @@ from openpyxl import load_workbook
 
 from app.engine.assistant.exporters.errors import ExportError
 from app.engine.assistant.exporters.office_pdf import to_pdf
-from app.engine.core.paths import MATERIAL_ROOT, is_word_source
+from app.engine.core.paths import MATERIAL_ROOT, PREVIEW_ROOT, is_word_source
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 
 # 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存，
 # assets 存放脚本使用的中间图片
 _INTERNAL_DIRS = {"scratch", "tool_results", "assets"}
-_PREVIEW_DIR = ".previews"
 _TEXT_LIMIT = 512_000
 _TABLE_ROWS = 500
 _TABLE_COLS = 30
@@ -87,6 +86,8 @@ def _resolve(root: Path, path: str) -> Path:
             raise ValueError("内部文档源文件不可直接访问")
         if target != root and not target.is_relative_to(root):
             raise ValueError(f"路径越出任务沙箱: {path!r}")
+    if target != root and target.relative_to(root).parts[0].casefold() == "tool_results":
+        raise ValueError("工具结果请从对应的会话步骤读取")
     if not target.is_file():
         raise FileNotFoundError(f"文件不存在: {path}")
     return target
@@ -108,11 +109,6 @@ def _pdf_url(task_id: str, path: str, version: str) -> str:
     return "/assistant/file/preview.pdf?" + urlencode(
         {"task_id": task_id, "path": path, "v": version}
     )
-
-
-def _preview_root() -> Path:
-    # 动态取 MATERIAL_ROOT：测试会 monkeypatch 它
-    return MATERIAL_ROOT / _PREVIEW_DIR
 
 
 def files(task_id: str, user_id: int) -> list[dict]:
@@ -233,7 +229,7 @@ def _read_sheets(source: Path) -> list[dict]:
 
 async def _ensure_pdf(task_id: str, user_id: int, source: Path, version: str) -> Path:
     """内容哈希命中的 PDF 缓存；未命中时串行转换并原子落位。"""
-    cache_dir = _preview_root() / f"u{int(user_id)}" / task_id
+    cache_dir = PREVIEW_ROOT / f"u{int(user_id)}" / task_id
     cache = cache_dir / f"{version}.pdf"
     if cache.is_file():
         return cache

@@ -3,7 +3,7 @@
  * 对话页 · 单知识库问答 / 无知识库通用对话
  * - 全局历史在 App 左侧栏；本页从 ?session= 打开历史，?new= 开新对话，?kb= 预选知识库
  * - 会话首轮发送后锁定知识库；换库请新开对话
- * - 答案支持 markdown 图片引用（![]() → <img>）与换行；后端只返回最近 50 轮
+ * - 答案支持 markdown 图片引用（![]() → <img>）与换行；页面展示最近 100 条消息
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -21,6 +21,7 @@ import {
   uploadAttachment,
 } from '../api/chat'
 import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, ProductFile } from '../api/chat'
+import ToolResult from '../components/ToolResult.vue'
 import PreviewPanel from '../components/preview/PreviewPanel.vue'
 import type { Citation, HistoryMessage, StepItem, ToolOutcome, TurnArtifact } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
@@ -788,7 +789,7 @@ async function openSession(sessionId: string, force = false): Promise<void> {
     webSearchEnabled.value = history.web_search_enabled !== false
     selectedKb.value = fallbackKb(history.kb_id, history.kb_name)
     temporarySession.value = history.memory_enabled === false
-    // 后端已限制 50 轮，前端再切片兜底；历史无欢迎语；assistant 消息预渲染 markdown
+    // 前端限制最近 100 条消息；历史无欢迎语；assistant 消息预渲染 markdown
     const allMessages = history.messages.map(
       (m: HistoryMessage): ChatMsg => ({
         role: m.role,
@@ -961,10 +962,10 @@ function buildHandlers(pending: ChatMsg) {
       if (last && last.type === 'thought') last.content += content
       else steps.push({ type: 'thought', content })
     },
-    onTool: (info: { status: 'start' | 'done'; name: string; id?: string; content?: string; outcome?: ToolOutcome }) => {
+    onTool: (info: { status: 'start' | 'done'; name: string; id?: string; result_id?: string; content?: string; outcome?: ToolOutcome }) => {
       if (info.status !== 'done') return
       const steps = (pending.steps ??= [])
-      const step: StepItem = { type: 'tool', name: info.name, content: info.content, id: info.id, outcome: info.outcome }
+      const step: StepItem = { type: 'tool', name: info.name, content: info.content, id: info.id, result_id: info.result_id, outcome: info.outcome }
       // Python 发布确认沿用原消息 ID，更新待发布记录。
       const index = info.id ? steps.findIndex(s => s.type === 'tool' && s.id === info.id) : -1
       if (index < 0) steps.push(step)
@@ -1262,7 +1263,14 @@ onBeforeUnmount(() => {
                           <span v-if="s.outcome" class="step-tag">{{ outcomeLabels[s.outcome] }}</span>
                         </template>
                         <span v-else class="step-tag">思考</span>
-                        <pre class="tool-result">{{ s.content }}</pre>
+                        <ToolResult
+                          v-if="s.type === 'tool' && s.result_id && currentSessionId"
+                          :key="currentSessionId + ':' + s.result_id"
+                          :session="currentSessionId"
+                          :result-id="s.result_id"
+                          :preview="s.content || ''"
+                        />
+                        <pre v-else class="tool-result">{{ s.content }}</pre>
                       </div>
                     </details>
                     <div class="markdown-body" v-html="msg.html ?? renderMarkdown(msg.content)"></div>

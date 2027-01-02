@@ -18,12 +18,10 @@ _DEMOTED_CONTENT = "（上一轮工具原文已回收：内容已用于当时的
 
 
 def recoverable_text(message: AnyMessage) -> str:
-    """工具消息里可回显的干净原文（``artifact["content"]``）；没有就返回空串。
-
-    这就是「回收后回显还拿得回原文」的依据，也是回收判据的一半——artifact 里没有干净原文
-    的工具结果一律不动（宁可多占点上下文，也不能让回显丢掉原文）。
-    """
+    """兼容旧版副本、新版单份内联正文及外置预览。"""
     artifact = getattr(message, "artifact", None) or {}
+    if isinstance(artifact, dict) and (artifact.get("inline_content") or artifact.get("offloaded")):
+        return message.text
     text = artifact.get("content") if isinstance(artifact, dict) else None
     return text if isinstance(text, str) else ""
 
@@ -47,7 +45,7 @@ def compact_reply(message: ToolMessage, cited: set[str] | None = None) -> ToolMe
     if message.name == "attachment_read" and artifact.get("attachment_id"):
         location = f"附件 {artifact['attachment_id']}，块 {artifact.get('start_block', 0)} 至 {artifact.get('end_block', '')}"
         return message.model_copy(update={"content": _DEMOTED_CONTENT + location})
-    if len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
+    if not artifact.get("offloaded") and len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
         return message
     content = _DEMOTED_CONTENT
     if cited and message.name == "knowledge_search":

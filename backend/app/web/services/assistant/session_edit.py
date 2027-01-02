@@ -8,13 +8,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import shutil
 import uuid
+from pathlib import Path
 from typing import Any
 
 from langgraph.graph import START
 
+from app.engine.assistant.turns.tool_results import result_filename
+from app.engine.assistant.workspace.paths import task_root
+from app.engine.attachments.paths import checkpoint_refs
 from app.engine.core import logger, thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.paths import MATERIAL_ROOT
@@ -25,6 +30,7 @@ from app.web.exceptions.assistant import (
     SessionNotFound,
 )
 from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
+from app.web.services.assistant.read_models import index_session
 from app.web.services.attachments import clone_session_attachments
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -65,14 +71,21 @@ def _workspace_of(user_id: int, values: dict[str, Any]) -> str:
     return value if _WORKSPACE_RE.fullmatch(value) else f"u{user_id}"
 
 
-def _clone_task_files(workspace: str, source_session_id: str, target_session_id: str) -> None:
+def _clone_task_files(workspace: str, source_session_id: str, target_session_id: str, messages: list) -> None:
     """复制会话任务目录（用户产物、工具落盘文件）；没有产物目录就跳过。"""
-    source = MATERIAL_ROOT / workspace / source_session_id
+    source = task_root(workspace, source_session_id, base=MATERIAL_ROOT)
     if not source.is_dir():
         return
-    target = MATERIAL_ROOT / workspace / target_session_id
+    target = task_root(workspace, target_session_id, base=MATERIAL_ROOT)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target, dirs_exist_ok=True)
+    keep = {result_filename(m) for m in messages if m.type == "tool"}
+
+    def ignore(folder: str, names: list[str]) -> set[str]:
+        if Path(folder) == source / "tool_results":
+            return set(names) - keep
+        return set()
+
+    shutil.copytree(source, target, dirs_exist_ok=True, symlinks=True, ignore=ignore)
 
 
 def _thread_state(
@@ -92,7 +105,7 @@ def _thread_state(
         "kb_id": values.get("kb_id"),
         "kb_name": values.get("kb_name"),
         "kb_document_count": values.get("kb_document_count") or 0,
-        "attachments": attachments,
+        "attachments": checkpoint_refs(attachments),
         "workspace": workspace,
         "web_search_enabled": values.get("web_search_enabled", True) is not False,
         "memory_enabled": values.get("memory_enabled", True) is not False,
@@ -127,13 +140,14 @@ async def _seed_branch_session(
     new_session_id = str(uuid.uuid4())
     workspace = _workspace_of(user_id, values)
     attachments = clone_session_attachments(user_id, source_session_id, new_session_id)
-    _clone_task_files(workspace, source_session_id, new_session_id)
+    await asyncio.to_thread(_clone_task_files, workspace, source_session_id, new_session_id, messages)
     state = _thread_state(user_id, new_session_id, values, workspace, attachments, messages)
-    await get_graph().aupdate_state(
+    saved = await get_graph().aupdate_state(
         {"configurable": {"thread_id": f"{user_id}:{new_session_id}"}},
         state,
         as_node=START,
     )
+    await index_session(f"{user_id}:{new_session_id}", saved, state)
     return new_session_id
 
 
@@ -183,12 +197,13 @@ async def truncate_session(session_id: str, user_id: int, keep_turns: int) -> di
     attachments = values.get("attachments") or []
     state = _thread_state(user_id, session_id, values, workspace, attachments, kept)
     await get_checkpointer().adelete_thread(thread_id)
-    await get_graph().aupdate_state(
+    saved = await get_graph().aupdate_state(
         {"configurable": {"thread_id": thread_id}},
         state,
         as_node=START,
     )
     thread_archive.delete_archive(user_id, session_id)
+    await index_session(thread_id, saved, state)
     logger.info(
         f"对话原地截断：{user_id}:{session_id} 保留前 {keep_turns} 轮"
         f"（{len(kept)} 条消息，删除后续 {len(turns) - keep_turns} 轮）"

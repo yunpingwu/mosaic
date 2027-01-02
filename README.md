@@ -10,7 +10,7 @@
 |---|---|---|
 | 检索证据找齐率（594 题） | **469/594** | 给定正确库范围，单库 451/552，跨库 18/42，详见[检索报告](backend/app/engine/eval/results-2026-12-30-pool.md) |
 | 多轮会话评测 | **50 会话 × 200 轮全部通过** | 无会话串扰；检索触发率 88% → 99%，追问轮 hit@5 0.662 → 0.887 |
-| 跨轮缓存命中率 | 49% → **92%** | 13 轮会话逐次调用实测：静态壳 + 尾部本轮指令 + 往轮原文回收让断裂点只随轮首前移（数据口径见 `logs/<日期>/metrics.log` 的 `cached`/`input_digest`） |
+| 跨轮缓存命中率 | 49% → **92%** | 13 轮会话逐次调用实测：静态壳 + 尾部本轮指令 + 往轮原文回收让断裂点只随轮首前移（历史评测数据） |
 
 多轮会话和缓存命中率来自历史评测。当前工作见 [Agent 第二阶段审计与优化计划](docs/agent-phase-2.md)和[并发摄入验证](docs/ingestion-load-check.md)。
 
@@ -43,7 +43,7 @@ flowchart LR
 - **精排**：BGE-Reranker-v2-m3 默认精排 20 条候选，单库返回 5 条，跨库返回 10 条。
 - **上下文控制**（轮首指令、历史回收与归档）：
   1. **静态壳 + 尾部本轮指令**：system prompt 只装全局静态内容，知识库范围和用户偏好每轮作为一条尾部 SystemMessage 追加一次，用户原话保留在用户消息中——前缀缓存从第一条 token 起命中；
-  2. **工作区与检索证据**：每个会话使用独立任务目录。历史产物生成参数和文件正文不自动发回模型，先用 `list_files` 定位，再用 `read_file` 读取或向脚本提供原件。可回收的大段检索正文在往轮视图中缩写，保留实际引用的片段编号、位置与简短摘录。历史页仍能回显工具结果。
+  2. **工作区与检索证据**：每个会话使用独立任务目录。历史产物生成参数和文件正文不自动发回模型，先用 `list_files` 定位，再用 `read_file` 读取或向脚本提供原件。可回收的大段检索正文在往轮视图中缩写，保留实际引用的片段编号、位置与简短摘录。历史和实时步骤默认展示预览，长结果可分页展开。单条和累计预算见[工具结果与上下文预算](docs/agent-session-storage.md#工具结果与上下文预算)。
   3. **会话压缩**：在轮首按当前模型窗口的 90% 尝试压缩，默认保留最近两轮。前端模型配置可填写 `context_window`（Token），留空时沿用服务端 `MODEL_CONTEXT_WINDOW` 或 `DEEPSEEK_CONTEXT_WINDOW`，超出时取服务端上限。长摘要输入按序列化长度分段，任一段失败时保留原始历史。归档成功后才移出旧消息。
 
 ### 助手能力
@@ -72,7 +72,7 @@ cp .env.example .env   # 填 LLM API Key、MinerU Key；POSTGRES_URI 与 compose
 # 首次启动或升级到 PostgreSQL 共享限流时执行，脚本幂等
 docker exec -i postgres-db psql -U postgres -d mosaic < ../sql/init.sql
 
-# 3. 启动后端（启动时初始化 checkpoint 和长期记忆表）
+# 3. 启动后端（启动时初始化 checkpoint、会话摘要和长期记忆表）
 # 必须在 backend 目录用 -m；直接 python app/main.py 会找不到 app 包
 uv run python -m app.main   # http://localhost:8000, 交互式文档见 /docs
 
@@ -100,7 +100,7 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 
 Word 和演示文稿的版式预览需要在后端安装 LibreOffice 及相应字体。前端按需加载 PDF.js，Word 和 PDF 连续滚动，演示文稿逐页查看。可选取已有文本层的文字，扫描页不会自动 OCR。部署时请完整发布 `frontend/dist`（含 `pdfjs/`），并为 `.mjs` 返回 JavaScript MIME 类型，见 [Nginx 示例](frontend/nginx.conf)。
 
-`AGENT_MODEL_CALL_LIMIT` 调整单次运行主模型调用上限（至少 2 次，含最后一次无工具回答）。摘要和完成检查会另用模型。调高上限可能增加费用。每次请求在 `metrics.log` 记录模型调用次数、实际执行的工具次数、输入与输出 Token、缓存命中量和阶段耗时。
+`AGENT_MODEL_CALL_LIMIT` 调整单次运行主模型调用上限（至少 2 次，含最后一次无工具回答）。摘要和完成检查会另用模型。调高上限可能增加费用。每次请求仅向标准输出发送汇总指标，包括模型调用次数、实际执行的工具次数、输入与输出 Token、缓存命中量和阶段耗时。
 
 知识库和语义记忆使用 `SILICONFLOW_API_KEY`。入库文本、查询、精排候选和启用语义记忆后的记忆文本会发送至硅基流动。默认使用 `BAAI/bge-m3`（1024 维）和 `BAAI/bge-reranker-v2-m3`。基础对话无需该密钥。
 
@@ -129,7 +129,7 @@ Milvus 2.6.28 根据 `text` 自动生成 BM25 稀疏向量。旧 BGE 稀疏索�
 
 ### 后端镜像（可选）
 
-`backend/Dockerfile` 仍可单独构建 CPU 镜像；`docker/docker-compose.yml` 已不再包含后端服务，本地开发直接用 `uv run python -m app.main`。
+Compose 默认只启动中间件，加 `--profile backend` 可启动后端并挂载会话和知识库目录。已有文件先按[会话存储与迁移](docs/agent-session-storage.md)切换。本地开发可直接用 `uv run python -m app.main`。
 
 ### 主要接口
 
@@ -137,7 +137,9 @@ Milvus 2.6.28 根据 `text` 自动生成 BM25 稀疏向量。旧 BGE 稀疏索�
 |---|---|---|
 | POST | `/auth/register` `/auth/login` `/auth/logout` | 服务端 session 认证（HttpOnly cookie + CSRF） |
 | POST | `/assistant/chat` | 统一对话入口，SSE 事件流（tool/thought/token/ask_confirm/ask_clarify/done）；`kb_id` 为空即简单对话 |
-| GET | `/assistant/sessions` `/assistant/history`；DELETE `/assistant/sessions/{id}` | 当前用户的全部会话、历史消息与删除 |
+| GET | `/assistant/sessions` `/assistant/history` | 当前用户的会话摘要和历史消息 |
+| GET | `/assistant/sessions/{id}/tool-results/{key}` | 按字符分页读取工具全文 |
+| DELETE | `/assistant/sessions/{id}` | 删除会话与关联文件 |
 | GET | `/assistant/files` `/assistant/file` | 会话产物文件列表与文本读取（路径沙箱校验） |
 | GET | `/assistant/file/preview` `/assistant/file/preview.pdf` `/assistant/file/raw` | 产物预览描述、Office→PDF 缓存流、原始文件流（Range/下载） |
 | POST/GET/DELETE | `/assistant/attachments` | 会话附件上传、按需解析、列表与删除 |
@@ -165,7 +167,7 @@ backend/
 ├── tests/            # pytest 单测（engine/ 镜像运行时包，web/ 镜像 Web 层）
 ├── textbooks/        # 历史 PDF 与解析产物（不入库）
 ├── assistant/        # 助手产物（不入库）
-└── logs/             # 运行日志（不入库）
+└── uploads/          # 默认上传目录（不入库）
 frontend/             # Vue 3 + TypeScript 前端（Vite）
 docker/               # Milvus 全家桶 + PostgreSQL + MinIO 编排
 docs/                 # Agent 审计计划、沙箱验证、知识库摄入与检索实验

@@ -24,3 +24,7 @@ mcp/
 # 构建上下文自身
 Dockerfile
 .dockerignore
+
+/assistant/
+/uploads/
+/models/

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextvars import ContextVar
 
 from loguru import logger as _logger
 
@@ -22,9 +23,14 @@ _LOG_FORMAT = (
 # 日志级别，默认读取环境变量 LOG_LEVEL，否则 INFO
 _LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
+# 会话执行中仅允许统计出口，避免第三方异常、URL、工具输入进入容器日志。
+agent_request = ContextVar("agent_request", default=False)
+
 _logger.add(
     sys.stdout,
     format=_LOG_FORMAT,
+    filter=lambda _: not agent_request.get(),
+    diagnose=False,
     level=_LEVEL,
     colorize=True,
     enqueue=True,  # 线程安全，避免多线程交错

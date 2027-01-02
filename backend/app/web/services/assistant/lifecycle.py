@@ -8,6 +8,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 
 from app.engine.assistant.graph import build_graph
+from app.web.repo.assistant.sessions import setup_sessions
 
 # AsyncPostgresSaver 构造时要求当前线程有运行中的事件循环，所以图和 checkpointer
 # 不能在 import 阶段创建；由 FastAPI lifespan 调用 init_graph 完成初始化与建表。
@@ -27,6 +28,7 @@ async def setup_checkpointer() -> None:
     if checkpointer is None:
         raise RuntimeError("assistant checkpointer 尚未初始化")
     await checkpointer.setup()
+    await setup_sessions()
 
 
 def get_graph() -> Any:

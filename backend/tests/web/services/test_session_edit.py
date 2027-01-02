@@ -136,3 +136,18 @@ def test_missing_session_raises_not_found(monkeypatch, tmp_path) -> None:
     _patch(monkeypatch, tmp_path, snapshot=SimpleNamespace(values={}, next=None, tasks=()))
     with pytest.raises(SessionNotFound):
         asyncio.run(session_edit.trim_session("s1", 7, [0]))
+
+
+def test_branch_copies_only_selected_tool_results(monkeypatch, tmp_path):
+    snapshot = _snapshot()
+    snapshot.values["messages"][3].artifact = {"full_path": "/legacy/tool_results/selected.md"}
+    _patch(monkeypatch, tmp_path, snapshot=snapshot)
+    root = tmp_path / "assistant/u7/s1/tool_results"
+    root.mkdir(parents=True)
+    (root / "selected.md").write_text("保留")
+    (root / "later.md").write_text("后续未选中")
+    branch = asyncio.run(session_edit.fork_session("s1", 7, 0))
+    cloned = tmp_path / "assistant/u7" / branch["session_id"] / "tool_results"
+    assert [p.name for p in cloned.iterdir()] == ["selected.md"]
+    assert (cloned / "selected.md").read_text() == "保留"
+    assert (root / "later.md").is_file()

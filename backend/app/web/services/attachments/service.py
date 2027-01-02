@@ -29,7 +29,10 @@ class AttachmentError(ValueError):
 def _session_dir(user_id: int, session_id: str) -> Path:
     if not _SESSION_RE.fullmatch(session_id):
         raise AttachmentError("session_id 非法（只允许字母、数字、下划线和连字符）")
-    return CHAT_UPLOAD_ROOT / str(int(user_id)) / session_id
+    owner = CHAT_UPLOAD_ROOT / str(int(user_id))
+    if owner.is_symlink() or (owner / session_id).is_symlink():
+        raise AttachmentError("附件目录不可用")
+    return owner / session_id
 
 
 def _attachment_dir(user_id: int, session_id: str, attachment_id: str) -> Path:
@@ -124,7 +127,7 @@ def delete_session_attachments(user_id: int, session_id: str) -> None:
     for child in session_root.iterdir():
         if child.is_dir() and _ATTACHMENT_RE.fullmatch(child.name):
             cancel_parse(child)
-    shutil.rmtree(session_root, ignore_errors=True)
+    shutil.rmtree(session_root)
 
 
 def clone_session_attachments(
@@ -132,7 +135,7 @@ def clone_session_attachments(
     source_session_id: str,
     target_session_id: str,
 ) -> list[dict[str, Any]]:
-    """分叉会话时把源会话附件复制到新会话，并改写 meta 里的绝对路径。
+    """分叉会话时把源会话附件复制到新会话，并更新清单。
 
     不复制进行中的解析任务：目录照搬，状态保留；meta 的 source_path/ir_path 指向
     新会话副本，删掉源会话后新会话仍能继续用这些附件。
@@ -145,8 +148,6 @@ def clone_session_attachments(
     if not source.is_dir():
         return []
     target.mkdir(parents=True, exist_ok=True)
-    old_prefix = str(source)
-    new_prefix = str(target)
     for child in source.iterdir():
         if not child.is_dir() or not _ATTACHMENT_RE.fullmatch(child.name):
             continue
@@ -157,10 +158,6 @@ def clone_session_attachments(
         meta = _read_meta(dest)
         if meta is None:
             continue
-        for key in ("source_path", "ir_path"):
-            value = meta.get(key)
-            if isinstance(value, str):
-                meta[key] = value.replace(old_prefix, new_prefix)
         meta["session_id"] = target_session_id
         _write_meta(dest, meta)
     return list_attachments(user_id, target_session_id)

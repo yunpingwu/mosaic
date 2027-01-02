@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 
+from app.engine.core.logger import agent_request
 from app.engine.trace.entities import RequestMetrics
 from app.engine.trace.llm_usage import attach_handler, current_tool_step, detach_handler
 
@@ -22,6 +23,7 @@ def start_request(session_id: str, query: str) -> RequestMetrics:
         session_id=session_id,
         query=query,
     )
+    agent_request.set(True)
     _current.set(metrics)
     # handler 与 metrics 共享同一条 steps 时间线：LLM 调用步与工具执行步同列一条线
     attach_handler(metrics)
@@ -30,6 +32,7 @@ def start_request(session_id: str, query: str) -> RequestMetrics:
 
 def end_request() -> None:
     """结束一次请求观测，清空上下文（幂等）。"""
+    agent_request.set(False)
     _current.set(None)
     detach_handler()
 

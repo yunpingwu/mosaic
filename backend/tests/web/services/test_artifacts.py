@@ -14,6 +14,7 @@ def _task_root(tmp_path, monkeypatch):
     root = tmp_path / "u1" / "t1"
     root.mkdir(parents=True)
     monkeypatch.setattr(artifacts, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(artifacts, "PREVIEW_ROOT", tmp_path / ".previews")
     return root
 
 
@@ -29,14 +30,18 @@ def test_files_hides_internal_workspaces(tmp_path, monkeypatch) -> None:
     (root / "artifacts" / "报告.md").write_text("成品", encoding="utf-8")
     (root / "结题报告.docx").write_bytes(b"docx")
     monkeypatch.setattr(artifacts, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(artifacts, "PREVIEW_ROOT", tmp_path / ".previews")
 
     items = artifacts.files("t1", user_id=1)
 
     assert [item["rel_path"] for item in items] == ["artifacts/报告.md", "结题报告.docx"]
+    with pytest.raises(ValueError, match="工具结果"):
+        artifacts.raw_file("t1", 1, "tool_results/call_1.md")
 
 
 def test_files_rejects_task_id_escape(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(artifacts, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(artifacts, "PREVIEW_ROOT", tmp_path / ".previews")
     with pytest.raises(ValueError, match="task_id 非法"):
         artifacts.files("../t2", user_id=1)
 

@@ -7,10 +7,12 @@ from collections.abc import Awaitable, Callable
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 
 from app.engine.assistant.context.builder import ContextBuilder
+from app.engine.assistant.context.tool_history import has_verification_issues
 from app.engine.assistant.middleware.compaction import TRIGGER_RATIO, estimate_tokens
 from app.engine.assistant.state import AssistantState
 from app.engine.assistant.turns.messages import current_turn_messages
-from app.engine.config import current_context_window
+from app.engine.config import agent_config, current_context_window
+from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import get_metrics
 
 _PLACEHOLDER = "（较早工具结果已清理；如需依据请重新取用）"
@@ -46,7 +48,10 @@ class ContextBuilderMiddleware(AgentMiddleware[AssistantState]):
             request = request.override(messages=messages)
         window = request.state.get("context_window") or current_context_window()
         trigger = self.trigger_tokens or int(min(window, current_context_window()) * TRIGGER_RATIO)
-        if not messages or estimate_tokens(messages) < trigger:
+        budget = agent_config.turn_tool_chars
+        total = sum(len(message.text) for message in messages if message.type == "tool")
+        window_pressure = estimate_tokens(messages) >= trigger
+        if not window_pressure and total <= budget:
             return await handler(request)
 
         edited = list(messages)
@@ -57,12 +62,17 @@ class ContextBuilderMiddleware(AgentMiddleware[AssistantState]):
         for index in candidates:
             message = edited[index]
             # 本轮技能决定专业工具的使用规则，不能在工具仍开放时清掉正文。
-            if message.status == "error" or (index >= boundary and message.name == "load_skill"):
+            if not window_pressure and total <= budget:
+                break
+            if tool_outcome(message) != "success" or has_verification_issues(message):
+                continue
+            if index >= boundary and message.name == "load_skill":
                 continue
             if len(str(message.content)) < self.min_chars:
                 continue
             # copy-on-write：只换这一条的引用，不 deepcopy 全列表
             edited[index] = message.model_copy(update={"content": _PLACEHOLDER})
+            total -= len(message.text) - len(_PLACEHOLDER)
             cleared += 1
 
         if cleared == 0:

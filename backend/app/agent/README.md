@@ -19,7 +19,7 @@ uv run python -m app.agent.cli -q "二加二等于几？"
 
 下一行按照最终消息和已绑定工具估算输入组成，包括系统正文、技能索引和正文、本轮指令、摘要、工具定义，以及分轮统计的用户消息、AI 正文、调用参数和工具回执。按每 3.5 个 UTF-8 字节约一个 token 粗估，另估消息封装。多模态非文本块只计占位符。不要用分项估算计费或计算缓存命中率。
 
-Web 端沿用 `logs/<日期>/metrics.log` 的 `steps[].composition`。其中 `parts` 加总得到 `estimated_tokens`，`by_tool` 是工具相关分项的明细，不再相加。新增字段仅记录统计值和工具名。CLI 在终端展示，默认不另写请求日志。
+Web 端仅向标准输出写入请求汇总指标，不保存调用明细。CLI 在终端展示上下文统计。详见[会话存储与迁移](../../../docs/agent-session-storage.md)。
 
 本机镜像就绪后可运行 `MOSAIC_PYTHON_SANDBOX=1 .venv/bin/python -m app.agent.cli`。沙箱探测通过后可直接调用 `run_python`，无需加载技能。执行前确认代码，生成文件后再次确认发布。详见[沙箱说明](../../../docs/sandbox-agent-cli.md)。
 
@@ -33,7 +33,7 @@ uv run python -m app.agent.cli --postgres
 uv run python -m app.agent.cli --postgres --session 00000000-0000-0000-0000-000000000000
 ```
 
-CLI 使用独立线程前缀 `cli:` 和固定调试身份 `-1`。同一存储中的 CLI 会话共享长期记忆，`/new` 只切换对话。请勿同时打开同一会话。两种模式下文件工具均可真实写入 `backend/assistant/cli/<会话 ID>/`，上下文归档也可能写入本地磁盘。
+CLI 使用独立线程前缀 `cli:` 和固定调试身份 `-1`。同一存储中的 CLI 会话共享长期记忆，`/new` 只切换对话。请勿同时打开同一会话。两种模式下文件工具默认写入 `backend/assistant/cli/<会话 ID>/`，配置统一根目录后写入 `agent/workspaces/cli/<会话 ID>/`，上下文归档也可能写入本地磁盘。
 
 ## 行为测试
 

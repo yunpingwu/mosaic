@@ -7,7 +7,6 @@ from app.web.core.dependencies import get_current_user_id, verify_csrf
 from app.web.core.rate_limit import MUTATION_LIMIT, limiter
 from app.web.schemas.requests.assistant import ForkRequest, TrimRequest, TruncateRequest
 from app.web.services import assistant as assistant_service
-from app.web.services.attachments import delete_session_attachments
 
 router = APIRouter(tags=["assistant"])
 
@@ -15,7 +14,7 @@ router = APIRouter(tags=["assistant"])
 @router.get(
     "/assistant/sessions",
     summary="会话列表",
-    description="列出当前用户的全部对话会话摘要（从 assistant checkpoint 读取），最近更新在前",
+    description="列出当前用户的全部对话会话摘要（从会话摘要表读取），最近更新在前",
 )
 async def sessions(
     limit: int = Query(default=50, ge=1, le=100),
@@ -98,5 +97,15 @@ async def delete_session(
 ) -> Response:
     """删除单个会话（幂等：会话不存在也返回 204）；附件随会话一起清理。"""
     await assistant_service.delete_session(session_id, user_id)
-    delete_session_attachments(user_id, session_id)
     return Response(status_code=204)
+
+
+@router.get("/assistant/sessions/{session_id}/tool-results/{key}", summary="按字符分页读取本会话的工具结果")
+async def tool_result(
+    session_id: str,
+    key: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=8000, ge=1, le=16000),
+    user_id: int = Depends(get_current_user_id),
+) -> dict:
+    return await assistant_service.tool_result(session_id, user_id, key, offset, limit)

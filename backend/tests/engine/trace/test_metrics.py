@@ -1,12 +1,7 @@
-"""落库视图测试：flush 出来的记录形状（steps 时间线、派生字段、resolved 标记）。
-
-落盘仍是「缩进 JSON 块 + 空行」追加到 ``logs/<日期>/metrics.log``（历史数据与人工翻查都在这
-一侧），这里把记录形状钉住：旧字段消失、证据字段派生、被拦下的工具调用有标记可循。
-"""
+"""请求结束时只输出汇总统计。"""
 
 import asyncio
 import json
-from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -35,15 +30,8 @@ def _response(content: str = "", tool_calls: list[dict] | None = None) -> LLMRes
     return LLMResult(generations=[[ChatGeneration(message=message)]])
 
 
-def _read_single_record(tmp_path: Path) -> dict[str, Any]:
-    """读回落盘记录（当天目录下唯一一条）。"""
-    path = next(tmp_path.rglob("metrics.log"))
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def test_flush_writes_steps_timeline(monkeypatch, tmp_path: Path) -> None:
-    """一条记录 = 一条 steps 时间线：旧明细字段消失，证据与用量字段各就各位。"""
-    monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
+def test_only_aggregate_metrics(capsys, tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
 
     @tool
     async def search_textbook(query: str) -> str:
@@ -68,64 +56,19 @@ def test_flush_writes_steps_timeline(monkeypatch, tmp_path: Path) -> None:
     metrics_mod.flush_metrics()
     end_request()
 
-    record = _read_single_record(tmp_path)
-    assert "llm_calls_detail" not in record and "retrievals" not in record
-    assert [step["kind"] for step in record["steps"]] == ["llm", "tool"]
-    llm_step, tool_step = record["steps"]
-    assert llm_step["output"]["tool_calls"][0]["resolved"] is True, "已执行的调用必须标 resolved"
-    assert tool_step["tool_call_id"] == "call_1"
-    assert tool_step["parent_id"] == llm_step["call_id"], "工具步要挂回发起它的 LLM 步"
-    assert tool_step["meta"]["recall"] == 7
-    assert record["retrieved_chunk_ids"] == ["c9", "c1"], "证据由工具步 meta 派生、去重保序"
+    record = json.loads(capsys.readouterr().out)["agent_metrics"]
+    assert not list(tmp_path.iterdir())
+    assert set(record) == {
+        "ts", "stage_ms", "llm_calls", "prompt_tokens", "cached_tokens",
+        "tool_output_offloaded", "tool_output_offloaded_chars", "context_editing_cleared", "session_index_failed",
+        "completion_tokens", "tool_calls", "compacted", "failed", "output_leak_suspected",
+    }
     assert record["llm_calls"] == record["tool_calls"] == 1
     assert record["completion_tokens"] == 50
     assert record["prompt_tokens"] == 1000 and record["cached_tokens"] == 800
 
 
-def test_flush_marks_unexecuted_tool_calls_unresolved(monkeypatch, tmp_path: Path) -> None:
-    """模型发出但本轮没执行的调用（HITL 拦下/限流短路）标 resolved=false，供跨记录对照。"""
-    monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
-
-    start_request("sess-2", "写个文件")
-    handler = llm_usage.get_handler()
-    assert handler is not None
-    handler.on_chat_model_start({}, [[HumanMessage(content="写个文件")]], run_id="run-9", tags=None)
-    handler.on_llm_end(
-        _response("准备写盘", tool_calls=[{"id": "call_w1", "name": "write_file", "args": {"filename": "a.md"}}]),
-        run_id="run-9",
-    )
-    metrics_mod.flush_metrics()
-    end_request()
-
-    record = _read_single_record(tmp_path)
-    assert [step["kind"] for step in record["steps"]] == ["llm"]
-    assert record["tool_calls"] == 0
-    assert record["steps"][0]["output"]["tool_calls"][0]["resolved"] is False
-    assert record["retrieved_chunk_ids"] == []
-
-
-def test_resolved_only_marks_assistant_tool_calls(monkeypatch, tmp_path: Path) -> None:
-    """非助手调用（工具内辅助调用的结构化输出）不打 resolved 标记：那是 function_calling 载荷，不是工具执行。"""
-    monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
-
-    start_request("sess-3", "q")
-    handler = llm_usage.get_handler()
-    assert handler is not None
-    handler.on_chat_model_start({}, [[HumanMessage(content="q")]], run_id="run-i", tags=["trace_role:hyde"])
-    handler.on_llm_end(
-        _response("", tool_calls=[{"id": "call_decision", "name": "_StructuredDecision", "args": {}}]),
-        run_id="run-i",
-    )
-    metrics_mod.flush_metrics()
-    end_request()
-
-    record = _read_single_record(tmp_path)
-    call = record["steps"][0]["output"]["tool_calls"][0]
-    assert "resolved" not in call
-
-
-def test_tool_internal_model_usage_is_counted(monkeypatch, tmp_path):
-    monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
+def test_tool_internal_model_usage_is_counted(capsys):
     inner = GenericFakeChatModel(messages=iter([AIMessage("结果", usage_metadata=_USAGE)]))
 
     @tool
@@ -139,6 +82,6 @@ def test_tool_internal_model_usage_is_counted(monkeypatch, tmp_path):
         metrics_mod.flush_metrics()
     finally:
         end_request()
-    record = _read_single_record(tmp_path)
+    record = json.loads(capsys.readouterr().out)["agent_metrics"]
     assert record["tool_calls"] == record["llm_calls"] == 1
     assert (record["prompt_tokens"], record["cached_tokens"], record["completion_tokens"]) == (1000, 800, 50)

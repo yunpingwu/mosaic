@@ -145,7 +145,9 @@ class IngestService:
             raise IngestionRetryNotAllowed("只有失败、部分成功或已取消的任务可以重试")
         if await self._tasks.find_active_task(kb_id) is not None:
             raise KnowledgeBaseBusy()
-        if not Path(task.upload_dir).is_dir():
+        # 重试按已验证的归属和任务 ID 定位，避免沿用迁移前的宿主机路径。
+        task_root = UPLOAD_ROOT / str(owner_id) / kb_id / task_id
+        if not (task_root / "files").is_dir():
             raise IngestionRetryNotAllowed("上传文件已清理，无法重试，请重新上传")
 
         await self._tasks.update_task(
@@ -161,7 +163,7 @@ class IngestService:
         )
         await self._tasks.commit()
         await self._tasks.refresh_task(task)
-        _schedule(task_id, kb_id, task.upload_dir, task.work_dir, task.file_count)
+        _schedule(task_id, kb_id, str(task_root / "files"), str(task_root / "work"), task.file_count)
         logger.info(f"摄入任务重新排队: {task_id} kb={kb_id}")
         return _task_dict(task)
 

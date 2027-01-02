@@ -152,3 +152,33 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  backend:
+    profiles: ["backend"]
+    build: ../backend
+    restart: unless-stopped
+    env_file:
+      - path: ../backend/.env
+        required: false
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      MOSAIC_DATA_ROOT: /data/mosaic
+      MOSAIC_CHECKPOINT_MAINTENANCE: ${MOSAIC_CHECKPOINT_MAINTENANCE:-1}
+      POSTGRES_URI: ${BACKEND_POSTGRES_URI:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-mosaic}}
+      MILVUS_URI: http://milvus:19530
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      LOG_LEVEL: WARNING
+    volumes:
+      - ${DATA_ROOT:-./data}/agent:/data/mosaic/agent
+      - ${DATA_ROOT:-./data}/knowledge:/data/mosaic/knowledge
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - app-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy

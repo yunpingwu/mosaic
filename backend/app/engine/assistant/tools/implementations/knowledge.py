@@ -120,12 +120,11 @@ async def knowledge_search(
     kb_names = [entry["name"] for entry in scopes]
     cross_kb = len(scopes) > 1
     mark_tool(kb_ids=kb_ids, query=search_query, cross_kb=cross_kb)
-    logger.info(f"knowledge_search({','.join(kb_names)}, {search_query!r}, cross={cross_kb})")
 
     try:
         hits = await retrieve(scopes, search_query, chapter)
     except Exception as exc:
-        logger.warning(f"knowledge_search({query!r}, cross={cross_kb}) 失败: {exc}")
+        logger.warning(f"knowledge_search 失败: {type(exc).__name__}")
         # 交给图上的官方 ToolRetryMiddleware：先原地重试一次，耗尽后由它把说明文本回给模型
         raise RuntimeError(f"知识库检索失败: {type(exc).__name__}: {exc}") from exc
 

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from langchain_core.messages import ToolMessage
@@ -17,7 +17,7 @@ from langgraph.types import Command, Interrupt
 from app.engine.assistant.tools.human_review import write_target
 from app.engine.assistant.turns.messages import current_turn_messages
 from app.engine.assistant.turns.results import artifact_refs_from_tool, collect_artifacts, collect_citations
-from app.engine.core.safety import strip_boundary
+from app.engine.assistant.turns.tool_results import result_view
 from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import get_metrics, mark_stage
 
@@ -34,6 +34,8 @@ async def stream_assistant(
     assistant_input: dict | Command,
     config: dict,
     session_id: str,
+    *,
+    on_snapshot: Callable[[Any], Awaitable[None]] | None = None,
 ) -> AsyncIterator[dict]:
     """以领域事件流消费助手的一轮执行（新会话与断点续跑共用）。
 
@@ -93,9 +95,7 @@ async def stream_assistant(
             tm_name = getattr(chunk, "name", None)
             if tm_name:
                 mark_first_event()
-                artifact = getattr(chunk, "artifact", None) or {}
-                display = artifact.get("content") or strip_boundary(getattr(chunk, "content", "") or "")
-                event = {"type": "tool", "status": "done", "name": tm_name, "content": display}
+                event = {"type": "tool", "status": "done", "name": tm_name, **result_view(chunk)}
                 event["outcome"] = tool_outcome(chunk)
                 event["id"] = getattr(chunk, "id", None)
                 yield event
@@ -110,6 +110,8 @@ async def stream_assistant(
 
     # 检测是否停留在中断（HumanInTheLoop 写盘确认 / 澄清反问），按类型分发事件
     snapshot = await graph.aget_state(config)
+    if on_snapshot:
+        await on_snapshot(snapshot)
     # 停在中断（next 非空且 tasks 带 interrupts）→ 等确认/作答；否则正常收尾
     if intr := pending_interrupt(snapshot):
         interrupt_value = intr.value
@@ -159,7 +161,7 @@ async def stream_assistant(
                         yield {"type": "artifact", "path": ref["rel_path"], "filename": ref["filename"], "format": ref["format"]}
         if metrics is not None:
             # 附带观测字段便于评测脚本与客户端直接关联回答和检索证据；
-            # 同一份数据随后仍会由 flush_metrics 写入 metrics.log。
+            # 仅经 SSE 返回，统计输出不含正文和证据。
             done_event.update(
                 {
                     "request_id": metrics.request_id,

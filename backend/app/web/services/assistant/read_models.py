@@ -1,16 +1,23 @@
-"""会话列表与历史回显：只读 checkpoint，不碰图执行。"""
+"""会话摘要维护、历史回显和按需读取工具结果。"""
 
 from __future__ import annotations
 
+import asyncio
+import re
+import shutil
 from pathlib import Path
 
 from app.engine.assistant.turns.results import collect_artifacts, collect_citations
-from app.engine.core import thread_archive
+from app.engine.assistant.turns.tool_results import display_text, result_filename, result_id, result_view
+from app.engine.assistant.workspace.paths import resolve, task_root
+from app.engine.core import paths, thread_archive
 from app.engine.core.message_sources import is_summary_message
-from app.engine.core.safety import strip_boundary
 from app.engine.core.tool_outcome import tool_outcome
+from app.web.exceptions.assistant import ArtifactNotFound, SessionNotFound
 from app.web.repo.assistant import list_threads
+from app.web.repo.assistant.sessions import save_summary
 from app.web.services.assistant.lifecycle import get_checkpointer, get_graph
+from app.web.services.attachments import delete_session_attachments
 
 # 侧栏标题的最大长度；完整问题仍在历史消息里
 _TITLE_MAX = 60
@@ -33,34 +40,47 @@ def _merged_messages(user_id: int, session_id: str, values: dict) -> list:
     return [*archived, *(values.get("messages") or [])]
 
 
+def _summary(user_id: int, session_id: str, values: dict, status: str) -> dict:
+    messages = [m for m in _merged_messages(user_id, session_id, values) if not is_summary_message(m)]
+    last_user = next((m for m in reversed(messages) if m.type == "human"), None)
+    return {
+        "title": _title_of(messages),
+        "message_count": sum(
+            m.type == "human" or (m.type == "ai" and not getattr(m, "tool_calls", None)) for m in messages
+        ),
+        "last_question": str(last_user.content)[:300] if last_user else "",
+        "kb_id": values.get("kb_id"),
+        "kb_name": values.get("kb_name"),
+        "status": status,
+    }
+
+
+async def index_session(thread_id: str, config: dict, values: dict, status: str = "completed") -> dict:
+    owner, session_id = thread_id.split(":", 1)
+    summary = await asyncio.to_thread(_summary, int(owner), session_id, values, status)
+    checkpoint_id = (config.get("configurable") or {}).get("checkpoint_id")
+    if checkpoint_id:
+        await save_summary(thread_id, checkpoint_id, summary)
+    return summary
+
+
+async def index_snapshot(thread_id: str, snapshot) -> dict:
+    status = "waiting" if getattr(snapshot, "interrupts", ()) else "unfinished" if getattr(snapshot, "next", ()) else "completed"
+    return await index_session(thread_id, getattr(snapshot, "config", None) or {}, snapshot.values or {}, status)
+
+
 async def sessions(user_id: int, limit: int = 50) -> list[dict]:
-    """列出当前用户的全部对话会话摘要（按 checkpoint 最近更新时间倒序）。"""
-    prefix = f"{user_id}:"
-    items: list[dict] = []
-    for thread in await list_threads(prefix, limit):
-        tid = thread["thread_id"]
-        session_id = tid.split(":", 1)[1]
-        snapshot = await get_graph().aget_state({"configurable": {"thread_id": tid}})
-        values = snapshot.values or {}
-        # 会话压缩注入的整篇回顾不是用户说的话：连同工具消息/中间轮次一起挡在计数与标题之外
-        messages = [m for m in _merged_messages(user_id, session_id, values) if not is_summary_message(m)]
-        chat_count = sum(
-            1
-            for m in messages
-            if m.type == "human" or (m.type == "ai" and not getattr(m, "tool_calls", None))
-        )
-        last_user = next((m for m in reversed(messages) if m.type == "human"), None)
-        items.append(
-            {
-                "session_id": session_id,  # 返回裸 session_id，前端按当前登录用户使用
-                "title": _title_of(messages),
-                "updated_at": thread.get("updated_at") or snapshot.created_at or "",
-                "message_count": chat_count,
-                "last_question": str(last_user.content) if last_user else "",
-                "kb_id": values.get("kb_id"),
-                "kb_name": values.get("kb_name"),
-            }
-        )
+    """正常列表只查询摘要表。旧数据首次展示时补全这一页的空摘要。"""
+    items = []
+    for row in await list_threads(f"{user_id}:", limit):
+        tid = row["thread_id"]
+        summary = row.get("summary")
+        if summary is None:
+            snapshot = await get_graph().aget_state({"configurable": {"thread_id": tid}})
+            if not snapshot.values:
+                continue
+            summary = await index_snapshot(tid, snapshot)
+        items.append({**summary, "session_id": tid.split(":", 1)[1], "updated_at": row["updated_at"]})
     return items
 
 
@@ -107,16 +127,7 @@ def build_history(messages: list) -> list[dict]:
             turn.append(m)
             tm_name = getattr(m, "name", None)
             if tm_name:
-                artifact = getattr(m, "artifact", None) or {}
-                # artifact 是干净原文；被外溢的大结果从 full_path 读回全文再回显
-                content = artifact.get("content") or strip_boundary(str(m.content))
-                full_path = artifact.get("full_path")
-                if full_path:
-                    try:
-                        content = Path(full_path).read_text(encoding="utf-8")
-                    except OSError:
-                        pass
-                pending_steps.append({"type": "tool", "name": tm_name, "content": str(content), "outcome": tool_outcome(m)})
+                pending_steps.append({"type": "tool", "name": tm_name, **result_view(m), "outcome": tool_outcome(m)})
     return items
 
 
@@ -135,5 +146,54 @@ async def history(session_id: str, user_id: int) -> dict:
 
 async def delete_session(session_id: str, user_id: int) -> None:
     """删除单个会话（幂等：会话不存在也视为成功）；归档与 checkpoint 一起清理。"""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session_id):
+        raise SessionNotFound("会话不存在")
+    roots = [
+        task_root(f"u{user_id}", session_id, base=base)
+        for base in (paths.MATERIAL_ROOT, paths.PREVIEW_ROOT)
+    ]
     await get_checkpointer().adelete_thread(f"{user_id}:{session_id}")
     thread_archive.delete_archive(user_id, session_id)
+    await asyncio.to_thread(_remove_files, roots)
+    delete_session_attachments(user_id, session_id)
+
+
+def _remove_files(roots: list[Path]) -> None:
+    for root in roots:
+        try:
+            shutil.rmtree(root)
+        except FileNotFoundError:
+            pass
+
+
+def _result_page(messages: list, root: Path, key: str, offset: int, limit: int) -> dict:
+    # 客户端不能指定路径。先确认结果仍属于当前会话，截断、分叉后不能读取未保留的步骤。
+    for message in reversed(messages):
+        if message.type != "tool" or result_id(message) != key:
+            continue
+        filename = result_filename(message)
+        if filename:
+            try:
+                with resolve(root, f"tool_results/{filename}").open(encoding="utf-8", newline="") as stream:
+                    remaining = offset
+                    while remaining:
+                        chunk = stream.read(min(remaining, 8192))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                    text = stream.read(limit + 1)
+            except (OSError, ValueError) as exc:
+                raise ArtifactNotFound("工具结果文件不可用，仍可查看预览") from exc
+        else:
+            text = display_text(message)[offset : offset + limit + 1]
+        return {"content": text[:limit], "next_offset": offset + limit if len(text) > limit else None}
+    raise ArtifactNotFound("工具结果不存在")
+
+
+async def tool_result(session_id: str, user_id: int, key: str, offset: int, limit: int) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session_id):
+        raise SessionNotFound("会话不存在")
+    snapshot = await get_graph().aget_state({"configurable": {"thread_id": f"{user_id}:{session_id}"}})
+    root = task_root(f"u{user_id}", session_id)
+    messages = await asyncio.to_thread(_merged_messages, user_id, session_id, snapshot.values or {})
+    return await asyncio.to_thread(_result_page, messages, root, key, offset, limit)

@@ -30,7 +30,10 @@ def _archive_path(user_id: int | str, session_id: str) -> Path:
     if not _SAFE_RE.fullmatch(session_id):
         raise ValueError(f"session_id 非法: {session_id!r}")
     user = str(int(user_id))
-    return ARCHIVE_ROOT / user / f"{session_id}.jsonl"
+    path = ARCHIVE_ROOT / user / f"{session_id}.jsonl"
+    if path.parent.is_symlink() or path.is_symlink():
+        raise ValueError("归档路径非法")
+    return path
 
 
 def append_messages(user_id: int | str, session_id: str, messages: list[BaseMessage]) -> int:
