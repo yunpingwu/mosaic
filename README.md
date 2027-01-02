@@ -76,7 +76,7 @@ docker exec -i postgres-db psql -U postgres -d mosaic < ../sql/init.sql
 # 必须在 backend 目录用 -m；直接 python app/main.py 会找不到 app 包
 uv run python -m app.main   # http://localhost:8000, 交互式文档见 /docs
 
-# 4. 前端：另开终端
+# 4. 前端（Node.js 22.13+ 或 24+）：另开终端
 cd frontend
 cp .env.example .env
 npm ci
@@ -97,6 +97,8 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 联网搜索需要 `DEEPSEEK_API_KEY`，对话使用百炼时也一样。`web_search` 只向 [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) 发送模型生成的检索词和结果条数，独立计费。默认 `WEB_SEARCH_COUNT=3`，范围 1 至 50。设置 `WEB_SEARCH_ENABLED=false` 可关闭搜索，直接访问网址的 `web_fetch` 仍可用。旧的 `WEB_SEARCH_MCP_URL` 和 `WEB_SEARCH_TOOL` 已不再读取。
 
 生成、修改 Office、PDF 和图片需要[离线 Python 沙箱](docs/sandbox-agent-cli.md)。在仓库根目录运行 `docker build -t mosaic-python-sandbox:dev docker/sandbox`，再给后端进程设置 `MOSAIC_PYTHON_SANDBOX=1` 并重启。默认关闭。脚本执行和新文件发布分别确认。普通文本读写、已有 Office 文件的文字读取和预览可独立使用。
+
+Word 和演示文稿的版式预览需要在后端安装 LibreOffice 及相应字体。前端按需加载 PDF.js，Word 和 PDF 连续滚动，演示文稿逐页查看。可选取已有文本层的文字，扫描页不会自动 OCR。部署时请完整发布 `frontend/dist`（含 `pdfjs/`），并为 `.mjs` 返回 JavaScript MIME 类型，见 [Nginx 示例](frontend/nginx.conf)。
 
 `AGENT_MODEL_CALL_LIMIT` 调整单次运行主模型调用上限（至少 2 次，含最后一次无工具回答）。摘要和完成检查会另用模型。调高上限可能增加费用。每次请求在 `metrics.log` 记录模型调用次数、实际执行的工具次数、输入与输出 Token、缓存命中量和阶段耗时。
 

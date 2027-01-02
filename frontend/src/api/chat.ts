@@ -345,8 +345,9 @@ export interface PreviewDescriptor {
  * 获取产物预览描述；Office 文件由后端转换/缓存 PDF，xlsx 返回工作表网格。
  * URL 字段是后端相对路径，前端用 API_BASE_URL 拼成同源地址。
  */
-export async function previewProductFile(taskId: string, path: string): Promise<PreviewDescriptor> {
+export async function previewProductFile(taskId: string, path: string, signal?: AbortSignal): Promise<PreviewDescriptor> {
   const { data } = await http.get<PreviewDescriptor>('/assistant/file/preview', {
+    signal,
     params: { task_id: taskId, path },
   })
   return data

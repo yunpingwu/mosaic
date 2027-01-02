@@ -15,14 +15,13 @@ import {
   forkSession,
   listAttachments,
   listFiles,
-  previewProductFile,
   streamChat,
   trimSession,
   truncateSession,
   uploadAttachment,
 } from '../api/chat'
-import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, PreviewDescriptor, ProductFile } from '../api/chat'
-import { API_BASE_URL } from '../api/http'
+import type { AttachmentInfo, ClarifyQuestion, ConfirmAction, ProductFile } from '../api/chat'
+import PreviewPanel from '../components/preview/PreviewPanel.vue'
 import type { Citation, HistoryMessage, StepItem, ToolOutcome, TurnArtifact } from '../api/types'
 import { renderMarkdown } from '../utils/markdown'
 import { useAssistantStore } from '../stores/assistant'
@@ -155,37 +154,10 @@ const isProductsLoading = ref(false)
 const productsError = ref('')
 /** 产物预览：文件、后端描述与加载状态（右侧抽屉内展示） */
 const previewFile = ref<PreviewTarget | null>(null)
-const previewData = ref<PreviewDescriptor | null>(null)
-const previewLoading = ref(false)
-const previewError = ref('')
-const previewSheet = ref(0)
 /** 当前会话 ID（新会话在进入页面时即生成） */
 const currentSessionId = ref('')
 /** 加载历史中（切换会话时的短暂状态） */
 const isHistoryLoading = ref(false)
-
-/** 后端返回的是 /assistant/... 相对路径；统一拼上 /api 基址 */
-function apiUrl(path: string): string {
-  return path.startsWith('http') ? path : `${API_BASE_URL}${path}`
-}
-
-const previewPath = computed(() => previewFile.value?.rel_path ?? '')
-const previewSrc = computed(() => (previewData.value?.url ? apiUrl(previewData.value.url) : ''))
-const downloadSrc = computed(() =>
-  previewData.value?.download_url ? apiUrl(previewData.value.download_url) : '',
-)
-/** 预览请求失败时仍给一个下载入口（raw 接口不依赖预览描述） */
-const fallbackDownload = computed(() => {
-  if (!previewFile.value || !currentSessionId.value) return ''
-  const params = new URLSearchParams({
-    task_id: currentSessionId.value,
-    path: previewFile.value.rel_path,
-    download: '1',
-  })
-  return apiUrl(`/assistant/file/raw?${params.toString()}`)
-})
-const downloadHref = computed(() => downloadSrc.value || fallbackDownload.value)
-const activeSheet = computed(() => previewData.value?.sheets?.[previewSheet.value] ?? null)
 
 /** 会话附件：首次读取时解析 */
 const attachments = ref<AttachmentInfo[]>([])
@@ -692,23 +664,15 @@ async function loadProducts(): Promise<void> {
 }
 
 /** 清空预览状态（不影响抽屉里的产物列表） */
-function resetPreview(): void {
-  previewFile.value = null
-  previewData.value = null
-  previewError.value = ''
-  previewLoading.value = false
-  previewSheet.value = 0
-}
-
 /** 关闭右侧产物抽屉：顺带复位预览，避免下次打开残留旧文件 */
 function closeDrawer(): void {
   drawerMode.value = null
-  resetPreview()
+  previewFile.value = null
 }
 
 /** 打开产物列表抽屉：默认不展示，点击按钮时才查询 */
 function openProductList(): void {
-  resetPreview()
+  previewFile.value = null
   drawerMode.value = 'list'
   void loadProducts()
 }
@@ -719,28 +683,10 @@ function toggleProducts(): void {
   else openProductList()
 }
 
-/** 打开产物预览抽屉：文本/表格/工作表直接渲染，PDF 用 iframe，Office 由后端转 PDF */
-async function openPreview(p: PreviewTarget): Promise<void> {
-  const sessionId = currentSessionId.value
-  if (!sessionId) return
+function openPreview(p: PreviewTarget): void {
+  if (!currentSessionId.value) return
   previewFile.value = p
-  previewData.value = null
-  previewError.value = ''
-  previewSheet.value = 0
-  previewLoading.value = true
   drawerMode.value = 'preview'
-  try {
-    const data = await previewProductFile(sessionId, p.rel_path)
-    if (sessionId !== currentSessionId.value || previewFile.value?.rel_path !== p.rel_path) return
-    previewData.value = data
-  } catch (err) {
-    if (sessionId !== currentSessionId.value || previewFile.value?.rel_path !== p.rel_path) return
-    previewError.value = (err as Error).message
-  } finally {
-    if (sessionId === currentSessionId.value && previewFile.value?.rel_path === p.rel_path) {
-      previewLoading.value = false
-    }
-  }
 }
 
 /** 产物格式角标（后端给了 format 就用它，否则从文件名后缀推） */
@@ -1919,7 +1865,6 @@ onBeforeUnmount(() => {
                 <li v-for="p in products" :key="p.rel_path">
                   <button
                     class="session-item product-item"
-                    :class="{ active: previewPath === p.rel_path }"
                     :title="p.rel_path"
                     @click="openPreview(p)"
                   >
@@ -1934,100 +1879,14 @@ onBeforeUnmount(() => {
             </div>
           </template>
 
-          <template v-else-if="previewFile">
-            <header class="drawer-head">
-              <div class="preview-title">
-                <strong>{{ previewFile.filename }}</strong>
-                <span>{{ previewFile.rel_path }}</span>
-              </div>
-              <div class="preview-actions">
-                <button type="button" class="text-btn" @click="openProductList">全部产物</button>
-                <a
-                  v-if="previewSrc && (previewData?.kind === 'pdf' || previewData?.kind === 'image')"
-                  :href="previewSrc"
-                  target="_blank"
-                  rel="noopener"
-                >新窗口</a>
-                <a v-if="downloadHref" :href="downloadHref">下载</a>
-                <button type="button" class="icon-btn" aria-label="关闭预览" @click="closeDrawer">✕</button>
-              </div>
-            </header>
-            <div class="preview-body">
-              <p v-if="previewLoading" class="preview-state">正在生成预览…</p>
-              <div v-else-if="previewError" class="preview-state preview-error">
-                <p>{{ previewError }}</p>
-                <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
-              </div>
-              <template v-else-if="previewData">
-                <div
-                  v-if="previewData.kind === 'markdown'"
-                  class="markdown-body preview-markdown"
-                  v-html="renderMarkdown(previewData.content ?? '')"
-                ></div>
-                <pre v-else-if="previewData.kind === 'text'" class="preview-text">{{ previewData.content }}</pre>
-                <div v-else-if="previewData.kind === 'table'" class="preview-table-wrap">
-                  <table class="preview-table">
-                    <thead v-if="(previewData.rows ?? []).length">
-                      <tr>
-                        <th v-for="(cell, index) in (previewData.rows ?? [])[0]" :key="index">{{ cell }}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="(row, rowIndex) in (previewData.rows ?? []).slice(1)" :key="rowIndex">
-                        <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <img
-                  v-else-if="previewData.kind === 'image'"
-                  class="preview-image"
-                  :src="previewSrc"
-                  :alt="previewFile.filename"
-                />
-                <iframe
-                  v-else-if="previewData.kind === 'pdf'"
-                  class="preview-frame"
-                  :src="previewSrc"
-                  :title="previewFile.filename"
-                ></iframe>
-                <div v-else-if="previewData.kind === 'sheet'" class="preview-sheet">
-                  <div v-if="(previewData.sheets ?? []).length > 1" class="preview-sheet-tabs">
-                    <button
-                      v-for="(sheet, index) in (previewData.sheets ?? [])"
-                      :key="sheet.name"
-                      type="button"
-                      :class="{ active: index === previewSheet }"
-                      @click="previewSheet = index"
-                    >
-                      {{ sheet.name }}
-                    </button>
-                  </div>
-                  <div v-if="activeSheet" class="preview-table-wrap">
-                    <table class="preview-table">
-                      <thead v-if="(activeSheet?.rows ?? []).length">
-                        <tr>
-                          <th v-for="(cell, index) in (activeSheet?.rows ?? [])[0]" :key="index">{{ cell }}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="(row, rowIndex) in (activeSheet?.rows ?? []).slice(1)" :key="rowIndex">
-                          <td v-for="(cell, cellIndex) in row" :key="cellIndex">{{ cell }}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div v-else class="preview-state preview-download">
-                  <p>{{ previewData.reason || '该格式暂不支持预览，请下载原文件查看。' }}</p>
-                  <a v-if="downloadHref" :href="downloadHref" class="preview-download-btn">下载原文件</a>
-                </div>
-                <p v-if="previewData.truncated || activeSheet?.truncated" class="preview-truncated">
-                  内容较大，已截断显示；完整内容请下载原文件。
-                </p>
-              </template>
-            </div>
-          </template>
+          <PreviewPanel
+            v-else-if="previewFile"
+            :key="currentSessionId + '/' + previewFile.rel_path"
+            :file="previewFile"
+            :session-id="currentSessionId"
+            @list="openProductList"
+            @close="closeDrawer"
+          />
         </aside>
       </div>
     </Teleport>
@@ -2194,8 +2053,7 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 
-.drawer-head-actions,
-.preview-actions {
+.drawer-head-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2230,19 +2088,6 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-.text-btn {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--accent);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.text-btn:hover {
-  text-decoration: underline;
-}
-
 .product-body {
   flex: 1;
   min-height: 0;
@@ -2262,10 +2107,6 @@ onBeforeUnmount(() => {
   background: var(--paper);
 }
 
-.product-item.active {
-  background: var(--accent-soft);
-}
-
 .product-item-name {
   display: block;
   font-size: 13.5px;
@@ -2283,167 +2124,6 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- 产物预览（抽屉内） ---------- */
-.preview-title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.preview-title strong {
-  font-size: 14px;
-  color: var(--ink);
-}
-
-.preview-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.preview-actions a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.preview-actions a:hover {
-  text-decoration: underline;
-}
-
-.preview-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 18px 22px 22px;
-  background: var(--paper);
-}
-
-.preview-frame {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 62vh;
-  border: none;
-  border-radius: 6px;
-  background: #fff;
-}
-
-.preview-image {
-  display: block;
-  max-width: 100%;
-  max-height: 100%;
-  margin: 0 auto;
-  border-radius: 6px;
-}
-
-.preview-markdown {
-  max-width: 860px;
-  margin: 0 auto;
-}
-
-.preview-text {
-  margin: 0;
-  padding: 14px 16px;
-  overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.preview-table-wrap {
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-}
-
-.preview-table {
-  width: 100%;
-  border-collapse: collapse;
-  color: var(--ink);
-  font-size: 13px;
-}
-
-.preview-table th,
-.preview-table td {
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.preview-table th {
-  position: sticky;
-  top: 0;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.preview-sheet-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.preview-sheet-tabs button {
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.preview-sheet-tabs button.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.preview-state {
-  padding: 40px 20px;
-  text-align: center;
-  color: var(--ink-2);
-}
-
-.preview-error {
-  color: var(--bad);
-}
-
-.preview-download p {
-  margin: 0;
-  line-height: 1.7;
-}
-
-.preview-download-btn {
-  display: inline-block;
-  margin-top: 14px;
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  text-decoration: none;
-  font-size: 13px;
-}
-
-.preview-truncated {
-  margin: 12px 0 0;
-  color: var(--ink-3);
-  font-size: 12px;
-}
-
 @media (max-width: 720px) {
   .artifact-drawer.is-list {
     width: min(340px, 88vw);
@@ -2451,10 +2131,7 @@ onBeforeUnmount(() => {
 
   .artifact-drawer.is-preview {
     width: 100vw;
-  }
-
-  .preview-body {
-    padding: 12px;
+    max-width: 100vw;
   }
 }
 

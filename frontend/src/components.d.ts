@@ -15,6 +15,8 @@ declare module 'vue' {
     NPagination: typeof import('naive-ui')['NPagination']
     NPopconfirm: typeof import('naive-ui')['NPopconfirm']
     NSelect: typeof import('naive-ui')['NSelect']
+    PdfViewer: typeof import('./components/preview/PdfViewer.vue')['default']
+    PreviewPanel: typeof import('./components/preview/PreviewPanel.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
   }
