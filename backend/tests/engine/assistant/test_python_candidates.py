@@ -52,12 +52,12 @@ def test_long_log_keeps_final_calculation_within_limit():
     import sys
     import time
 
-    from app.engine.assistant.sandbox import runner
+    from app.engine.assistant.sandbox import executor
 
     code = "import sys; sys.stderr.write('start' + 'x' * 100000 + 'total=42')"
     with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-        _, log, truncated = runner._read(proc, time.monotonic() + 5, None)
-    assert truncated and len(log) == runner.LOG_LIMIT
+        _, log, truncated = executor._read(proc, time.monotonic() + 5, None)
+    assert truncated and len(log) == executor.LOG_LIMIT
     assert log.startswith("start") and log.endswith("total=42")
 
 

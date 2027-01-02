@@ -2,15 +2,14 @@
 
 ## 本机运行
 
-仓库根目录执行。已构建过镜像可跳过第一条。环境变量仅对本次 CLI 生效。
+先[启动独立 Worker](workspace-sandbox.md)，然后在仓库根目录执行。环境变量仅对本次 CLI 生效。
 
 ```sh
-docker build -t mosaic-python-sandbox:dev docker/sandbox
 cd backend
 MOSAIC_PYTHON_SANDBOX=1 .venv/bin/python -m app.agent.cli
 ```
 
-默认关闭。启动时用固定脚本测试沙箱，结果按进程缓存。Docker 或镜像不可用时不会在宿主机执行 Python。若探测时沙箱繁忙或未就绪，恢复后重启进程。请使用可信本机 Docker context，仅限受控试用。
+模型脚本默认关闭。Worker 负责镜像自检和 Docker 执行。Web 和 CLI 只需访问本机套接字，连接失败时不会回退到宿主执行。
 
 1. 沙箱可用且用户和任务信息齐全时，run_python 直接作为通用工具开放，无需加载 Skill。服务端注入用户、工作区及任务，每次新建容器。`attachment_ids` 选当前会话的附件原件，`inputs` 选工作区文件，`images` 指定已授权图片来源和别名。容器从 `/input/文件名` 只读访问。文件同名时分开处理。预览正文可按需调用 attachment_read。
 2. 审核代码、输入和目标。执行成功后无文件则直接返回摘要，有文件则容器先退出，checkpoint 保存候选元数据。用户拒绝执行或发布后，本轮不再开放 run_python。

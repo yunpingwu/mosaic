@@ -21,7 +21,7 @@ uv run python -m app.agent.cli -q "二加二等于几？"
 
 Web 端仅向标准输出写入请求汇总指标，不保存调用明细。CLI 在终端展示上下文统计。详见[会话存储与迁移](../../../docs/agent-session-storage.md)。
 
-本机镜像就绪后可运行 `MOSAIC_PYTHON_SANDBOX=1 .venv/bin/python -m app.agent.cli`。沙箱探测通过后可直接调用 `run_python`，无需加载技能。执行前确认代码，生成文件后再次确认发布。详见[沙箱说明](../../../docs/sandbox-agent-cli.md)。
+[独立 Worker](../../../docs/workspace-sandbox.md) 就绪后可运行 `MOSAIC_PYTHON_SANDBOX=1 .venv/bin/python -m app.agent.cli`。沙箱探测通过后可直接调用 `run_python`，无需加载技能。执行前确认代码，生成文件后再次确认发布。详见[沙箱说明](../../../docs/sandbox-agent-cli.md)。
 
 ## 会话与文件
 

@@ -11,7 +11,8 @@ from threading import Event
 
 import openpyxl
 
-from app.engine.assistant.sandbox.runner import LOG_LIMIT, SandboxBusy, run_python
+from app.engine.assistant.sandbox.runner import run_python
+from app.engine.assistant.sandbox.wire import LOG_LIMIT
 from app.engine.assistant.workspace.changes import publish_new
 from app.engine.assistant.workspace.paths import task_root
 
@@ -37,28 +38,31 @@ print(dict(amounts))
 PROBE = """
 import errno, os, socket
 from pathlib import Path
-from threading import Event
 assert os.getuid() == 65534
 assert not os.path.exists('/var/run/docker.sock')
 assert 'MOSAIC_SENTINEL' not in os.environ
 assert set(os.listdir('/input')) == {'data.csv','main.py'}
 # Docker Desktop 内核可能预置未启用的隧道设备。检查实际接口标志、路由和连接结果。
-up = [name for _, name in socket.if_nameindex() if int(Path('/sys/class/net',name,'flags').read_text(),16) & 1]
+interfaces = [name for _, name in socket.if_nameindex()]
+runsc = 'gvisor' in os.uname().release
+up = interfaces if runsc else [name for name in interfaces if int(Path('/sys/class/net',name,'flags').read_text(),16) & 1]
 assert set(up) <= {'lo'}, up
 assert not Path('/proc/net/route').read_text().splitlines()[1:]
 for target in ['/input/data.csv', '/opt/sandbox/write-test']:
     try:
         Path(target).write_text('test')
     except OSError as e:
-        assert e.errno == 30, e
+        assert e.errno in (errno.EROFS, errno.EACCES), e
+        assert os.statvfs(Path(target).parent).f_flag & os.ST_RDONLY, target
     else:
         raise AssertionError(target)
 with socket.socket() as s:
     s.settimeout(1)
     assert s.connect_ex(('192.0.2.1', 80)) == errno.ENETUNREACH
-print('uid',os.getuid(),'up',up)
-for name in ['cpu.max','memory.max','memory.swap.max','pids.max']:
-    print(name,Path('/sys/fs/cgroup',name).read_text().strip())
+print(os.uname().release, 'uid',os.getuid(),'up',up)
+if not runsc:
+    for name in ['cpu.max','memory.max','memory.swap.max','pids.max']:
+        print(name,Path('/sys/fs/cgroup',name).read_text().strip())
 """
 
 
@@ -70,7 +74,7 @@ def check(root: Path):
     inputs = {"data.csv": "purchases.csv"}
 
     def run(test, script, expected=0, **kwargs):
-        result = run_python(root, script, **kwargs)
+        result = run_python(root, script, user_id="test-a", **kwargs)
         print(
             json.dumps(
                 {
@@ -92,7 +96,10 @@ def check(root: Path):
             assert not result.outputs
         return result
 
-    run("isolation", PROBE, inputs=inputs)
+    isolation = run("isolation", PROBE, inputs=inputs)
+    runsc = os.getenv("MOSAIC_SANDBOX_RUNTIME") == "runsc"
+    if runsc:
+        assert "gvisor" in isolation.log
     assert (root / "purchases.csv").read_text() == csv
     for i in range(3):
         result = run(f"csv-{i + 1}", PURCHASE, inputs=inputs, outputs=("summary.xlsx",))
@@ -134,18 +141,18 @@ assert '75000' in PdfReader('brief.pdf').pages[0].extract_text()
     assert "No space left on device" in full.log
     noisy = run("log-limit", "print('x'*2_000_000)")
     assert noisy.truncated and len(noisy.log) == LOG_LIMIT
-    with ThreadPoolExecutor(1) as pool:
+    with ThreadPoolExecutor(3) as pool:
         task = pool.submit(run, "timeout", "while True: pass", 124, timeout=1.5)
         time.sleep(0.35)
-        try:
-            run_python(root, "print(1)")
-        except SandboxBusy:
-            print('{"test":"busy","rejected":true}', flush=True)
-        else:
-            raise AssertionError("未限制并发")
+        queued = pool.submit(run_python, root, "print('second')", user_id="test-a")
+        other = pool.submit(run_python, root, "print('other')", user_id="test-b")
+        assert other.result().log.strip() == "other"
+        assert not queued.done(), "同一用户不应抢占第二个槽位"
         task.result()
+        assert queued.result().log.strip() == "second"
+        print('{"test":"fairness","ok":true}', flush=True)
         cancel = Event()
-        task = pool.submit(run_python, root, "import time; time.sleep(15)", cancel=cancel)
+        task = pool.submit(run_python, root, "import time; time.sleep(15)", user_id="test-a", cancel=cancel)
         time.sleep(1.2)
         cancel.set()
         try:
@@ -156,7 +163,8 @@ assert '75000' in PdfReader('brief.pdf').pages[0].extract_text()
             raise AssertionError("任务未取消")
     run("child-left", "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time;time.sleep(8)'])", 125)
     oom = run("memory-limit", "x=bytearray(600*1024**2)", (-9, 137))
-    assert oom.code == 137 or oom.metrics["oom_kills"] > 0
+    if not runsc:
+        assert oom.code == 137 or oom.metrics["oom_kills"] > 0
     run("recovery", "print('ok')")
 
 

@@ -1,50 +1,32 @@
-"""仅用于 Web 端 Office 预览。"""
+"""预览只运行固定的转换脚本，不授权模型执行代码，也不在宿主启动 LibreOffice。"""
 
-from __future__ import annotations
-
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 
 from app.engine.assistant.exporters.errors import ExportError
+from app.engine.assistant.sandbox import runner
+
+_CONVERT = """
+import subprocess
+from pathlib import Path
+source, = Path('/input').glob('preview.*')
+subprocess.run(['soffice', '--headless', '--norestore', '--nodefault', '--nologo',
+                '--convert-to', 'pdf', '--outdir', '/output', str(source)], check=True)
+"""
 
 
-def to_pdf(
-    source: Path,
-    output: Path,
-    *,
-    profile_dir: Path | None = None,
-    timeout_seconds: int = 120,
-) -> None:
-    """用 headless LibreOffice 把 source 转成 PDF，写到 output。
-
-    ``profile_dir`` 用于并发预览：每次转换给独立 UserInstallation，避免多个
-    soffice 抢同一个 profile 锁。导出工具不传时沿用默认 profile。
-    """
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if not soffice:
-        raise ExportError(
-            "服务器未安装 LibreOffice，暂不能导出 PDF；可先导出 docx/pptx/xlsx，或在运行环境安装 soffice"
+def to_pdf(source: Path, output: Path, *, user_id: int) -> None:
+    try:
+        result = runner.run_python(
+            source.parent,
+            _CONVERT,
+            user_id=str(user_id),
+            inputs={f"preview{source.suffix.lower()}": source},
+            outputs=("preview.pdf",),
         )
-    with tempfile.TemporaryDirectory(prefix="export-pdf-") as tmp:
-        command = [soffice, "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nologo"]
-        if profile_dir is not None:
-            command.append(f"-env:UserInstallation={profile_dir.resolve().as_uri()}")
-        command += ["--convert-to", "pdf", "--outdir", tmp, str(source)]
-        try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise ExportError(f"LibreOffice 转 PDF 超时（>{timeout_seconds}s）") from exc
-        produced = Path(tmp) / f"{source.stem}.pdf"
-        if result.returncode != 0 or not produced.is_file():
-            detail = (result.stderr or result.stdout or "").strip()[-300:]
-            raise ExportError(f"LibreOffice 转 PDF 失败: {detail or '未生成文件'}")
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(produced), str(output))
+    except runner.SandboxBusy as exc:
+        raise ExportError("预览沙箱繁忙，请稍后重试或下载原文件。") from exc
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ExportError("预览沙箱不可用，请检查镜像、运行时和文件大小。") from exc
+    if result.code or not result.outputs.get("preview.pdf"):
+        raise ExportError("沙箱内 LibreOffice 转换失败，请下载原文件。")
+    output.write_bytes(result.outputs["preview.pdf"])

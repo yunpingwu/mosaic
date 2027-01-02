@@ -11,4 +11,4 @@
 
 ## 部署边界
 
-单机受控试用保留显式开启。普通容器共享宿主内核，控制 Docker 守护进程的权限也需要隔离。部署前在独立执行节点验证 [Rootless Docker](https://docs.docker.com/engine/security/rootless/)、只读挂载与 cgroup v2 限额。面向互不信任的用户时评估 [gVisor](https://gvisor.dev/docs/architecture_guide/security/) 或微虚拟机，并验证 Office 转换兼容性。负载测试另行安排。
+单机受控试用保留显式开启。普通容器共享宿主内核，控制 Docker 守护进程的权限也需要隔离。部署前在独立执行节点验证 [Rootless Docker](https://docs.docker.com/engine/security/rootless/)、只读挂载与 cgroup v2 限额。本机已完成[独立 Worker、Docker 和 gVisor 联合验证](workspace-sandbox.md)，覆盖 Office 转换和双用户排队。负载测试另行安排。

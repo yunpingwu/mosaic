@@ -1,0 +1,28 @@
+[Unit]
+Description=Mosaic sandbox worker for Web group %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=exec
+User=mosaic-executor
+Group=%i
+SupplementaryGroups=docker
+WorkingDirectory=/opt/mosaic-sandbox
+RuntimeDirectory=mosaic-sandbox
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=restart
+UMask=0077
+Environment=MOSAIC_SANDBOX_RUNTIME=runsc
+Environment=MOSAIC_SANDBOX_CONCURRENCY=2
+ExecStart=/usr/bin/python3 -EsB -m sandbox.worker
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

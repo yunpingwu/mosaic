@@ -106,7 +106,7 @@ def test_preview_office_converts_and_caches(tmp_path, monkeypatch) -> None:
     (root / "a.docx").write_bytes(b"docx")
     calls = {"n": 0}
 
-    def fake_pdf(source, output, *, profile_dir=None, timeout_seconds=120):
+    def fake_pdf(source, output, *, user_id):
         calls["n"] += 1
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"%PDF-1.4\n")
@@ -155,3 +155,29 @@ def test_raw_file_headers_and_traversal(tmp_path, monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="非法路径片段|越出任务沙箱"):
         artifacts.raw_file("t1", 1, "../t2/a.pdf")
+
+
+def test_office_conversion_uses_only_selected_input(tmp_path, monkeypatch):
+    from app.engine.assistant.sandbox import runner
+
+    root = _task_root(tmp_path, monkeypatch)
+    filename = "原件 'test'.docx"
+    (root / filename).write_bytes(b"sample")
+    (root / "other.docx").write_bytes(b"unrelated")
+
+    def convert(folder, code, *, user_id, inputs, outputs):
+        assert user_id == "1"
+        assert inputs == {"preview.docx": root / filename}
+        assert filename not in code and outputs == ("preview.pdf",)
+        return runner.Result(0, {"preview.pdf": b"%PDF-1.4"}, "", False, 1, {})
+
+    monkeypatch.setattr(runner, "run_python", convert)
+    cached = asyncio.run(artifacts.preview_pdf("t1", 1, filename))
+    assert cached.read_bytes() == b"%PDF-1.4"
+
+    def busy(*args, **kwargs):
+        raise runner.SandboxBusy
+
+    monkeypatch.setattr(runner, "run_python", busy)
+    fallback = asyncio.run(artifacts.preview_file("t1", 1, "other.docx"))
+    assert fallback["kind"] == "download" and "繁忙" in fallback["reason"]

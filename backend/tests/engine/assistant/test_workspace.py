@@ -6,7 +6,7 @@ import hashlib
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app.engine.assistant.sandbox import runner
+from app.engine.assistant.sandbox import executor, runner, wire
 from app.engine.assistant.tools.implementations import files
 from app.engine.assistant.turns.results import collect_artifacts
 from app.engine.assistant.workspace import paths
@@ -70,15 +70,13 @@ def test_hidden(tmp_path, name):
 
 
 def test_stage_is_bounded(tmp_path):
-    stage = tmp_path / "stage"
-    stage.mkdir()
     with (tmp_path / "huge").open("wb") as stream:
-        stream.truncate(64 * runner.MIB + 1)
+        stream.truncate(64 * wire.MIB + 1)
     with pytest.raises(ValueError, match="64 MiB"):
-        runner._stage(tmp_path, stage, "", {"data": "huge"})
+        runner.run_python(tmp_path, "", user_id="1", inputs={"data": "huge"})
     for outputs in [("a", "a"), ("../x",), ("a", "b", "c", "d", "e", "f"), ("--help",)]:
         with pytest.raises(ValueError):
-            runner.run_python(tmp_path, "", outputs=outputs)
+            runner.run_python(tmp_path, "", user_id="1", outputs=outputs)
 
 
 @pytest.mark.parametrize(
@@ -93,7 +91,7 @@ def test_stage_is_bounded(tmp_path):
 )
 def test_invalid_result(bad):
     with pytest.raises(ValueError):
-        runner._unpack(bad, ("a",))
+        executor._unpack(bad, ("a",))
 
 
 def test_recovery_only_removes_owned_job(tmp_path, monkeypatch):
@@ -105,11 +103,11 @@ def test_recovery_only_removes_owned_job(tmp_path, monkeypatch):
 
     def docker(args, **kwargs):
         calls.append(args)
-        return runner.subprocess.CompletedProcess(args, 0, stdout="mosaic-python-input-old abc\nmosaic-python-input-other xyz\n")
+        return executor.subprocess.CompletedProcess(args, 0, stdout="mosaic-python-input-old abc\nmosaic-python-input-other xyz\n")
 
-    monkeypatch.setattr(runner.subprocess, "run", docker)
-    runner._recover(tmp_path)
-    assert f"label={runner.LABEL}" in calls[0]
+    monkeypatch.setattr(executor.subprocess, "run", docker)
+    executor._recover(tmp_path)
+    assert f"label={executor.LABEL}" in calls[0]
     assert calls[1:] == [["docker", "rm", "-f", "abc"]]
     assert not stale.exists() and keep.exists()
 
@@ -138,3 +136,43 @@ def test_empty_receipt_is_a_failed_tool_not_a_successful_write(tmp_path, monkeyp
     assert not collect_artifacts([missing, failed, scratch, same])
     assert "内容未变化" in same.text and str(tmp_path) not in write.text
     assert collect_artifacts([write])[0]["rel_path"] == "report.txt"
+
+
+@pytest.mark.parametrize("driver", ["systemd", "cgroupfs"])
+def test_runsc_requires_host_cgroup_limits(tmp_path, monkeypatch, driver):
+    cid = "a" * 64
+    group = tmp_path / (f"system.slice/docker-{cid}.scope" if driver == "systemd" else f"docker/{cid}")
+    group.mkdir(parents=True)
+    info = executor.subprocess.CompletedProcess([], 0, stdout=f"runsc {cid}")
+    monkeypatch.setattr(executor.subprocess, "run", lambda *a, **kw: info)
+    limits = {"cpu.max": "100000 100000", "memory.max": str(512 << 20), "memory.swap.max": "0", "pids.max": "64"}
+    for key, value in limits.items():
+        (group / key).write_text(value)
+    executor._check_runsc("job", tmp_path)
+    for key, value in limits.items():
+        (group / key).write_text("200000 100000" if key == "cpu.max" else "999999999")
+        with pytest.raises(RuntimeError):
+            executor._check_runsc("job", tmp_path)
+        (group / key).write_text(value)
+    info.stdout = f"runc {cid}"
+    with pytest.raises(RuntimeError, match="未使用 runsc"):
+        executor._check_runsc("job", tmp_path)
+
+
+def test_runsc_waits_for_host_before_script(monkeypatch):
+    import subprocess
+    import sys
+    import time
+
+    checks = []
+    monkeypatch.setattr(executor, "_check_runsc", checks.append)
+    child = "import sys; print('?',end='',flush=True); assert sys.stdin.read()=='1'; print('done')"
+    with subprocess.Popen([sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        data, log, _ = executor._read(proc, time.monotonic() + 5, None, "job")
+    assert checks == ["job"] and data == b"done\n" and not log
+
+
+def test_runtime_rejects_unknown_choice(tmp_path, monkeypatch):
+    monkeypatch.setenv("MOSAIC_SANDBOX_RUNTIME", "unknown")
+    with pytest.raises(ValueError, match="MOSAIC_SANDBOX_RUNTIME"):
+        executor.execute(tmp_path, (), 1, None)

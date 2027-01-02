@@ -91,7 +91,15 @@ def collect(names):
 
 
 def main():
-    check_limits()
+    runsc = os.getenv("MOSAIC_RUNSC") == "1"
+    if runsc:
+        # 只向可信启动器开放这次握手，脚本的 stdin 仍为 DEVNULL。
+        sys.stdout.buffer.write(b"?")
+        sys.stdout.buffer.flush()
+        if os.getuid() == 0 or sys.stdin.buffer.read(1) != b"1":
+            raise RuntimeError("宿主未确认 runsc 资源限额")
+    else:
+        check_limits()
     names = sys.argv[1:]
     start = time.monotonic()
     child = subprocess.Popen(
@@ -124,16 +132,15 @@ def main():
         except (OSError, ValueError) as exc:
             print(exc, file=sys.stderr)
             code = 126
-    events = dict(line.split() for line in (CG / "memory.events").read_text().splitlines())
     metrics = {
         "protocol": 2,
         "code": code,
         "seconds": round(elapsed, 4),
-        "cpu_us": cpu_us(),
-        "peak_bytes": counter("memory.peak"),
-        "oom_kills": int(events["oom_kill"]),
         "sizes": sizes,
     }
+    if not runsc:
+        events = dict(line.split() for line in (CG / "memory.events").read_text().splitlines())
+        metrics.update(cpu_us=cpu_us(), peak_bytes=counter("memory.peak"), oom_kills=int(events["oom_kill"]))
     print(json.dumps(metrics), flush=True)
     for name, size in zip(names, sizes, strict=False):
         with (OUT / name).open("rb") as f:

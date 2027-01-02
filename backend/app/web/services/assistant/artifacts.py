@@ -14,11 +14,11 @@ import hashlib
 import io
 import mimetypes
 import os
-import shutil
-import tempfile
 from datetime import date, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
+from weakref import WeakValueDictionary
 
 from openpyxl import load_workbook
 
@@ -57,9 +57,8 @@ _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _OFFICE_SUFFIXES = {".docx", ".pptx", ".xlsx", ".doc", ".ppt", ".xls", ".odt", ".odp", ".ods"}
 _INLINE_IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 
-# 预览转换限并发；同一内容哈希再 single-flight，避免重复转同一文件
-_CONVERSION_SEMAPHORE = asyncio.Semaphore(2)
-_CONVERSION_LOCKS: dict[str, asyncio.Lock] = {}
+# 仅合并同一份预览的重复点击，跨用户并发和排队交给 Worker。
+_CONVERSION_LOCKS: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
 
 
 def _root(task_id: str, user_id: int) -> Path:
@@ -227,31 +226,24 @@ def _read_sheets(source: Path) -> list[dict]:
         formulas.close()
 
 
+def _convert(source: Path, cache: Path, user_id: int) -> None:
+    with TemporaryDirectory(dir=cache.parent) as folder:
+        path = Path(folder) / "preview.pdf"
+        to_pdf(source, path, user_id=user_id)
+        os.replace(path, cache)
+
+
 async def _ensure_pdf(task_id: str, user_id: int, source: Path, version: str) -> Path:
     """内容哈希命中的 PDF 缓存；未命中时串行转换并原子落位。"""
     cache_dir = PREVIEW_ROOT / f"u{int(user_id)}" / task_id
     cache = cache_dir / f"{version}.pdf"
     if cache.is_file():
         return cache
-    lock = _CONVERSION_LOCKS.setdefault(f"{int(user_id)}:{task_id}:{version}", asyncio.Lock())
-    async with lock:
+    async with _CONVERSION_LOCKS.setdefault(cache, asyncio.Lock()):
         if cache.is_file():
             return cache
-        async with _CONVERSION_SEMAPHORE:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp_dir = Path(tempfile.mkdtemp(prefix=".tmp-", dir=cache_dir))
-            try:
-                output = tmp_dir / "preview.pdf"
-                await asyncio.to_thread(
-                    to_pdf,
-                    source,
-                    output,
-                    profile_dir=tmp_dir / "lo-profile",
-                    timeout_seconds=90,
-                )
-                os.replace(output, cache)
-            finally:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(_convert, source, cache, user_id)
     return cache
 
 

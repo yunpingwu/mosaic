@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import subprocess
 from pathlib import Path
 from threading import Event
 from typing import Annotated
@@ -52,7 +51,8 @@ async def run_python(
     可用 pandas、numpy、openpyxl、xlsxwriter、docx、pptx、PIL、matplotlib、pypdf、reportlab、soffice。
     每次都是空容器。读取附件必须显式传 attachment_ids=[清单中的 ID]，inputs 仅限工作区相对路径。只读路径为 /input/原文件名。
     images 可将图片别名映射到 attachment:附件ID:资产ID 或 /kb-images/...。
-    当前目录只写 outputs 中声明的单层文件名（最多5个，共20MiB），临时文件用 /tmp。计算可省略 outputs。
+    工作目录就是 /output。outputs=["report.xlsx"] 时直接保存为 "report.xlsx"，不要新建 outputs/ 或 artifacts/ 子目录。
+    只交付声明的单层文件（最多 5 个，共 20 MiB），临时文件用 /tmp。纯计算可省略 outputs。
     回读核对结果并 print 依据。执行和发布新副本分别审批。
     """
     if not runtime.enabled():
@@ -78,7 +78,7 @@ async def run_python(
             selected[alias] = info["rel_path"]
         if len(selected) != sum(map(len, (inputs or [], attachment_ids or [], images or {}))):
             return "输入文件名重复，未执行。", {}
-        result = await asyncio.to_thread(runner.run_python, root, code, inputs=selected, outputs=tuple(outputs or []), cancel=cancel)
+        result = await asyncio.to_thread(runner.run_python, root, code, user_id=user_id, inputs=selected, outputs=tuple(outputs or []), cancel=cancel)
         log = result.log
         excerpt = log if len(log) <= 1600 else log[:800] + "\n…\n" + log[-800:]
         summary = wrap_untrusted(excerpt, "Python输出")
@@ -100,7 +100,7 @@ async def run_python(
         raise
     except runner.SandboxBusy:
         return "沙箱繁忙，未执行。", {}
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+    except (OSError, ValueError, RuntimeError):
         return "沙箱或文件校验失败，请检查输入路径、文件大小与运行环境。未发布。", {}
 
 
