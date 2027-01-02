@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage
 from app.agent import cli
 from app.engine.assistant import graph
 from app.engine.assistant.middleware import compaction, completion
-from app.engine.assistant.tools import files
+from app.engine.assistant.workspace import paths
 from app.engine.trace import get_metrics
 
 
@@ -31,7 +31,7 @@ def allow_completion(monkeypatch):
 
 @pytest.fixture
 def run(monkeypatch, tmp_path):
-    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
     monkeypatch.setattr(cli.memory_config, "enabled", True)
     monkeypatch.setattr(cli.memory_config, "semantic_enabled", False)
 

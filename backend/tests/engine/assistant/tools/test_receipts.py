@@ -2,15 +2,14 @@
 
 import asyncio
 import hashlib
-from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.messages import ToolMessage
 
-from app.engine.assistant.tools import attachments, files, images, knowledge, web
-from app.engine.assistant.tools.receipts import tool_outcome
+from app.engine.assistant.tools.implementations import attachments, files, knowledge, web
+from app.engine.assistant.workspace import paths
+from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import llm_usage
 
 
@@ -32,7 +31,6 @@ def invoke(tool, **args):
         (attachments.attachment_outline, {"attachment_id": "missing"}),
         (knowledge.knowledge_search, {"query": "q", "kb_id": "missing"}),
         (web.web_fetch, {"url": "file:///invalid"}),
-        (images.image_import, {"source": "missing"}),
     ],
 )
 def test_business_failures_reach_trace(tool, args):
@@ -42,7 +40,9 @@ def test_business_failures_reach_trace(tool, args):
 
 
 def test_empty_search_is_not_failure(monkeypatch):
-    monkeypatch.setattr(knowledge, "search_by_query_in_collection", AsyncMock(return_value=[]))
+    from app.engine.assistant.search import retrieval
+
+    monkeypatch.setattr(retrieval, "search_by_query_in_collection", AsyncMock(return_value=[]))
     catalog = [{"kb_id": "a", "name": "A", "document_count": 1, "collection_name": "test"}]
     for msg in [
         invoke(knowledge.knowledge_search, query="q", kb_catalog=catalog),
@@ -54,7 +54,7 @@ def test_empty_search_is_not_failure(monkeypatch):
 
 
 def test_file_read_evidence_matches_raw_bytes(monkeypatch, tmp_path):
-    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
     path = tmp_path / "u/t/test.txt"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"A\r\nB\r\nC")
@@ -90,17 +90,6 @@ def test_outcome_uses_evidence_not_text(kind, status, outcome):
 
 
 @pytest.mark.parametrize(("failed", "expected"), [(True, "error"), (False, "empty")])
-def test_mcp_error_cannot_masquerade_as_empty(monkeypatch, failed, expected):
-    @asynccontextmanager
-    async def streams(*a, **kw):
-        yield (None, None)
-
-    @asynccontextmanager
-    async def session(*a):
-        result = SimpleNamespace(isError=failed, content=[], structuredContent={"pages": []})
-        yield SimpleNamespace(initialize=AsyncMock(), call_tool=AsyncMock(return_value=result))
-
-    monkeypatch.setattr(web.llm_config, "api_key", "test")
-    monkeypatch.setattr(web, "streamable_http_client", streams)
-    monkeypatch.setattr(web, "ClientSession", session)
+def test_search_error_cannot_masquerade_as_empty(monkeypatch, failed, expected):
+    monkeypatch.setattr(web, "_search_web", AsyncMock(return_value=None if failed else []))
     assert tool_outcome(invoke(web.web_search, query="q")) == expected

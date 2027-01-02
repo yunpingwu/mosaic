@@ -4,9 +4,10 @@ import re
 
 from langchain_core.messages import ToolMessage
 
-from app.engine.assistant.tools.policy import write_target
-from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
 from app.engine.core.tool_outcome import tool_outcome
+
+# 旧 checkpoint 的文件正文仍应在历史视图中折叠。
+LEGACY_CREATORS = {"document_create": "report.docx", "workbook_create": "workbook.xlsx", "deck_create": "deck.pptx", "artifact_edit": ""}
 
 
 def compact_error(reply: ToolMessage) -> ToolMessage:
@@ -22,16 +23,14 @@ def compact_error(reply: ToolMessage) -> ToolMessage:
 
 def failure_target(call: dict, reply: ToolMessage) -> str | None:
     name = call["name"]
-    spec = TOOL_REGISTRY.get(name)
-    if not spec or spec.history != HistoryPolicy.ARTIFACT:
+    if name not in LEGACY_CREATORS:
         return None
     outcome = tool_outcome(reply)
     if outcome == "error" and not reply.artifact and reply.text.startswith("User rejected the tool call"):
         return None  # 早期拒绝回执缺少调用 ID
     if outcome != "error" and not (outcome == "success" and not reply.artifact and _legacy_failure(name, reply.text)):
         return None
-    target = write_target(call, {})
-    return target.as_posix() if target else None
+    return call["args"].get("output_name") or call["args"].get("filename") or LEGACY_CREATORS[name]
 
 
 def _legacy_failure(name: str, text: str) -> bool:

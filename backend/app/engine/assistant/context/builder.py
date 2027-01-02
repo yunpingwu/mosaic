@@ -1,15 +1,16 @@
 """从已裁过摘要水位线的消息构建模型视图。只投影完整往轮，不向 state 写回。"""
 
-import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
-from app.engine.assistant.context.failures import compact_error, failure_target
+from app.engine.assistant.context.failures import LEGACY_CREATORS, compact_error, failure_target
 from app.engine.assistant.context.tool_history import compact_reply, has_verification_issues
 from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
-from app.engine.assistant.turn_artifacts import artifact_ref_from_tool, artifact_refs_from_tool, current_turn_messages
+from app.engine.assistant.turns.messages import current_turn_messages
+from app.engine.assistant.turns.results import artifact_ref_from_tool
 from app.engine.core.message_sources import TURN_INSTRUCTION_SOURCE, is_summary_message
 from app.engine.core.tool_outcome import tool_outcome
 
@@ -42,7 +43,7 @@ def complete_groups(history: list[AnyMessage]) -> Iterator[CallGroup]:
             yield CallGroup(i, ai, ordered)
 
 
-def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] | None:
+def _record(call: dict, reply: ToolMessage) -> tuple[str, str] | None:
     """返回（结构化产物路径或空串，简短记录）。不能确认成功的调用保留原始消息。"""
     name, args = call["name"], call["args"]
     spec = TOOL_REGISTRY.get(name)
@@ -53,14 +54,21 @@ def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] |
 
         target = args.get("filename") or args.get("output_name") or ""
         return "", f"用户拒绝了 {name} {target}，未执行。未经用户重新要求不要重试。"
-    if spec is None or has_verification_issues(reply):
+    if has_verification_issues(reply):
         return None
     data = reply.artifact if isinstance(reply.artifact, dict) else {}
     if outcome == "unchanged" and data.get("rel_path"):
-        return "", f"内容未变化 {data['rel_path']}"
+        return "", "内容未变化"
     if outcome != "success":
         return None
-    if spec.history == HistoryPolicy.READ_REFERENCE and data.get("type") == "word_read":
+    if name == "run_python" and data.get("type") in {"calculation", "artifacts"}:
+        return "", ""
+    if name in LEGACY_CREATORS:
+        ref = artifact_ref_from_tool(reply, call)
+        return (ref["rel_path"], "") if ref else None
+    if spec is None and name != "artifact_read":
+        return None
+    if name == "artifact_read":
         return "", ""
     if spec.history == HistoryPolicy.SKILL:
         if data.get("type") == "skill" and data.get("name") == args.get("name"):
@@ -68,27 +76,35 @@ def _record(call: dict, reply: ToolMessage, seen: set[str]) -> tuple[str, str] |
     if spec.history == HistoryPolicy.FILE_WRITE:
         ref = artifact_ref_from_tool(reply, call)
         if ref:
-            return "", f"已写入 {ref['rel_path']}"
+            return "", ""
         if data.get("type") == "internal_write":
-            return "", f"已写入工作文件 {args.get('filename', '')}"
-    if spec.history == HistoryPolicy.ARTIFACT:
-        ref = artifact_ref_from_tool(reply, call)
-        if ref and data.get("editable") and data.get("revision"):
-            path = ref["rel_path"]
-            return path, "" if path in seen else f"当前 Word：{path}。查正文用 artifact_read，修改先加载 word-edit。"
-        if not spec.source_arg:
-            return None
-        source = args.get(spec.source_arg)
-        if ref and ref["rel_path"] == data.get("rel_path") and isinstance(source, dict) and source:
-            # 使用实际写入路径，避免模型省略 output_name 后丢失文件名。
-            if ref["rel_path"] in seen:
-                return ref["rel_path"], ""
-            try:
-                body = json.dumps(source, ensure_ascii=False, separators=(",", ":"))
-            except (TypeError, ValueError):
-                return None  # 非 JSON 的历史参数交回原模型适配器
-            return ref["rel_path"], f"已生成 {ref['rel_path']}，修改前需本轮加载对应技能。结构化内容：{body}"
+            return "", ""
     return None
+
+
+def _without_workspace_body(message: AnyMessage) -> AnyMessage:
+    """混合批次或失败调用仍保留配对协议，去掉往轮文件正文和镜像参数。"""
+    if isinstance(message, AIMessage) and message.tool_calls:
+        calls = []
+        for call in message.tool_calls:
+            spec = TOOL_REGISTRY.get(call["name"])
+            if spec is None or spec.review:
+                args = {k: v for k, v in call["args"].items() if k in {"output_name", "filename", "source", "format"}}
+                call = {**call, "args": args}
+            calls.append(call)
+        if calls != message.tool_calls:
+            kwargs = {k: v for k, v in message.additional_kwargs.items() if k != "tool_calls"}
+            return message.model_copy(update={"tool_calls": calls, "additional_kwargs": kwargs})
+    if (
+        isinstance(message, ToolMessage)
+        and message.name == "run_python"
+        and tool_outcome(message) == "success"
+        and not has_verification_issues(message)
+    ):
+        return message.model_copy(update={"content": "往轮脚本输出已省略。", "artifact": None})
+    if isinstance(message, ToolMessage) and message.status == "success" and message.name in {"read_file", "artifact_read", "list_files"}:
+        return message.model_copy(update={"content": "往轮工作区读取已省略，需要时重新读取。", "artifact": None})
+    return message
 
 
 class ContextBuilder:
@@ -99,18 +115,20 @@ class ContextBuilder:
             return messages
         history = messages[:boundary]
         replacements: dict[int, list[AnyMessage]] = {}
-        seen: set[str] = set()
+        cited = {}
         turns = []
         turn = 0
         for msg in history:
             if msg.type == "human" and not is_summary_message(msg):
                 turn += 1
+            if isinstance(msg, AIMessage) and not msg.tool_calls:
+                cited.setdefault(turn, set()).update(re.findall(r"\[([\w.-]+)\]", msg.text))
             turns.append(turn)
         successes = set()
         failures = {}
         for group in reversed(list(complete_groups(history))):
             calls = group.ai.tool_calls
-            records = [_record(c, r, seen) for c, r in zip(calls, group.replies, strict=True)]
+            records = [_record(c, r) for c, r in zip(calls, group.replies, strict=True)]
             if len(calls) == 1:
                 call, reply = calls[0], group.replies[0]
                 key = (turns[group.start], call["name"])
@@ -128,14 +146,10 @@ class ContextBuilder:
                 # 同批并发写同一路径时无法推断胜出者。混合批次保留调用协议。
                 for i in range(group.start + 1, group.start + 1 + len(calls)):
                     reply = history[i]
-                    replacements[i] = [compact_reply(reply)]
-                    # 新版已写入但核对失败，不能再把旧版生成参数标为当前内容。
-                    if has_verification_issues(reply):
-                        seen.update(ref["rel_path"] for ref in artifact_refs_from_tool(reply))
+                    replacements[i] = [compact_reply(reply, cited.get(turns[i]))]
                 continue
             parts = [group.ai.content] if group.ai.content else []
             parts.extend(text for _, text in records if text)
-            seen.update(paths)
             replacements[group.start] = [AIMessage(content="\n".join(parts))] if parts else []
             for i in range(group.start + 1, group.start + 1 + len(calls)):
                 replacements[i] = []
@@ -144,5 +158,6 @@ class ContextBuilder:
         for i, message in enumerate(history):
             if message.type == "system" and message.additional_kwargs.get("lc_source") == TURN_INSTRUCTION_SOURCE:
                 continue  # 当时的目标已由用户原话保留，过期的动态指令不再发送
-            view.extend(replacements.get(i, [message]))
+            for item in replacements.get(i, [message]):
+                view.append(_without_workspace_body(item))
         return [*view, *messages[boundary:]]

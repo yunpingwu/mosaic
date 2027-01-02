@@ -1,4 +1,4 @@
-"""会话附件服务：落盘、后台解析、列表与删除。"""
+"""会话附件服务：落盘、按需解析、列表与删除。"""
 
 import asyncio
 import io
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi import UploadFile
 
+from app.engine.attachments import cache
 from app.engine.config import attachment_config
 from app.web.services.attachments import service
 
@@ -19,10 +20,8 @@ def _upload(name: str, content: bytes) -> UploadFile:
 async def _create_and_wait(tmp_path, monkeypatch, name: str, content: bytes):
     monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
     session_id, meta = await service.create_attachment(7, "s1", _upload(name, content))
-    # 背景解析任务在同一事件循环里 await 掉，避免测试悬挂
-    if service._parse_tasks:
-        await asyncio.gather(*list(service._parse_tasks.values()))
-    return session_id, meta
+    assert meta["status"] == "uploaded" and not meta["ir_path"]
+    return session_id, await cache.ensure_parsed(meta)
 
 
 def test_upload_parse_list_delete(tmp_path, monkeypatch) -> None:
@@ -67,7 +66,7 @@ def test_upload_rejects_unsupported_suffix(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
 
     with pytest.raises(service.AttachmentError, match="暂不支持该文件格式"):
-        asyncio.run(service.create_attachment(7, "s1", _upload("a.csv", b"x")))
+        asyncio.run(service.create_attachment(7, "s1", _upload("a.exe", b"x")))
 
 
 def test_upload_creates_session_when_missing(tmp_path, monkeypatch) -> None:
@@ -94,12 +93,14 @@ def test_delete_while_parsing_does_not_recreate(tmp_path, monkeypatch) -> None:
             raise RuntimeError("cancelled")
 
         monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
-        monkeypatch.setattr(service, "parse_attachment_file", slow_parse)
+        monkeypatch.setattr(cache, "parse_attachment_file", slow_parse)
         session_id, meta = await service.create_attachment(7, "s1", _upload("笔记.md", b"# t\n"))
+        task = asyncio.create_task(cache.ensure_parsed(meta))
         await started.wait()
         service.delete_attachment(7, session_id, meta["attachment_id"])
         release.set()
-        await asyncio.sleep(0)
+        with pytest.raises(FileNotFoundError):
+            await task
         return tmp_path / "7" / "s1" / meta["attachment_id"]
 
     root = asyncio.run(scenario())
@@ -142,3 +143,113 @@ def test_delete_session_attachments(tmp_path, monkeypatch) -> None:
     service.delete_session_attachments(7, "s1")
 
     assert not (tmp_path / "7" / "s1").exists()
+
+
+def test_only_requested_upload_is_parsed(tmp_path, monkeypatch):
+    from openpyxl import Workbook
+
+    from app.engine.assistant.middleware.prompt import _render_turn_instruction
+    from app.engine.assistant.tools.implementations.attachments import attachment_read
+
+    monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
+    buffer = io.BytesIO()
+    book = Workbook()
+    book.active.append(["名称", "金额"])
+    book.active.append(["设备采购", 382])
+    book.save(buffer)
+
+    async def run():
+        await service.create_attachment(7, "s1", _upload("说明.md", "另一份的正文".encode()))
+        await service.create_attachment(7, "s1", _upload("明细.xlsx", buffer.getvalue()))
+        refs = service.list_attachments(7, "s1")
+        assert len(refs) == 2 and all(ref["status"] == "uploaded" for ref in refs)
+        manifest = _render_turn_instruction({"attachments": refs})
+        assert "说明.md" in manifest and "明细.xlsx" in manifest
+        assert all(item not in manifest for item in ("设备采购", "另一份的正文", str(tmp_path)))
+        sheet = next(ref for ref in refs if ref["kind"] == "xlsx")
+        body, _ = await attachment_read.coroutine(attachment_id=sheet["attachment_id"], attachments=refs)
+        assert {r["kind"]: r["status"] for r in service.list_attachments(7, "s1")} == {"md": "uploaded", "xlsx": "ready"}
+        assert "设备采购" in body and "382" in body and "另一份的正文" not in body
+
+    asyncio.run(run())
+
+
+def test_concurrent_reads_and_fork_reuse_cached_csv(tmp_path, monkeypatch):
+    from app.engine.assistant.tools.implementations.attachments import attachment_read
+
+    monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
+    original = cache.parse_extra
+    calls = []
+
+    async def count(*args):
+        calls.append(1)
+        return await original(*args)
+
+    monkeypatch.setattr(cache, "parse_extra", count)
+
+    async def run():
+        _, meta = await service.create_attachment(7, "s1", _upload("test.csv", b'key,value\nitem,"a,b"'))
+        first, second = await asyncio.gather(cache.ensure_parsed(meta), cache.ensure_parsed(meta))
+        assert first == second and first["status"] == "ready"
+        await cache.ensure_parsed(meta)
+        fork = service.clone_session_attachments(7, "s1", "fork")
+        service.delete_session_attachments(7, "s1")
+        body, _ = await attachment_read.coroutine(attachment_id=meta["attachment_id"], attachments=fork)
+        assert "a,b" in body and len(calls) == 1
+
+    asyncio.run(run())
+
+
+def test_excel_outside_preview(tmp_path, monkeypatch):
+    from openpyxl import Workbook
+
+    from app.engine.assistant.tools.implementations.attachments import attachment_read
+
+    book = Workbook()
+    book.active["AZ260"] = "=SUM(A1:A5)"
+    data = io.BytesIO()
+    book.save(data)
+    monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
+
+    async def run():
+        _, meta = await service.create_attachment(7, "s1", _upload("test.xlsx", data.getvalue()))
+        for area, expected in [("AZ260", "AZ260: =SUM(A1:A5)"), ("A1:Z300", "4096"), ("B:A", "有效")]:
+            body, _ = await attachment_read.coroutine(attachment_id=meta["attachment_id"], attachments=[meta], cell_range=area)
+            assert expected in body
+            if area == "AZ260":
+                assert "工作表声明范围 AZ260" in body
+
+    asyncio.run(run())
+
+
+def test_ocr_failure_retry_and_cache(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from app.engine.attachments import media
+
+    monkeypatch.setattr(service, "CHAT_UPLOAD_ROOT", tmp_path)
+    monkeypatch.setattr(media.embedding_config, "api_key", "fixture")
+    calls = []
+
+    async def post(self, url, *, headers, json):
+        calls.append(json)
+        assert json["messages"][0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+        if len(calls) == 1:
+            raise TimeoutError("timeout")
+        return media.httpx.Response(200, request=media.httpx.Request("POST", url),
+                                    json={"choices": [{"message": {"content": "封面"}}]})
+
+    monkeypatch.setattr(media.httpx.AsyncClient, "post", post)
+    data = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(data, format="PNG")
+
+    async def run():
+        _, ref = await service.create_attachment(7, "s1", _upload("cover.png", data.getvalue()))
+        assert not calls
+        assert (await cache.ensure_parsed(ref))["status"] == "failed"
+        parsed = await cache.ensure_parsed(ref)
+        assert parsed["status"] == "ready" and "封面" in Path(parsed["ir_path"]).read_text()
+        assert await media.recognize(Path(ref["source_path"])) == "封面"
+        assert len(calls) == 2
+
+    asyncio.run(run())

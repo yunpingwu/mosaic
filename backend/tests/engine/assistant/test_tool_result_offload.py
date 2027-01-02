@@ -7,7 +7,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 from app.engine.assistant.middleware.tool_result_offload import ToolResultOffloadMiddleware
-from app.engine.assistant.tools import files as file_tools
+from app.engine.assistant.workspace import paths
 
 
 def _request(call_id: str = "c1", state: dict | None = None) -> ToolCallRequest:
@@ -29,7 +29,7 @@ def _result(content: str) -> ToolMessage:
 
 
 def test_large_artifact_is_offloaded(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
     (tmp_path / "u1" / "t1").mkdir(parents=True)
     full = "长" * 40_000
     middleware = ToolResultOffloadMiddleware(threshold_chars=1_000)
@@ -62,7 +62,7 @@ def test_small_result_is_untouched(monkeypatch) -> None:
 
 
 def test_missing_workspace_is_skipped(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
     middleware = ToolResultOffloadMiddleware(threshold_chars=10)
 
     async def handler(_request):
@@ -71,3 +71,20 @@ def test_missing_workspace_is_skipped(tmp_path, monkeypatch) -> None:
     result = asyncio.run(middleware.awrap_tool_call(_request(), handler))
     assert result.content == "x" * 100
     assert "offloaded" not in result.artifact, "没有沙箱时不能落盘，应原样返回"
+
+
+def test_reused_call_id_does_not_replace_previous_full_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
+    middleware = ToolResultOffloadMiddleware(threshold_chars=1000)
+    request = _request(state={"workspace":"u1", "task_id":"t1"})
+
+    async def run(content):
+        async def handle(_request):
+            return _result(content)
+        result = await middleware.awrap_tool_call(request, handle)
+        return Path(result.artifact["full_path"])
+
+    first = asyncio.run(run("A" * 40000))
+    second = asyncio.run(run("B" * 40000))
+    assert first != second
+    assert first.read_text() == "A" * 40000 and second.read_text() == "B" * 40000

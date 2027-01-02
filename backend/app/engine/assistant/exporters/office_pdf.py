@@ -1,8 +1,4 @@
-"""Office/Markdown 产物转 PDF：LibreOffice 适配。
-
-单独成模块：``export_artifact`` 与后续预览、视觉检查都复用同一入口；
-没有 ``soffice`` 时抛 ``ExportError``，由工具层转成能力提示，不静默失败。
-"""
+"""仅用于 Web 端 Office 预览。"""
 
 from __future__ import annotations
 

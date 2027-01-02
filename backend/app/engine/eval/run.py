@@ -7,14 +7,9 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from app.engine.assistant.search.dense import search_hybrid_in_collection
 from app.engine.assistant.search.rerank import arerank_hits, rerank_texts, select_top_hits
+from app.engine.assistant.search.retrieval import MAX_CROSS_KB, recall
 from app.engine.assistant.search.sources import doc_key, order_sources
-from app.engine.assistant.tools.knowledge import (
-    _MAX_CROSS_KB,
-    _enrich_hits_with_section_codes,
-    _rrf_merge_multi,
-)
 from app.engine.config import embedding_config, rerank_config
 from app.engine.infra import milvus_client
 from app.engine.infra.rag import agenerate_embeddings
@@ -34,7 +29,7 @@ def load_cases(keys, manifest):
         for q in data["questions"]:
             scopes = q.get("kb_keys", [key])
             gold = {cid: data["gold_chunks"][cid] for cid in q["gold_chunk_ids"]}
-            if len(scopes) > _MAX_CROSS_KB or set(scopes) != {m.get("kb_key", key) for m in gold.values()}:
+            if len(scopes) > MAX_CROSS_KB or set(scopes) != {m.get("kb_key", key) for m in gold.values()}:
                 raise ValueError(q["id"])
             if q["id"] in cases:
                 raise ValueError(q["id"])
@@ -76,18 +71,10 @@ async def retrieve(case, vec, manifest, local):
     key, revision, q, gold = case
     scopes = q.get("kb_keys", [key])
     query = q["question"]
-    cross = len(scopes) > 1
-    depth, pool, k = rerank_config.limits(len(scopes))
-    groups = []
-    for kb in scopes:
-        entry = manifest[kb]
-        collection = entry["collection_name"]
-        hits = await search_hybrid_in_collection(collection, vec, query, depth)
-        if cross:
-            hits = _enrich_hits_with_section_codes(collection, hits)
-        groups.append(({"kb_id": entry["kb_id"], "name": entry["kb_name"]}, [dict(h, _scope=kb, _kb_id=entry["kb_id"]) for h in hits]))
-    recalled = [x["hit"] for x in _rrf_merge_multi(groups)] if cross else groups[0][1]
-    recalled = recalled[: rerank_config.retrieval_pool]
+    _, pool, k = rerank_config.limits(len(scopes))
+    entries = [dict(kb_id=manifest[kb]["kb_id"], name=manifest[kb]["kb_name"], collection_name=manifest[kb]["collection_name"]) for kb in scopes]
+    scope_keys = {manifest[kb]["kb_id"]: kb for kb in scopes}
+    recalled = await recall(entries, query, dense=vec)
     candidates = recalled[:pool]
     ranked = []
     if candidates:
@@ -103,7 +90,7 @@ async def retrieve(case, vec, manifest, local):
     for h in candidates:
         digest = text_sha1(h["entity"]["text"].strip())
         for cid, m in gold.items():
-            if h["_scope"] == m.get("kb_key", key) and digest == m["text_sha1"]:
+            if scope_keys[h["_kb_id"]] == m.get("kb_key", key) and digest == m["text_sha1"]:
                 equivalent[h["id"]] = cid
     return {
         **q,

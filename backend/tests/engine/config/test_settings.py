@@ -41,10 +41,7 @@ def test_settings_loads_all_domains() -> None:
     assert isinstance(s.memory.enabled, bool)
     assert s.memory.snapshot_chars > 0 and s.memory.always_on_chars <= s.memory.snapshot_chars
     assert s.memory.relevant_limit > 0
-    assert isinstance(s.budget.enabled, bool)
-    assert isinstance(s.budget.limit, float) and s.budget.limit > 0
-    assert 0.0 < s.budget.cache_weight <= 1.0
-    assert s.budget.output_weight > 0
+    assert s.agent.model_calls >= 2
 
 
 def test_desktop_proxy_at_startup():

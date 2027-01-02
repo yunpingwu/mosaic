@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 
-from app.engine.assistant.workspace.changes import resolve, visible
+from app.engine.assistant.workspace.paths import resolve, visible
 
 IMAGE = "mosaic-python-sandbox:dev"
 MIB = 1024 * 1024
@@ -41,21 +41,21 @@ def _validate(name: str):
         raise ValueError("沙箱文件名必须是普通单层名称")
 
 
-def _stage(root: Path, stage: Path, code: str, inputs: dict[str, str]):
+def _stage(root: Path, stage: Path, code: str, inputs: dict[str, str | Path]):
     if len(inputs) > 32 or len(code.encode()) > 128 * 1024:
         raise ValueError("输入数量或脚本过大")
     (stage / "main.py").write_text(code, encoding="utf-8")
-    remaining = 10 * MIB
+    remaining = 64 * MIB
     for name, source in inputs.items():
         _validate(name)
-        path = resolve(root, source)
-        if not path.is_file() or path.stat().st_nlink != 1 or name == "main.py":
+        path = source if isinstance(source, Path) else resolve(root, source)
+        if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1 or name == "main.py":
             raise ValueError("仅允许独立普通输入文件")
         with path.open("rb") as stream:
             data = stream.read(remaining + 1)
         remaining -= len(data)
         if remaining < 0:
-            raise ValueError("输入超过 10 MiB")
+            raise ValueError("输入超过 64 MiB")
         with (stage / name).open("xb") as target:
             target.write(data)
     for path in stage.iterdir():
@@ -99,11 +99,13 @@ def _unpack(payload, names):
     if not sep or len(header) > 4096 or len(body) > OUTPUT_LIMIT:
         raise ValueError("沙箱回执损坏")
     metrics = json.loads(header)
+    if metrics.get("protocol") != 2:
+        raise ValueError("沙箱镜像不匹配，请重新构建")
     code = metrics["code"]
     sizes = metrics.pop("sizes")
     if type(code) is not int or not isinstance(sizes, list) or len(sizes) != (0 if code else len(names)):
         raise ValueError("沙箱文件数量错误")
-    if any(type(n) is not int or n < 0 for n in sizes) or sum(sizes) != len(body):
+    if any(type(n) is not int or n <= 0 for n in sizes) or sum(sizes) != len(body):
         raise ValueError("沙箱文件长度错误")
     results = {}
     offset = 0
@@ -134,10 +136,16 @@ def _recover(base: Path):
 
 
 def run_python(
-    root: Path, code: str, *, inputs: dict[str, str] | None = None, outputs: tuple[str, ...] = (), timeout: float = 30, cancel: Event | None = None
+    root: Path,
+    code: str,
+    *,
+    inputs: dict[str, str | Path] | None = None,
+    outputs: tuple[str, ...] = (),
+    timeout: float = 90,
+    cancel: Event | None = None,
 ) -> Result:
-    """root 由受信调用方按任务解析。inputs 为容器文件名到授权相对路径的映射。"""
-    if not 0 < timeout <= 30 or len(outputs) > 5 or len(set(outputs)) != len(outputs):
+    """root 由受信调用方按任务解析。inputs 为容器文件名到工作区相对路径或服务端选定附件 Path 的映射。"""
+    if not 0 < timeout <= 90 or len(outputs) > 5 or len(set(outputs)) != len(outputs):
         raise ValueError("超时或输出数量不合法")
     for name in outputs:
         _validate(name)
@@ -190,7 +198,7 @@ def _execute(stage: Path, outputs: tuple[str, ...], timeout: float, cancel: Even
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,nodev,size=64m,nr_inodes=512,mode=1777",
         "--tmpfs",
-        "/output:rw,noexec,nosuid,nodev,size=20m,nr_inodes=6,uid=65534,gid=65534,mode=0700",
+        "/output:rw,noexec,nosuid,nodev,size=20m,nr_inodes=64,uid=65534,gid=65534,mode=0700",
         "--env",
         f"JOB_SECONDS={timeout}",
         IMAGE,

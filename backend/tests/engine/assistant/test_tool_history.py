@@ -7,10 +7,10 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.engine.assistant.context.builder import ContextBuilder
 from app.engine.assistant.middleware.compaction import view_messages
-from app.engine.assistant.tools import knowledge as search
+from app.engine.assistant.search import rendering as search
 from app.engine.core.message_sources import SUMMARY_SOURCE
 
-# fixture 由生产方自己的构造器产出（不手写键名）：_build_artifact 改了键，这边的降级会静默失效
+# fixture 由生产方自己的构造器产出（不手写键名）：build_artifact 改了键，这边的降级会静默失效
 # ——`compact_reply` 对取不到干净原文的 artifact 是直接跳过的，只有共用真源才抓得到这种断链。
 # 正文体量要盖过 _MIN_DEMOTE_CHARS：回收判据按体积算，小结果本来就不该被回收（另有用例钉）
 _HITS = [
@@ -19,7 +19,7 @@ _HITS = [
     {"id": "c2", "entity": {"id": "c2", "chapter": "第3章", "section": "3.2", "block_type": "text",
                             "text": "数组是相同类型元素的集合。"}},
 ]
-_ART = search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, search._format_hits(_HITS))
+_ART = search.build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, search.format_hits(_HITS))
 
 
 def _changes(messages, bookmark=None):
@@ -123,13 +123,13 @@ def test_demote_registered_web_search() -> None:
 def test_demote_skips_small_or_unrecoverable_results() -> None:
     """两类不回收：体积没到线（重取一次的工具往返比它占的上下文更贵）、也没有干净原文可回显。
 
-    ``read_file`` 分页上限 100 行、``list_chapters`` 就是份目录——它们留在上下文里更有用；
+    小型检索回执和无结构化原文的目录可继续保留。
     没有 artifact 的消息一旦被换掉占位，回显就永远拿不回原文（``/history`` 只剩占位）。
     """
     messages = [
         HumanMessage(id="t1h", content="问题"),
-        AIMessage(id="t1a", content="", tool_calls=[{"name": "read_file", "args": {}, "id": "tc0", "type": "tool_call"}]),
-        _tm("small", "tc0", {"content": "短页面" * 100}, name="read_file"),  # 500 字符，未到线
+        AIMessage(id="t1a", content="", tool_calls=[{"name": "knowledge_search", "args": {}, "id": "tc0", "type": "tool_call"}]),
+        _tm("small", "tc0", {"content": "短页面" * 100}, name="knowledge_search"),  # 500 字符，未到线
         AIMessage(id="t1b", content="", tool_calls=[{"name": "list_chapters", "args": {}, "id": "tc1", "type": "tool_call"}]),
         ToolMessage(id="noart", tool_call_id="tc1", name="list_chapters", content="第1章 概述\n" * 400),  # 大但无 artifact
         HumanMessage(id="t2h", content="新问题"),
@@ -168,3 +168,16 @@ def test_summary_after_current_results_is_not_a_new_user_turn() -> None:
     summary = HumanMessage(content="回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE})
     updates = _changes([*_turn("t1"), *_turn("t2"), summary])
     assert [m.id for m in updates] == ["t1t"]
+
+
+def test_cited_excerpt_only_from_matching_turn():
+    first = _turn("first")
+    first[2].artifact["citations"] = [
+        {"id":"ch_a","kb_name":"资料","location":"第三节","snippet":"需要保留的证据"},
+        {"id":"ch_b","snippet":"无关内容"},
+    ]
+    first[-1].content = "结论 [ch_a]"
+    messages = [*first,HumanMessage("下个问题")]
+    text = _changes(messages)[0].text
+    assert "需要保留的证据" in text and "第三节" in text and "[ch_a]" in text and "无关内容" not in text
+    assert "已回收" not in first[2].text

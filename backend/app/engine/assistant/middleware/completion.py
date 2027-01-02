@@ -9,14 +9,13 @@ from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, Syst
 from pydantic import BaseModel, Field, StrictBool
 
 from app.engine.assistant.context.completion_receipts import build_completion_receipts
-from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
 from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.tools.receipts import tool_outcome
-from app.engine.assistant.turn_artifacts import current_turn_messages
-from app.engine.config import budget_config
+from app.engine.assistant.turns.messages import current_turn_messages
+from app.engine.config import agent_config
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
+from app.engine.core.tool_outcome import tool_outcome
 from app.engine.infra.llm import bind_structured_output, get_llm_client
 from app.engine.trace import get_metrics, mark_stage
 
@@ -29,7 +28,7 @@ class StopDecision(BaseModel):
 async def check_completion(requirement: str, tools: list[ToolMessage], answer: str) -> StopDecision:
     payload = {"requirement": requirement, "receipts": [], "answer": answer}
     remaining = 24000 - len(json.dumps(payload, ensure_ascii=False))
-    payload["receipts"] = build_completion_receipts(tools, remaining)
+    payload["receipts"] = build_completion_receipts(tools, remaining, answer=answer)
     if not payload["receipts"]:
         return StopDecision(allow=True, reason="")
     data = json.dumps(payload, ensure_ascii=False)
@@ -43,9 +42,6 @@ async def check_completion(requirement: str, tools: list[ToolMessage], answer: s
 
 class TaskCompletionMiddleware(AgentMiddleware[AssistantState]):
     state_schema = AssistantState
-
-    def __init__(self, budget: SessionBudgetMiddleware | None = None):
-        self.budget = budget
 
     async def awrap_model_call(self, request, handler):
         feedback = request.state.get("completion_feedback")
@@ -64,12 +60,14 @@ class TaskCompletionMiddleware(AgentMiddleware[AssistantState]):
             # 空串标记已纠错，后续工具循环和审批恢复不再注入或检查。
             return {"completion_feedback": ""} if feedback else None
         answer = state["messages"][-1]
-        if not isinstance(answer, AIMessage) or answer.tool_calls or state.get("budget_exhausted"):
+        if not isinstance(answer, AIMessage) or answer.tool_calls:
             return None
-        if self.budget and state.get("session_cost", 0) >= budget_config.limit:
+        # 最后一次主模型回答已无下一次纠错机会，保留它，避免被限额提示替换。
+        if state.get("run_model_call_count", 0) >= agent_config.model_calls:
             return None
         tools = [m for m in current_turn_messages(state["messages"]) if isinstance(m, ToolMessage)]
-        if not tools or any(tool_outcome(m) in {"rejected", "cancelled", "pending"} for m in tools):
+        outcomes = {tool_outcome(m) for m in tools}
+        if not tools or "pending" in outcomes or outcomes <= {"rejected", "cancelled"}:
             return None
 
         start = time.perf_counter()
@@ -84,18 +82,13 @@ class TaskCompletionMiddleware(AgentMiddleware[AssistantState]):
             outcome = "error"
             logger.warning(f"完成检查不可用，保留原回答（{type(exc).__name__}）")
         mark_stage("completion_ms", (time.perf_counter() - start) * 1000)
-        # 预算钩子已先于本钩子执行，补记检查调用的增量。
-        updates = (self.budget.fold_cost(state) or {}) if self.budget else {}
-        if self.budget and updates.get("session_cost", 0) >= budget_config.limit:
-            reason = ""
-            outcome = "budget"
         if metrics := get_metrics():
             metrics.context["completion"] = "block" if reason else outcome
-        if reason:
-            runtime.stream_writer("answer_reset")
-            updates.update(
-                messages=[RemoveMessage(id=answer.id)],
-                completion_feedback=reason,
-                jump_to="model",
-            )
-        return updates or None
+        if not reason:
+            return None
+        runtime.stream_writer("answer_reset")
+        return {
+            "messages": [RemoveMessage(id=answer.id)],
+            "completion_feedback": reason,
+            "jump_to": "model",
+        }

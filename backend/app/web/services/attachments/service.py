@@ -1,13 +1,7 @@
-"""会话附件：落盘、后台解析、列表与删除。
-
-附件只属于当前用户/会话，不自动进知识库；解析复用摄入 IR，后台完成，聊天不被大文件
-阻塞。元数据落在附件目录的 meta.json，避免 Phase 1 引入新表；后续可平移到 PG。
-"""
+"""会话附件上传、列表、分叉与删除。"""
 
 from __future__ import annotations
 
-import asyncio
-import json
 import re
 import shutil
 import uuid
@@ -17,19 +11,15 @@ from typing import Any
 
 from fastapi import UploadFile
 
+from app.engine.attachments.cache import _META_NAME, _read_meta, _write_meta, cancel_parse
+from app.engine.attachments.media import EXTRA_SUFFIXES
 from app.engine.config import attachment_config
-from app.engine.core import logger
 from app.engine.core.paths import CHAT_UPLOAD_ROOT
-from app.engine.ingestion.service import parse_attachment_file
 from app.engine.ingestion.utils.formats import SUPPORTED_SUFFIXES
 
 _CHUNK_BYTES = 1024 * 1024
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _ATTACHMENT_RE = re.compile(r"^att_[0-9a-f]{16}$")
-_META_NAME = "meta.json"
-
-# 后台解析任务强引用：按 attachment_id 持有，删除附件时可 cancel
-_parse_tasks: dict[str, asyncio.Task] = {}
 
 
 class AttachmentError(ValueError):
@@ -48,72 +38,12 @@ def _attachment_dir(user_id: int, session_id: str, attachment_id: str) -> Path:
     return _session_dir(user_id, session_id) / attachment_id
 
 
-def _write_meta(root: Path, meta: dict[str, Any], *, create: bool = False) -> bool:
-    """原子写 meta.json；更新时不重建目录，避免删除后又被解析任务写回来。"""
-    if not root.is_dir():
-        if not create:
-            return False
-        root.mkdir(parents=True, exist_ok=True)
-    target = root / _META_NAME
-    tmp = root / f".{_META_NAME}.tmp"
-    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(target)
-    return True
-
-
-def _read_meta(root: Path) -> dict[str, Any] | None:
-    try:
-        return json.loads((root / _META_NAME).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
-def _page_count(document: Any) -> int | None:
-    """从 IR blocks 的 page_idx 推页数；没有页码的格式返回 None。"""
-    pages = [block.page_idx for block in document.blocks if block.page_idx is not None]
-    return max(pages) + 1 if pages else None
-
-
-async def _parse_and_update(root: Path, source: Path, meta: dict[str, Any]) -> None:
-    """后台解析：写 IR 回 meta；失败保留原文件与错误，供用户重试/删除。"""
-    try:
-        document, ir_path = await parse_attachment_file(
-            source,
-            work_dir=root / "work",
-            upload_dir=root,
-        )
-        meta.update(
-            status="ready",
-            pages=_page_count(document),
-            ir_path=str(ir_path),
-            error=None,
-        )
-        logger.info(f"附件解析完成: {meta['attachment_id']} {source.name} → {ir_path}")
-    except Exception as exc:
-        logger.warning(f"附件解析失败: {meta.get('attachment_id')} {source.name}: {exc}")
-        meta.update(status="failed", error=str(exc)[:500])
-    if not _write_meta(root, meta):
-        logger.info(f"附件已删除，丢弃解析结果: {meta.get('attachment_id')}")
-
-
-def _track(attachment_id: str, task: asyncio.Task) -> None:
-    """持有后台任务引用，完成后自动移除；删除附件时按 id cancel。"""
-    _parse_tasks[attachment_id] = task
-    task.add_done_callback(lambda _task: _parse_tasks.pop(attachment_id, None))
-
-
-def _cancel_task(attachment_id: str) -> None:
-    task = _parse_tasks.pop(attachment_id, None)
-    if task is not None and not task.done():
-        task.cancel()
-
-
 async def create_attachment(
     user_id: int,
     session_id: str | None,
     upload: UploadFile,
 ) -> tuple[str, dict[str, Any]]:
-    """保存上传文件并启动后台解析，返回 ``(session_id, meta)``。"""
+    """仅保存原件和清单，返回 ``(session_id, meta)``。"""
     cleanup_expired()
     session_id = session_id or uuid.uuid4().hex
     session_root = _session_dir(user_id, session_id)
@@ -123,7 +53,7 @@ async def create_attachment(
 
     filename = Path(upload.filename or "file").name
     suffix = Path(filename).suffix.lower()
-    if suffix not in SUPPORTED_SUFFIXES:
+    if suffix not in SUPPORTED_SUFFIXES | EXTRA_SUFFIXES:
         raise AttachmentError(f"暂不支持该文件格式: {suffix or '(无后缀)'}")
 
     attachment_id = f"att_{uuid.uuid4().hex[:16]}"
@@ -148,7 +78,7 @@ async def create_attachment(
         "session_id": session_id,
         "filename": filename,
         "kind": suffix.lstrip("."),
-        "status": "parsing",
+        "status": "uploaded",
         "pages": None,
         "ir_path": None,
         "source_path": str(source),
@@ -157,7 +87,6 @@ async def create_attachment(
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     _write_meta(root, meta, create=True)
-    _track(attachment_id, asyncio.create_task(_parse_and_update(root, source, meta)))
     return session_id, meta
 
 
@@ -179,8 +108,8 @@ def list_attachments(user_id: int, session_id: str) -> list[dict[str, Any]]:
 
 def delete_attachment(user_id: int, session_id: str, attachment_id: str) -> None:
     """删除附件目录（幂等）；解析任务仍在跑时先 cancel，避免写回 meta。"""
-    _cancel_task(attachment_id)
     root = _attachment_dir(user_id, session_id, attachment_id)
+    cancel_parse(root)
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -194,7 +123,7 @@ def delete_session_attachments(user_id: int, session_id: str) -> None:
         return
     for child in session_root.iterdir():
         if child.is_dir() and _ATTACHMENT_RE.fullmatch(child.name):
-            _cancel_task(child.name)
+            cancel_parse(child)
     shutil.rmtree(session_root, ignore_errors=True)
 
 
@@ -267,7 +196,7 @@ def recover_stale_parses() -> int:
         meta = _read_meta(item_root)
         if meta is None or meta.get("status") != "parsing":
             continue
-        meta.update(status="failed", error="服务重启，解析中断，请删除后重新上传")
+        meta.update(status="failed", error="服务重启，读取时将重新解析")
         if _write_meta(item_root, meta):
             count += 1
     return count
@@ -284,7 +213,7 @@ def cleanup_expired(now: datetime | None = None) -> int:
         meta = _read_meta(item_root)
         if meta is None or not _is_expired(meta, now):
             continue
-        _cancel_task(str(meta.get("attachment_id") or item_root.name))
+        cancel_parse(item_root)
         shutil.rmtree(item_root, ignore_errors=True)
         count += 1
     return count

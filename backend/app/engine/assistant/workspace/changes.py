@@ -3,49 +3,26 @@
 import hashlib
 import os
 import stat
-from pathlib import Path, PurePosixPath
+import threading
+from collections.abc import Iterable
+from contextvars import ContextVar
+from pathlib import Path
 from tempfile import NamedTemporaryFile
+from weakref import WeakValueDictionary
 
-from app.engine.core.paths import is_word_source
+from langchain_core.messages import ToolMessage
 
-_INTERNAL = {"assets", "scratch", "tool_results"}
+from app.engine.assistant.workspace.paths import resolve, visible
 
-
-def visible(name: str) -> bool:
-    path = PurePosixPath(name)
-    return bool(
-        path.parts
-        and not path.is_absolute()
-        and ".." not in path.parts
-        and not is_word_source(path)
-        and path.parts[0].casefold() not in _INTERNAL
-        and not name.endswith(".tmp")
-        and "\\" not in name
-        and "\x00" not in name
-    )
+# 仅持有正在使用或等待中的锁。编辑依据会话内的成功回执核对磁盘版本。
+_locks: WeakValueDictionary[Path, threading.Lock] = WeakValueDictionary()
+_locks_guard = threading.Lock()
 
 
-def task_root(base: Path, workspace: str | None, task_id: str | None) -> Path:
-    if not workspace or not task_id:
-        raise ValueError("任务沙箱未初始化（workspace/task_id 缺失），无法读写文件")
-    root = base.resolve()
-    for label, name in (("workspace", workspace), ("task_id", task_id)):
-        if name in (".", "..") or any(ch in name for ch in "/\\\x00") or (root / name).is_symlink():
-            raise ValueError(f"{label} 非法（只能是任务目录内的单层名称）: {name!r}")
-        root /= name
-    return root
-
-
-def resolve(root: Path, name: str) -> Path:
-    path = Path(name)
-    if not path.parts or path.is_absolute() or ".." in path.parts or "\x00" in name or "\\" in name or is_word_source(path):
-        raise ValueError(f"文件名非法（仅限任务内相对路径）: {name!r}")
-    target = root
-    for part in path.parts:
-        target /= part
-        if target.is_symlink():
-            raise ValueError("任务沙箱禁止通过符号链接访问文件")
-    return target
+def lock_for(path: Path) -> threading.Lock:
+    """取该文件的进程内互斥锁（同进程内串行化同一文件的并发改写）。"""
+    with _locks_guard:
+        return _locks.setdefault(path, threading.Lock())
 
 
 def digest(path: Path) -> str | None:
@@ -60,6 +37,27 @@ def file_hash(path: Path):
         raise ValueError("仅支持普通文件")
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256")
+
+
+# 图在执行已审批的写入时绑定目标和版本。任务并行时每个调用都有独立上下文。
+approved_target: ContextVar[tuple[Path, str | None] | None] = ContextVar("approved_target", default=None)
+
+
+class StaleApproval(Exception):
+    """用户看到的文件已变化，本次写入没有执行。"""
+
+
+def checked_digest(path: Path) -> str | None:
+    """在持有目标文件锁时核对版本，None 代表审批时尚不存在。"""
+    before = digest(path)
+    check_approval(path, before)
+    return before
+
+
+def check_approval(path: Path, before: str | None) -> None:
+    expected = approved_target.get()
+    if expected is not None and expected != (path, before):
+        raise StaleApproval
 
 
 def receipt(root: Path, path: Path, before: str | None) -> dict:
@@ -91,3 +89,24 @@ def publish_new(root: Path, name: str, data: bytes) -> dict:
         tmp.flush()
         os.link(tmp.name, dest)
     return receipt(root, dest, None)
+
+
+def verify_content(result: dict, expected: str, text: str | None = None) -> None:
+    if "sha256" in result:
+        match = result["sha256"] == expected
+        evidence = {"checks": {"content_match": match}, "issues": [] if match else ["文件内容与预期写入不一致"]}
+        if match and text is not None and result.get("type") == "artifact":
+            evidence["summary"] = ["本次写入摘录：" + (text if len(text) <= 400 else text[:200] + "…" + text[-200:])]
+        result["verification"] = evidence
+
+
+def latest_appends(pairs: Iterable[tuple[dict, ToolMessage]]) -> dict[str, tuple[str, str]]:
+    """每个文件仅保留本轮最后一次成功追加的内容和落盘版本。"""
+    latest = {}
+    for call, msg in pairs:
+        if msg.name != "append_file" or msg.status != "success" or not isinstance(msg.artifact, dict):
+            continue
+        path, version = msg.artifact.get("rel_path"), msg.artifact.get("sha256")
+        if path and version:
+            latest[path] = (call["args"].get("content"), version)
+    return latest

@@ -8,11 +8,11 @@
 
 | 指标 | 结果 | 说明 |
 |---|---|---|
-| Recall@5（300 题检索评测集，历史） | 79.6% → **84.8%** | 旧快路径（混合召回）→ 旧深度路径（HyDE + RRF + Rerank）；现行链路为混合召回 20 条 + 精排 5 条，待重评 |
+| 检索证据找齐率（594 题） | **469/594** | 给定正确库范围，单库 451/552，跨库 18/42，详见[检索报告](backend/app/engine/eval/results-2026-12-30-pool.md) |
 | 多轮会话评测 | **50 会话 × 200 轮全部通过** | 无会话串扰；检索触发率 88% → 99%，追问轮 hit@5 0.662 → 0.887 |
 | 跨轮缓存命中率 | 49% → **92%** | 13 轮会话逐次调用实测：静态壳 + 尾部本轮指令 + 往轮原文回收让断裂点只随轮首前移（数据口径见 `logs/<日期>/metrics.log` 的 `cached`/`input_digest`） |
 
-以上数据来自历史评测。新题集待重建，当前摄入验证见[并发测试记录](docs/ingestion-load-check.md)。
+多轮会话和缓存命中率来自历史评测。当前工作见 [Agent 第二阶段审计与优化计划](docs/agent-phase-2.md)和[并发摄入验证](docs/ingestion-load-check.md)。
 
 ## 架构
 
@@ -39,18 +39,18 @@ flowchart LR
 ### 检索链路（混合召回 + 精排）
 
 - **检索问句**：由模型在 ReAct 循环里结合对话历史自行组织成自包含问句（检索侧无状态，不读历史），不做前置改写，省一次 LLM 往返；
-- **混合召回**：硅基流动 BGE-M3 稠密向量 + Milvus BM25 中文全文检索（WeightedRanker 0.8/0.2），Milvus 单请求完成，单库召回 20 条候选；
-- **精排**：BGE-Reranker-v2-m3 对 20 条候选纯精排取 top-5；跨库检索每库召回 10 条 → RRF 合并取前 20 条 → 精排取 5 条，精排失败时回退首阶段顺序；
-- **上下文控制**（三层，逐层都只动「发给模型的视图」，不动 state 台账）：
-  1. **静态壳 + 尾部本轮指令**：system prompt 只装全局静态内容，知识库名/任务目标每轮作为一条尾部 SystemMessage 追加一次——前缀缓存从第一条 token 起命中；
-  2. **往轮原文回收**：轮首把上一轮用过的工具原文换成一句占位（判据是「体积过线 + `artifact` 里存着干净原文」，不认工具名单）；原文随 ToolMessage 的 artifact 落 checkpoint 但不进请求，`/assistant/history` 回显仍读得到原文；
-  3. **会话压缩**：视图逼近模型窗口一半（`MODEL_CONTEXT_WINDOW` / `DEEPSEEK_CONTEXT_WINDOW` × 50%）时，在轮首把更早的历史收成一份中文回顾置顶，水位线之后的消息原样保留；被压掉的消息留在 state 里，回显与审计不受影响。摘要调用失败时保持完整历史（下轮再试），不会用一条报错顶掉对话。
-  另有一道 per-session 成本护栏兜底（轮内不设体积闸门：成批取材料的大任务需要它）。
+- **混合召回**：硅基流动 BGE-M3 稠密向量 + Milvus BM25 中文全文检索（WeightedRanker 0.8/0.2），Milvus 单请求完成，单库默认召回 40 条候选；
+- **精排**：BGE-Reranker-v2-m3 默认精排 20 条候选，单库返回 5 条，跨库返回 10 条。
+- **上下文控制**（轮首指令、历史回收与归档）：
+  1. **静态壳 + 尾部本轮指令**：system prompt 只装全局静态内容，知识库范围和用户偏好每轮作为一条尾部 SystemMessage 追加一次，用户原话保留在用户消息中——前缀缓存从第一条 token 起命中；
+  2. **工作区与检索证据**：每个会话使用独立任务目录。历史产物生成参数和文件正文不自动发回模型，先用 `list_files` 定位，再用 `read_file` 读取或向脚本提供原件。可回收的大段检索正文在往轮视图中缩写，保留实际引用的片段编号、位置与简短摘录。历史页仍能回显工具结果。
+  3. **会话压缩**：在轮首按当前模型窗口的 90% 尝试压缩，默认保留最近两轮。前端模型配置可填写 `context_window`（Token），留空时沿用服务端 `MODEL_CONTEXT_WINDOW` 或 `DEEPSEEK_CONTEXT_WINDOW`，超出时取服务端上限。长摘要输入按序列化长度分段，任一段失败时保留原始历史。归档成功后才移出旧消息。
 
 ### 助手能力
 
-- 单一通用提示词：静态壳描述依据、检索策略、工具用法与安全边界，本轮知识库名与任务目标作为尾部指令追加；不做前置意图分类，模型在 ReAct 循环里自行决定检索、章节定位、出题/计划/资料生成等路径；
-- 工具：`search_textbook`（限定当前知识库检索）、`list_chapters`、`write_file`/`edit_file`/`append_file`（资料生成，Human-in-the-loop 写盘确认）、`clarify`（澄清反问）、联网搜索（MCP）；
+- 主模型按本轮要求和可用资源选择工具。用户输入中的关键词不会改变工具权限。关闭「联网搜索」后，后端禁用网页搜索和抓取。
+- `knowledge_list`、`knowledge_search` 和 `knowledge_outline` 用于知识库检索。`web_search` 使用 DeepSeek Search，`web_fetch` 直接读取指定网页。文件交付保留人工审批。
+- 单次运行默认允许 80 次主模型调用，最后一次留给收尾。各工具次数见[工具注册表](backend/app/engine/assistant/tools/registry.py)。历史用量不会触发会话降级。
 - 会话状态经 PostgreSQL checkpointer（`AsyncPostgresSaver`）持久化，`thread_id = user_id:session_id`，支持断流续跑与写盘确认 resume；对话使用独立 `assistant` schema（摄入图不挂 checkpointer）。
 
 ## 技术栈
@@ -94,6 +94,12 @@ docker compose --env-file /home/ypw/docker/mosaic/.env \
 
 若使用本地 compose 的 Milvus / MinIO，`.env` 里 `MILVUS_URI` 用 `http://localhost:19530`、`MINIO_ENDPOINT` 用 `localhost:9000`，MinIO 凭据与 compose 的 `MINIO_ROOT_USER/PASSWORD` 保持一致；继续用远程存储则保留原值。
 
+联网搜索需要 `DEEPSEEK_API_KEY`，对话使用百炼时也一样。`web_search` 只向 [DeepSeek Search API](https://api-docs.deepseek.com/zh-cn/guides/search/) 发送模型生成的检索词和结果条数，独立计费。默认 `WEB_SEARCH_COUNT=3`，范围 1 至 50。设置 `WEB_SEARCH_ENABLED=false` 可关闭搜索，直接访问网址的 `web_fetch` 仍可用。旧的 `WEB_SEARCH_MCP_URL` 和 `WEB_SEARCH_TOOL` 已不再读取。
+
+生成、修改 Office、PDF 和图片需要[离线 Python 沙箱](docs/sandbox-agent-cli.md)。在仓库根目录运行 `docker build -t mosaic-python-sandbox:dev docker/sandbox`，再给后端进程设置 `MOSAIC_PYTHON_SANDBOX=1` 并重启。默认关闭。脚本执行和新文件发布分别确认。普通文本读写、已有 Office 文件的文字读取和预览可独立使用。
+
+`AGENT_MODEL_CALL_LIMIT` 调整单次运行主模型调用上限（至少 2 次，含最后一次无工具回答）。摘要和完成检查会另用模型。调高上限可能增加费用。每次请求在 `metrics.log` 记录模型调用次数、实际执行的工具次数、输入与输出 Token、缓存命中量和阶段耗时。
+
 知识库和语义记忆使用 `SILICONFLOW_API_KEY`。入库文本、查询、精排候选和启用语义记忆后的记忆文本会发送至硅基流动。默认使用 `BAAI/bge-m3`（1024 维）和 `BAAI/bge-reranker-v2-m3`。基础对话无需该密钥。
 
 Milvus 2.6.28 根据 `text` 自动生成 BM25 稀疏向量。旧 BGE 稀疏索引无法原地复用，请保留旧集合，在新知识库重新导入原文件，验证后再切换。升级容器本身不会转换已有集合。
@@ -132,7 +138,7 @@ Milvus 2.6.28 根据 `text` 自动生成 BM25 稀疏向量。旧 BGE 稀疏索�
 | GET | `/assistant/sessions` `/assistant/history`；DELETE `/assistant/sessions/{id}` | 当前用户的全部会话、历史消息与删除 |
 | GET | `/assistant/files` `/assistant/file` | 会话产物文件列表与文本读取（路径沙箱校验） |
 | GET | `/assistant/file/preview` `/assistant/file/preview.pdf` `/assistant/file/raw` | 产物预览描述、Office→PDF 缓存流、原始文件流（Range/下载） |
-| POST/GET/DELETE | `/assistant/attachments` | 会话附件上传、解析状态轮询与删除 |
+| POST/GET/DELETE | `/assistant/attachments` | 会话附件上传、按需解析、列表与删除 |
 | GET/POST/PATCH/DELETE | `/knowledge-bases...` | 知识库 CRUD 与已入库文档列表 |
 | POST | `/knowledge-bases/{kb_id}/documents` | 上传文档并创建摄入任务（202 + task_id） |
 | DELETE | `/knowledge-bases/{kb_id}/documents/{doc_id}` | 删除单份资料（Milvus 向量、PG 明细与 MinIO 资产） |
@@ -160,7 +166,7 @@ backend/
 └── logs/             # 运行日志（不入库）
 frontend/             # Vue 3 + TypeScript 前端（Vite）
 docker/               # Milvus 全家桶 + PostgreSQL + MinIO 编排
-docs/                 # 设计文档（图片 caption、chunk 对齐修复、网关设计）
+docs/                 # Agent 审计计划、沙箱验证、知识库摄入与检索实验
 ```
 
 ## 测试与代码检查

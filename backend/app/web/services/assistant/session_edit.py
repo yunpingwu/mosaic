@@ -94,6 +94,7 @@ def _thread_state(
         "kb_document_count": values.get("kb_document_count") or 0,
         "attachments": attachments,
         "workspace": workspace,
+        "web_search_enabled": values.get("web_search_enabled", True) is not False,
         "memory_enabled": values.get("memory_enabled", True) is not False,
         "requirement": "",
         "messages": messages,

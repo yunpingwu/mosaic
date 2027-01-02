@@ -147,6 +147,10 @@ def _extract_docx(path: Path, builder: DocumentBuilder, asset_dir: Path) -> None
             flush_all()
             table = Table(child, document)
             _add_table(builder, table, pending_caption)
+            # 表格里的图片不在正文段落遍历中，按 XML 节点读取以避免合并单元格重复。
+            for node in child.iter(qn("w:p")):
+                for uri, caption in _extract_images(Paragraph(node, document), document, asset_dir):
+                    builder.image(uri, caption)
             pending_caption = None
 
     flush_all()
@@ -157,7 +161,15 @@ def _extract_docx(path: Path, builder: DocumentBuilder, asset_dir: Path) -> None
 
 
 def _add_table(builder: DocumentBuilder, table: Table, caption: str | None) -> None:
-    rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+    def cell_text(cell):
+        parts = [cell.text.strip()]
+        for nested in cell.tables:
+            parts.extend(" | ".join(c.text.strip() for c in row.cells) for row in nested.rows)
+        return " / ".join(part for part in parts if part)
+
+    rows = [[cell_text(cell) for cell in row.cells] for row in table.rows]
+    if rows and not any(any(row) for row in rows):
+        return
     if not rows:
         builder.warnings.append("empty_table")
         return

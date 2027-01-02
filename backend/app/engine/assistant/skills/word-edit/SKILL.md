@@ -1,9 +1,8 @@
 ---
 name: word-edit
-description: 局部修改本任务已生成的 Word，替换文字或追加章节。
-tools:
-  - artifact_edit
+description: 修改现有 Word 文件、填写模板、保留原排版并发布副本。
 ---
 
-用 artifact_edit 原地修改。追加章节用 append，替换用 replace，删除文字用 delete。
-追加章节或对话已给出原词时直接调用 artifact_edit，不要先查文件。仅原文未知、计算依赖原文或匹配失败时用 artifact_read。多处修改一次提交，全部替换才设 replace_all。匹配失败先读原文，禁止重建覆盖。
+使用 run_python。用户上传的文件用 attachment_ids，已有工作区文件用 inputs。python-docx 打开 /input/原文件名，先检查段落、表格、页眉页脚及目标出现次数。模板占位符或目标文字可能跨越多个 run，按匹配位置修改，避免重设整段文字导致样式丢失。若目标有歧义，先输出必要摘要确认位置。
+
+保留未涉及的内容和图表。保存为新的 DOCX，重新打开核对目标修改、关键表格与未替换占位符，打印修改统计。原件保持只读，无法可靠保留复杂对象时明确告知。

@@ -181,10 +181,6 @@ class RequestMetrics:
     # cached_tokens 是 prompt_tokens 的子集（命中部分按折扣计费），不是额外增量
     cached_tokens: int = 0
     completion_tokens: int = 0
-    # —— 成本护栏：本轮加权成本（口径见 llm_usage.weighted_cost）与是否触发了降级 ——
-    # budget_exhausted 由护栏中间件在越线时写入；turn_cost 在 flush 时统一折算，供离线重标定 BUDGET_LIMIT
-    turn_cost: float = 0.0
-    budget_exhausted: bool = False
     # 会话压缩（compaction.HistoryCompactionMiddleware）：本轮触发时写入读数，没触发为 None
     compacted: dict[str, Any] | None = None
     # 上下文治理读数（Phase 0）：state 消息数/字符数、模型视图消息数、视图构建耗时。
@@ -223,8 +219,7 @@ class RequestMetrics:
             "prompt_tokens": self.prompt_tokens,
             "cached_tokens": self.cached_tokens,
             "completion_tokens": self.completion_tokens,
-            "turn_cost": round(self.turn_cost, 1),
-            "budget_exhausted": self.budget_exhausted,
+            "tool_calls": sum(isinstance(step, ToolStep) for step in self.steps),
             "compacted": self.compacted,
             "output_leak_suspected": self.output_leak_suspected,
             "steps": [step.to_record() for step in self.steps],

@@ -29,10 +29,10 @@ class LLMSettings(BaseSettings):
     # 供应商选择：alibaba=阿里云百炼（默认）；deepseek=DeepSeek 官方平台（见 DeepSeekSettings）
     provider: Literal["alibaba", "deepseek"] = Field(default="alibaba", validation_alias="LLM_PROVIDER")
     model: str = Field(default="deepseek-v4-flash", validation_alias="MODEL")
-    # 模型输入窗口（token）：会话压缩的触发线（窗口 × 50%）按它算
+    # 模型输入窗口（token）：会话压缩的触发线（窗口 × 90%）按它算
     # （见 assistant/middleware/compaction.py，取值入口 current_context_window）。
     # 按所用模型的真实窗口填——填小了过早压缩、填大了窗口溢出前不压缩，都不报错，只是行为悄悄变。
-    context_window: int = Field(default=500_000, validation_alias="MODEL_CONTEXT_WINDOW")
+    context_window: int = Field(default=500_000, ge=1024, validation_alias="MODEL_CONTEXT_WINDOW")
     base_url: str = Field(
         default="https://dashscope.aliyuncs.com/compatible-mode/v1",
         validation_alias="ALIBABA_BASE_URL",
@@ -54,7 +54,7 @@ class DeepSeekSettings(BaseSettings):
     # 思考强度（官方取值 low/high/max，默认 high；关闭思考走 enable_thinking）
     reasoning_effort: Literal["low", "high", "max"] = Field(default="high", validation_alias="DEEPSEEK_REASONING_EFFORT")
     # 模型输入窗口（token）：两家平台的窗口各配各的（含义见 LLMSettings.context_window）
-    context_window: int = Field(default=500_000, validation_alias="DEEPSEEK_CONTEXT_WINDOW")
+    context_window: int = Field(default=500_000, ge=1024, validation_alias="DEEPSEEK_CONTEXT_WINDOW")
 
 
 class EmbeddingSettings(BaseSettings):
@@ -215,6 +215,7 @@ class AttachmentSettings(BaseSettings):
     max_file_mb: int = Field(default=50, gt=0, validation_alias="ATTACHMENT_MAX_FILE_MB")
     max_files_per_session: int = Field(default=10, gt=0, validation_alias="ATTACHMENT_MAX_FILES")
     ttl_hours: int = Field(default=48, gt=0, validation_alias="ATTACHMENT_TTL_HOURS")
+    ocr_model: str = Field(default="PaddlePaddle/PaddleOCR-VL-1.5", validation_alias="OCR_MODEL")
     parse_timeout_seconds: int = Field(
         default=300, gt=0, validation_alias="ATTACHMENT_PARSE_TIMEOUT_SECONDS"
     )
@@ -255,16 +256,11 @@ class RateLimitSettings(BaseSettings):
 
 
 class WebSearchSettings(BaseSettings):
-    """百炼 WebSearch MCP 联网搜索配置。"""
+    """独立 DeepSeek Search API 使用 DEEPSEEK_API_KEY，与聊天模型选择无关。"""
 
     model_config = SettingsConfigDict(extra="ignore")
-
-    mcp_url: str = Field(
-        default="https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp",
-        validation_alias="WEB_SEARCH_MCP_URL",
-    )
-    tool_name: str = Field(default="bailian_web_search", validation_alias="WEB_SEARCH_TOOL")
-    search_count: int = Field(default=3, validation_alias="WEB_SEARCH_COUNT")
+    enabled: bool = Field(default=True, validation_alias="WEB_SEARCH_ENABLED")
+    search_count: int = Field(default=3, ge=1, le=50, validation_alias="WEB_SEARCH_COUNT")
 
 
 class RerankSettings(BaseSettings):
@@ -291,19 +287,12 @@ class RerankSettings(BaseSettings):
         return depth, pool, min(pool, self.cross_kb_top_k if scope_count > 1 else self.top_k)
 
 
-class BudgetSettings(BaseSettings):
-    """会话成本预算护栏配置（per-session 加权 token 上限，口径见 app/engine/trace/llm_usage.weighted_cost）。"""
+class AgentSettings(BaseSettings):
+    """单次执行限制，最后一次主模型调用留给收尾。"""
 
     model_config = SettingsConfigDict(extra="ignore")
 
-    enabled: bool = Field(default=True, validation_alias="BUDGET_ENABLED")
-    # 会话累计加权 token 上限；默认 100w：≈30 个中位轮、≈¥2-3 量级——护栏兜的是失控会话，
-    # 且超限只是降级（停追问/收尾说明）不是中断。标定口径见 logs/<日期>/metrics.log 的 turn_cost
-    limit: float = Field(default=1_000_000, validation_alias="BUDGET_LIMIT")
-    # 缓存命中 token 的折扣权重（与 tool_history「命中按 20% 计费折算」的既有口径一致）
-    cache_weight: float = Field(default=0.2, validation_alias="BUDGET_CACHE_WEIGHT")
-    # 输出 token 相对未命中输入 token 的权重（DeepSeek 系输出单价约为输入的数倍）
-    output_weight: float = Field(default=4.0, validation_alias="BUDGET_OUTPUT_WEIGHT")
+    model_calls: int = Field(default=80, ge=2, validation_alias="AGENT_MODEL_CALL_LIMIT")
 
 
 class TraceSettings(BaseSettings):
@@ -338,5 +327,5 @@ class Settings(BaseModel):
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     web_search: WebSearchSettings = Field(default_factory=WebSearchSettings)
     rerank: RerankSettings = Field(default_factory=RerankSettings)
-    budget: BudgetSettings = Field(default_factory=BudgetSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
     trace: TraceSettings = Field(default_factory=TraceSettings)

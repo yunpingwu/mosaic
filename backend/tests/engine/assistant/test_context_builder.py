@@ -46,7 +46,8 @@ def test_latest_success_per_actual_path_and_no_mirrored_calls(tool, source, path
     raw = [m.model_dump() for m in messages]
     view = ContextBuilder().build(messages)
     assert "最初" not in str(view) and "ignored" not in str(view)
-    assert all(x in render(messages) for x in ("新版", "保留自然语言", "另一个文件", path, "b.docx"))
+    assert "保留自然语言" in render(messages)
+    assert not any(x in str(view) for x in ("新版", "另一个文件", path, "b.docx"))
     assert [m.model_dump() for m in messages] == raw
     assert ContextBuilder().build(view) == view
 
@@ -67,8 +68,10 @@ def test_invalid_or_failed_group_never_supersedes_success(failure):
         group.append(reply)
     history = [question(), *generated("有效版本"), question(), *group, question()]
     view = ContextBuilder().build(history)
-    assert "有效版本" in render(history)
-    assert view[-len(group) - 1 : -1] == group
+    assert "有效版本" not in str(view) and "尝试" not in str(view)
+    assert [m.type for m in view[-len(group) - 1 : -1]] == [m.type for m in group]
+    assert view[-len(group) - 1].tool_calls[0]["id"] == "same"
+    assert view[-len(group):-1] == group[1:]
 
 
 def test_parallel_reverse_order_mixed_and_collision():
@@ -76,12 +79,17 @@ def test_parallel_reverse_order_mixed_and_collision():
     other, b = generated("第二", "b.docx", key="b")
     ai.tool_calls.extend(other.tool_calls)
     history = [question(), ai, b, a, question()]
-    assert "a.docx" in render(history) and "b.docx" in render(history)
-    assert len(ContextBuilder().build(history)) == 3
+    assert ContextBuilder().build(history) == [history[0], history[-1]]
     b.artifact["rel_path"] = "a.docx"
-    assert ContextBuilder().build(history) == history
+    view = ContextBuilder().build(history)
+    assert [m.type for m in view] == [m.type for m in history]
+    assert view[2:] == history[2:]
+    assert "document" not in view[1].tool_calls[0]["args"]
     ai.tool_calls[1]["name"] = b.name = "unknown"
-    assert ContextBuilder().build(history) == history
+    view = ContextBuilder().build(history)
+    assert [m.type for m in view] == [m.type for m in history]
+    assert view[2:] == history[2:]
+    assert "document" not in view[1].tool_calls[0]["args"]
 
 
 def test_only_past_instruction_removed_and_current_resume_intact():
@@ -98,9 +106,12 @@ def test_file_write_only_shortened_on_success():
     ai = AIMessage(content="", tool_calls=[call])
     reply = ToolMessage(content="已写入 note.md", name="write_file", tool_call_id="w")
     history = [question(), ai, reply, question()]
-    assert "note.md" in render(history) and "正文" not in str(ContextBuilder().build(history))
+    assert ContextBuilder().build(history) == [history[0], history[-1]]
     reply.content = "无法写入"
-    assert ContextBuilder().build(history) == history
+    view = ContextBuilder().build(history)
+    assert [m.type for m in view] == [m.type for m in history]
+    assert view[2:] == history[2:]
+    assert "content" not in view[1].tool_calls[0]["args"]
 
 
 def test_written_with_issues_keeps_actual_reply_and_hides_older_source():
@@ -111,7 +122,7 @@ def test_written_with_issues_keeps_actual_reply_and_hides_older_source():
     messages = [question(), *old, question(), ai, reply, question()]
     original = [m.model_dump() for m in messages]
     view = ContextBuilder().build(messages)
-    assert view[-3:-1] == [ai, reply]
+    assert view[-2] == reply and "预期值" not in str(view)
     assert "旧版本" not in str(view) and "已生成 a.xlsx" not in render(messages)
     assert "B3 内容不符" in render(messages)
     assert [m.model_dump() for m in messages] == original
@@ -125,7 +136,8 @@ def test_nonfinal_outcome_cannot_be_folded_as_an_error_or_success(kind):
     reply.content = "Error executing tool 'document_create' with error:\n保留原始记录"
     ai.tool_calls[0]["args"]["output_name"] = "a.docx"
     history = [question(), ai, reply, *generated("后续成功"), question()]
-    assert ContextBuilder().build(history)[1:3] == [ai, reply]
+    view = ContextBuilder().build(history)
+    assert view[2] == reply and view[1].tool_calls[0]["args"] == {"output_name": "a.docx"}
 
 
 @pytest.mark.parametrize("extra", [{"partial": True}, {"empty": True}, {"verification": {"issues": ["未核对"]}}])
@@ -133,7 +145,10 @@ def test_incomplete_results_are_not_replaced_by_success_summaries(extra):
     ai, reply = generated("计划")
     reply.artifact.update(extra)
     history = [question(), ai, reply, question()]
-    assert ContextBuilder().build(history) == history
+    view = ContextBuilder().build(history)
+    assert [m.type for m in view] == [m.type for m in history]
+    assert view[2:] == history[2:]
+    assert "document" not in view[1].tool_calls[0]["args"]
     ai.tool_calls[0]["name"] = reply.name = "web_search"
     reply.content = "长回执" * 1000
     reply.artifact["content"] = reply.content

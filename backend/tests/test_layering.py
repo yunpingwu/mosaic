@@ -21,6 +21,7 @@ APP_ROOT = BACKEND_ROOT / "app"
 ENGINE_ROOT = APP_ROOT / "engine"
 
 ENGINE_LAYERS = {
+    "attachments",
     "assistant",
     "config",
     "core",
@@ -32,6 +33,7 @@ ENGINE_LAYERS = {
 # app/engine 内：各层不得 import 的层；config/core/trace 是横切层，不限制。
 # assistant 是问答运行时（依赖共享底座），底座不得反向 import 它。
 FORBIDDEN = {
+    "attachments": {"assistant", "web"},
     "pipeline": {"ingestion", "web"},
     "assistant": {"ingestion", "web"},
     "ingestion": {"assistant", "web"},

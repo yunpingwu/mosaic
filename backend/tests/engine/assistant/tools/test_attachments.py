@@ -2,7 +2,7 @@
 
 import asyncio
 
-from app.engine.assistant.tools import attachments
+from app.engine.assistant.tools.implementations import attachments
 from app.engine.ingestion.ir import DocumentBuilder, write_ir
 
 _AID = "att_0123456789abcdef"
@@ -131,3 +131,11 @@ def test_attachment_resolution_hints() -> None:
     assert "还在解析" in parsing_out
     assert "解析失败" in failed_out and "MinerU 超时" in failed_out
     assert "没有这个附件" in missing_out
+
+
+def test_merged_financial_header_keeps_currency_alignment():
+    table = '<table><tr><th colspan="2">2024</th></tr><tr><td>USD</td><td>CNY</td></tr></table>'
+    rendered = attachments._render_block(
+        {"block_type": "table", "text": "2024", "meta": {"raw_html": table, "caption": "百万元"}}, "财务"
+    )
+    assert table in rendered and "百万元" in rendered

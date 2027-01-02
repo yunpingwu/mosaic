@@ -5,8 +5,8 @@ import io
 
 from PIL import Image
 
-from app.engine.assistant.tools import files as file_tools
-from app.engine.assistant.tools import images as image_tools
+from app.engine.assistant.tools.implementations import images as image_tools
+from app.engine.assistant.workspace import paths
 from app.engine.ingestion.ir import DocumentBuilder, write_ir
 
 _AID = "att_0123456789abcdef"
@@ -68,12 +68,12 @@ class _FakeObject:
 
 
 def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     data = _png_bytes()
     ref, asset_id = _attachment_ref(tmp_path, filename="pic.png", data=data)
 
     first, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
             workspace="u1",
@@ -81,7 +81,7 @@ def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None
         )
     )
     second, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
             workspace="u1",
@@ -89,7 +89,7 @@ def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None
         )
     )
 
-    assert "已导入附件图片：assets/img_" in first and "40×20" in first
+    assert first.startswith("assets/img_")
     rel_path = "assets/img_" + first.split("assets/img_", 1)[1].split("（", 1)[0]
     target = tmp_path / "material" / "u1" / "t1" / rel_path
     assert target.is_file() and target.read_bytes() == data
@@ -98,7 +98,7 @@ def test_import_attachment_image_copies_to_assets(tmp_path, monkeypatch) -> None
 
 
 def test_import_kb_image_reads_minio_and_checks_catalog(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     data = _png_bytes()
     fake = _FakeObject(data)
     seen: dict = {}
@@ -111,7 +111,7 @@ def test_import_kb_image_reads_minio_and_checks_catalog(tmp_path, monkeypatch) -
     catalog = [{"kb_id": _KB, "name": "资料库", "collection_name": "tb_x", "document_count": 1}]
 
     out, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=catalog,
             workspace="u1",
@@ -119,7 +119,7 @@ def test_import_kb_image_reads_minio_and_checks_catalog(tmp_path, monkeypatch) -
         )
     )
 
-    assert "已导入知识库图片：assets/img_" in out
+    assert out.startswith("assets/img_")
     assert seen["key"] == f"kb/{_KB}/{_DOC}/images/{_SHA_FILE}"
     assert fake.closed and fake.released, "读完后应释放 MinIO 连接"
     target = next((tmp_path / "material" / "u1" / "t1" / "assets").iterdir())
@@ -127,7 +127,7 @@ def test_import_kb_image_reads_minio_and_checks_catalog(tmp_path, monkeypatch) -
 
 
 def test_import_kb_image_rejects_foreign_kb(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
 
     def fail_open(_key: str):
         raise AssertionError("越权知识库不应访问 MinIO")
@@ -135,7 +135,7 @@ def test_import_kb_image_rejects_foreign_kb(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(image_tools.minio_client, "open_object", fail_open)
 
     out, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=[{"kb_id": "kb_other"}],
             workspace="u1",
@@ -147,12 +147,12 @@ def test_import_kb_image_rejects_foreign_kb(tmp_path, monkeypatch) -> None:
 
 
 def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     monkeypatch.setattr(image_tools.minio_client, "open_object", lambda _key: None)
     catalog = [{"kb_id": _KB}]
 
     missing, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"/kb-images/{_KB}/{_DOC}/{_SHA_FILE}",
             kb_catalog=catalog,
             workspace="u1",
@@ -160,7 +160,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
         )
     )
     arbitrary, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source="https://example.com/a.png",
             kb_catalog=catalog,
             workspace="u1",
@@ -168,7 +168,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
         )
     )
     malformed_kb, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source="/kb-images/not-valid",
             kb_catalog=catalog,
             workspace="u1",
@@ -176,7 +176,7 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
         )
     )
     malformed_attachment, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source="attachment:oops",
             attachments=[],
             workspace="u1",
@@ -191,11 +191,11 @@ def test_import_kb_image_missing_object_and_bad_sources(tmp_path, monkeypatch) -
 
 
 def test_import_webp_converted_to_png(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     ref, asset_id = _attachment_ref(tmp_path, filename="pic.webp", data=_webp_bytes())
 
     out, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
             workspace="u1",
@@ -203,7 +203,7 @@ def test_import_webp_converted_to_png(tmp_path, monkeypatch) -> None:
         )
     )
 
-    assert "已转为 PNG" in out and ".png" in out
+    assert out.endswith(".png")
     target = next((tmp_path / "material" / "u1" / "t1" / "assets").iterdir())
     assert target.suffix == ".png"
     with Image.open(target) as image:
@@ -211,11 +211,11 @@ def test_import_webp_converted_to_png(tmp_path, monkeypatch) -> None:
 
 
 def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     ref, asset_id = _attachment_ref(tmp_path, filename="bad.png", data=b"not-an-image")
 
     bad, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
             workspace="u1",
@@ -227,7 +227,7 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
     good_ref, good_asset = _attachment_ref(tmp_path / "good", filename="ok.png", data=_png_bytes())
     monkeypatch.setattr(image_tools, "MAX_IMAGE_BYTES", 10)
     oversize, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{good_asset}",
             attachments=[good_ref],
             workspace="u1",
@@ -238,7 +238,7 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
 
     monkeypatch.setattr(image_tools, "MAX_IMAGE_BYTES", 20 * 1024 * 1024)
     unknown, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:img_ffffffffffff",
             attachments=[good_ref],
             workspace="u1",
@@ -249,13 +249,13 @@ def test_import_rejects_bad_bytes_oversize_and_unknown_asset(tmp_path, monkeypat
 
 
 def test_import_rejects_malicious_attachment_uri(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(file_tools, "MATERIAL_ROOT", tmp_path / "material")
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path / "material")
     outside = tmp_path / "evil.png"
     outside.write_bytes(_png_bytes())
     ref, asset_id = _attachment_ref(tmp_path, filename="x.png", data=b"", uri="../evil.png")
 
     out, _ = asyncio.run(
-        image_tools.image_import.coroutine(
+        image_tools.stage_image(
             source=f"attachment:{_AID}:{asset_id}",
             attachments=[ref],
             workspace="u1",

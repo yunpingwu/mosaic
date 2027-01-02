@@ -14,6 +14,7 @@ from langchain_core.messages import AnyMessage, HumanMessage
 from langchain_core.messages.utils import get_buffer_string
 from langgraph.runtime import Runtime
 
+from app.engine.assistant.context.builder import ContextBuilder
 from app.engine.assistant.prompts import load_assistant_prompt
 from app.engine.assistant.state import AssistantState
 from app.engine.config import current_context_window
@@ -24,10 +25,7 @@ from app.engine.trace import get_metrics, mark_stage
 
 # 中文正文的 token 折算口径：logs 里 192 次真实调用实测的中位数（p5 0.76 / p95 1.57 字符）
 CHARS_PER_TOKEN = 1.3
-# 触发线 = 窗口 × 该比例：留一半窗口给本轮增量（实测单轮可新增 ~3w token）与模型输出。
-# 它同时是摘要请求的上限——被压区域 ≤ 触发线，序列化后放大 ~1.67 倍，比例过 0.6 就装不下窗口（构造时告警）
-TRIGGER_RATIO = 0.5
-_SERIALIZED_OVERHEAD = 1.67
+TRIGGER_RATIO = 0.9
 # 压缩后视图里保留的最近轮数（按 HumanMessage 数）：留给指代消解与追问足够的上下文
 KEEP_TURNS = 2
 # 可压部分至少占触发线这么多才值得压：不然只是把上一份回顾回炉，越摘越糊
@@ -124,14 +122,12 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
     ) -> None:
         super().__init__()
         self.llm = llm if llm is not None else get_llm_client(enable_thinking=False).with_config(tags=[_SUMMARY_ROLE_TAG])
-        window = context_window if context_window is not None else current_context_window()
-        self.threshold = max(int(window * trigger_ratio), 1)
+        self.window = context_window if context_window is not None else current_context_window()
+        self.trigger_ratio = trigger_ratio
         self.keep_turns = keep_turns
-        if trigger_ratio * _SERIALIZED_OVERHEAD >= 1.0:
-            logger.warning(
-                f"压缩比例 {trigger_ratio} × 序列化放大 {_SERIALIZED_OVERHEAD} ≥ 1：被压区域整段喂给摘要模型时"
-                f"可能超过窗口（{window}），摘要会失败——比例调回 0.5 附近或把窗口配准"
-            )
+
+    def _window(self, state: AssistantState) -> int:
+        return min(self.window, state.get("context_window") or self.window)
 
     # ── 轮首：要不要压 ────────────────────────────────────
 
@@ -144,7 +140,9 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             metrics.context["state_estimated_chars"] = estimate_state_chars(messages)
         bookmark = state.get("compacted_upto")
         view = view_messages(messages, bookmark)
-        trigger = self._trigger(view)
+        window = self._window(state)
+        threshold = max(int(window * self.trigger_ratio), 1)
+        trigger = self._trigger(ContextBuilder().build(view), threshold)
         if trigger is None:
             return None
 
@@ -152,14 +150,16 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
         if cutoff <= 0:
             return None
         dropped, kept = view[:cutoff], view[cutoff:]
+        if all(is_summary_message(message) for message in dropped):
+            return None  # 回顾本身再长也不能成为唯一的摘要输入。
         dropped_tokens = estimate_tokens(dropped)
-        if dropped_tokens < self.threshold * MIN_DROPPED_RATIO:
+        if dropped_tokens < threshold * MIN_DROPPED_RATIO:
             # 可压的只剩上一份回顾：硬压等于把回顾反复回炉，等信息攒够再说
             logger.info(f"会话已超触发线但可压内容太薄（≈{dropped_tokens} token），本轮不压缩")
             return None
 
         start = time.perf_counter()
-        summary = await self._summarize(dropped, state.get("kb_name") or "未选择知识库（通用对话）")
+        summary = await self._summarize(dropped, state.get("kb_name") or "未选择知识库（通用对话）", window)
         mark_stage("compaction_ms", (time.perf_counter() - start) * 1000)
         if not summary:
             return None
@@ -170,11 +170,13 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             None,
         ) or bookmark
         logger.info(
-            f"会话压缩（{trigger['source']} {trigger['tokens']} ≥ {self.threshold}）：压掉 {len(dropped)} 条"
-            f"（≈{dropped_tokens} token），保留最近 {len(kept)} 条；原文留在 checkpoint，只裁模型视图"
+            f"会话压缩（{trigger['source']} {trigger['tokens']} ≥ {threshold}）：压掉 {len(dropped)} 条"
+            f"（≈{dropped_tokens} token），保留最近 {len(kept)} 条；等待归档后移出 checkpoint"
         )
         if metrics is not None:
             metrics.compacted = {
+                "context_window": window,
+                "threshold": threshold,
                 "trigger_tokens": trigger["tokens"],
                 "trigger_source": trigger["source"],
                 "trigger_reported": trigger["reported"],
@@ -218,7 +220,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
 
     # ── 内部 ────────────────────────────────────────────
 
-    def _trigger(self, view: list[AnyMessage]) -> dict[str, Any] | None:
+    def _trigger(self, view: list[AnyMessage], threshold: int | None = None) -> dict[str, Any] | None:
         """到线返回触发读数，否则 None。
 
         口径取「上报值」与「字符估算」的较大者：两者量的不是同一刻——上报值是**上一次调用**
@@ -228,7 +230,7 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
         reported = reported_tokens(view)
         estimated = estimate_tokens(view) + FIXED_OVERHEAD_TOKENS
         used = max(reported or 0, estimated)
-        if used < self.threshold:
+        if used < (threshold or int(self.window * self.trigger_ratio)):
             return None
         if reported is None:
             logger.warning(f"会话压缩触发口径没有 provider 上报读数（服务端没回 usage？），退化为字符估算 ≈{estimated}")
@@ -239,19 +241,30 @@ class HistoryCompactionMiddleware(AgentMiddleware[AssistantState]):
             "estimated": estimated,
         }
 
-    async def _summarize(self, dropped: list[AnyMessage], scope: str) -> str:
-        """生成回顾正文；失败或空结果返回空串（调用方据此保持 state 不动）。"""
-        prompt = load_assistant_prompt("summary").format(
-            scope=scope,
-            messages=get_buffer_string(dropped, format="xml"),
-        )
-        try:
-            response = await self.llm.ainvoke(prompt)
-        except Exception as exc:
-            # 压缩是省流优化，不该把本轮对话拖下水：保持完整历史，下一轮再试
-            logger.warning(f"会话压缩调用失败，本轮保留完整历史（下轮再试）: {exc!r}")
+    async def _summarize(self, dropped: list[AnyMessage], scope: str, window: int | None = None) -> str:
+        # 补一个空轮次边界，让最后一个被归档的轮次也走与主模型相同的历史投影。
+        history = ContextBuilder().build([*dropped, HumanMessage("")])[:-1]
+        body = get_buffer_string(history, format="xml")
+        template = load_assistant_prompt("summary")
+        # 按序列化后的长度分段，预留模板和输出空间。任一段失败都不推进归档。
+        size = int((window or self.window) * 0.75) - len(template) - len(scope)
+        if size < 128:
+            logger.warning("摘要输入超出本次可处理范围，保留原始消息")
             return ""
-        return str(getattr(response, "text", "") or "").strip()
+        summaries = []
+        for start in range(0, len(body), size):
+            prompt = template.format(scope=scope, messages=body[start:start + size])
+            try:
+                response = await self.llm.ainvoke(prompt)
+            except Exception as exc:
+                logger.warning(f"会话压缩调用失败，本轮保留完整历史（下轮再试）: {exc!r}")
+                return ""
+            text = str(getattr(response, "text", "") or "").strip()
+            if not text:
+                return ""
+            summaries.append(text)
+        return "\n\n".join(summaries)
+
 
 __all__ = [
     "CHARS_PER_TOKEN",

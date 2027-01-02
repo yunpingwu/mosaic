@@ -1,6 +1,6 @@
 """XLSX 并行解析节点：openpyxl 只读流式读取，每个工作表一个表格块。
 
-聊天附件与知识库共用同一份 IR：只取缓存值（``data_only=True``），不保留公式、
+聊天附件与知识库共用同一份 IR：同时读取缓存值和公式，不保留
 样式与图表。大表按行列上限截断并写 warning，避免把几万行灌进 IR 与模型上下文。
 """
 
@@ -68,14 +68,14 @@ def _extract_xlsx(path: Path, builder: DocumentBuilder) -> None:
     try:
         for value_sheet, formula_sheet in zip(values.worksheets, formulas.worksheets, strict=True):
             rows, width, truncated = _sheet_rows(value_sheet, formula_sheet)
-            if not rows:
+            if not rows and not truncated:
                 builder.warnings.append(f"xlsx_empty_sheet:{value_sheet.title}")
                 continue
             if truncated:
                 builder.warnings.append(f"xlsx_truncated_sheet:{value_sheet.title}")
             builder.heading(value_sheet.title, 1)
             builder.table(
-                rows_to_markdown(rows),
+                rows_to_markdown(rows) or "预览范围内无数据",
                 meta={
                     "format": "markdown",
                     "sheet": value_sheet.title,
@@ -92,7 +92,7 @@ def _extract_xlsx(path: Path, builder: DocumentBuilder) -> None:
 
 
 def _sheet_rows(value_sheet, formula_sheet) -> tuple[list[list[str]], int, bool]:
-    """读单表：有缓存值用值，公式无缓存值时回退公式文本；跳过空行、截断超限。"""
+    """读单表：同时展示公式和可用缓存值；跳过空行、截断超限。"""
     rows: list[list[str]] = []
     truncated = False
     value_rows = value_sheet.iter_rows(values_only=True)
@@ -105,8 +105,8 @@ def _sheet_rows(value_sheet, formula_sheet) -> tuple[list[list[str]], int, bool]
             truncated = True
         values: list[str] = []
         for value, formula in zip(value_row[:MAX_COLS], formula_row[:MAX_COLS], strict=False):
-            if value is None and isinstance(formula, str) and formula.startswith("="):
-                values.append(_cell_text(formula))
+            if isinstance(formula, str) and formula.startswith("="):
+                values.append(_cell_text(formula) + (f"（缓存值 {_cell_text(value)}）" if value is not None else ""))
             else:
                 values.append(_cell_text(value))
         if any(values):

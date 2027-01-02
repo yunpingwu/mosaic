@@ -2,24 +2,21 @@
 
 import asyncio
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from app.engine.assistant import graph, skills
-from app.engine.assistant.middleware import compaction, completion
+from app.engine.assistant import graph
+from app.engine.assistant.middleware import completion
 from app.engine.assistant.middleware.tool_selection import _batch_denials
-from app.engine.assistant.tools import files, policy, registry
+from app.engine.assistant.tools import policy, registry
+from app.engine.assistant.tools.implementations import files
 from app.engine.assistant.tools.policy import ToolPolicy
-from app.engine.assistant.tools.receipts import tool_outcome
-from app.engine.core.message_sources import SUMMARY_SOURCE
+from app.engine.core.tool_outcome import tool_outcome
 
 _CONFIG = {"configurable": {"thread_id": "test-skill"}}
-_DECK = {"title": "太阳系", "slides": [{"layout": "cover", "title": "太阳系"}]}
 
 
 def _input(text="制作演示文稿"):
@@ -34,21 +31,8 @@ def _load(name="presentation"):
     return AIMessage(content="", tool_calls=[_call("load_skill", {"name": name})])
 
 
-def _deck():
-    return AIMessage(content="", tool_calls=[_call("deck_create", {"deck": _DECK}, "two")])
-
-
-class RecordingModel(GenericFakeChatModel):
-    seen: list[list[str]] = []
-    history: list[list] = []
-
-    def bind_tools(self, tools, **kwargs):
-        self.seen.append([tool.name for tool in tools])
-        return self
-
-    def _generate(self, messages, *args, **kwargs):
-        self.history.append(messages)
-        return super()._generate(messages, *args, **kwargs)
+def _outline():
+    return AIMessage(content="", tool_calls=[_call("write_file", {"filename": "artifacts/outline.md", "content": "# 提纲"}, "two")])
 
 
 @pytest.fixture(autouse=True)
@@ -57,60 +41,28 @@ def allow_completion(monkeypatch):
     monkeypatch.setattr(completion, "check_completion", AsyncMock(return_value=decision))
 
 
-@pytest.fixture
-def scripted(monkeypatch, tmp_path):
-    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
-
-    def setup(*replies):
-        model = RecordingModel(messages=iter(replies), disable_streaming=True)
-        for module in (graph, compaction):
-            monkeypatch.setattr(module, "get_llm_client", lambda **kw: model)
-        return model
-
-    return setup
-
-
-def test_approval_resume_and_next_turn(scripted, tmp_path):
-    model = scripted(_load(), _deck(), AIMessage(content="完成"), AIMessage(content="4"))
-
-    async def run():
-        agent = graph.build_graph(InMemorySaver())
-        paused = await agent.ainvoke(_input(), _CONFIG)
-        assert paused["__interrupt__"][0].value["action_requests"][0]["name"] == "deck_create"
-        assert not list(tmp_path.rglob("*.pptx"))
-        await agent.ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), _CONFIG)
-        assert (tmp_path / "test/demo/deck.pptx").is_file()
-        result = await agent.ainvoke(_input("2+2？"), _CONFIG)
-        # 保留原始技能正文，仅缩短下一轮模型输入
-        assert any(m.name == "load_skill" and "叙事" in m.content for m in result["messages"])
-
-    asyncio.run(run())
-    assert ["deck_create" in t for t in model.seen] == [False, True, True, False]
-    assert not any("workbook_create" in t or "document_create" in t for t in model.seen)
-    assert model.seen[0] == model.seen[-1]
-    assert not any(m.name == "load_skill" or getattr(m, "tool_calls", []) for m in model.history[-1])
-    assert any("deck.pptx" in m.content and "太阳系" in m.content for m in model.history[-1])
-
-
-@pytest.mark.parametrize("mode", ["direct", "unknown", "wrong", "parallel"])
-def test_denied_before_review_and_execution(scripted, tmp_path, mode):
-    calls = [_deck()]
-    if mode in {"wrong", "unknown"}:
-        calls.insert(0, _load("spreadsheet" if mode == "wrong" else "missing"))
-    if mode == "parallel":
-        calls[0].tool_calls.insert(0, _load().tool_calls[0])
-    scripted(*calls, AIMessage(content="已停止"))
-    result = asyncio.run(graph.build_graph(InMemorySaver()).ainvoke(_input(), _CONFIG))
-    assert not result.get("__interrupt__")
-    errors = [m for m in result["messages"] if isinstance(m, ToolMessage) and m.name == "deck_create"]
-    assert len(errors) == 1 and errors[0].status == "error" and "presentation" in errors[0].content
-    assert not list(tmp_path.rglob("*.pptx"))
+def test_skill_instructions_do_not_register_format_tools(scripted):
+    model = scripted(_load(), AIMessage("完成"))
+    asyncio.run(graph.build_graph(InMemorySaver()).ainvoke(_input(), _CONFIG))
+    removed = {
+        "template_inspect",
+        "artifact_read",
+        "deck_create",
+        "workbook_create",
+        "document_create",
+        "template_fill",
+        "artifact_edit",
+        "artifact_export",
+        "image_import",
+    }
+    assert removed.isdisjoint(registry.TOOL_REGISTRY)
+    assert "python-pptx" in model.history[1][-1].text
 
 
 def test_skill_scope_and_policy(monkeypatch):
-    select = ToolPolicy(registry.skill_bindings(), has_store=True)
+    select = ToolPolicy(has_store=True)
     monkeypatch.setattr(policy.memory_config, "enabled", True)
-    monkeypatch.setattr(policy.llm_config, "api_key", "")
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "")
     state = _input()
     state["memory_enabled"] = False
     denied = select.denials(state)
@@ -122,89 +74,21 @@ def test_skill_scope_and_policy(monkeypatch):
         "recall_memory",
         "web_search",
         "attachment_read",
-        "template_fill",
-        "deck_create",
-        "image_import",
     } <= denied.keys()
     assert not {"load_skill", "web_fetch", "ask_clarification", "list_files"} & denied.keys()
     state.update(memory_enabled=True, kb_catalog=[{"kb_id": "a", "document_count": 0}])
     state["attachments"] = [{"attachment_id": "a", "status": "parsing"}]
     assert "attachment_list" not in select.denials(state)
-    assert {"knowledge_search", "attachment_read", "template_fill"} <= select.denials(state).keys()
+    assert {"knowledge_search", "attachment_read"} <= select.denials(state).keys()
     state["attachments"][0].update(status="ready", ir_path="a.json", source_path="a.docx")
-    assert not {"save_memory", "knowledge_list", "template_fill", "attachment_read"} & select.denials(state).keys()
-    assert "save_memory" in ToolPolicy(select.bindings, has_store=False).denials(state)
-
-    def receipt(name, status="success", tool="load_skill"):
-        return ToolMessage(content=name, name=tool, status=status, tool_call_id=name, artifact={"type": "skill", "name": name})
-
-    state["messages"].extend([receipt("presentation", "error"), receipt("presentation", tool="read_file")])
-    assert "deck_create" in select.denials(state)
-    state["messages"].extend([receipt("presentation"), receipt("spreadsheet"), receipt("presentation")])
-    state["messages"].append(HumanMessage(content="回顾", additional_kwargs={"lc_source": SUMMARY_SOURCE}))
-    assert not {"deck_create", "image_import", "workbook_create"} & select.denials(state).keys()
-    assert "document_create" in select.denials(state)
-    state["messages"].append(HumanMessage(content="换个话题"))
-    assert "deck_create" in select.denials(state)
-
-
-@pytest.mark.parametrize("name", ["write_file", "unknown_tool"])
-def test_invalid_skill_declarations_fail_at_startup(monkeypatch, name):
-    monkeypatch.setattr(registry, "list_skills", lambda: [{"name": "bad", "tools": [name]}])
-    with pytest.raises(skills.SkillError, match=name):
-        registry.skill_bindings()
-
-
-def test_thread_isolation_and_budget(scripted):
-    model = scripted(_load(), AIMessage(content="结束"), AIMessage(content="你好"))
-
-    async def run():
-        agent = graph.build_graph(InMemorySaver())
-        await agent.ainvoke(_input(), _CONFIG)
-        await agent.ainvoke(dict(_input(), budget_exhausted=True), {"configurable": {"thread_id": "other"}})
-
-    asyncio.run(run())
-    assert "deck_create" in model.seen[1]
-    assert "deck_create" not in model.seen[2]
-    assert "ask_clarification" not in model.seen[2]
-
-
-@pytest.mark.integration
-def test_postgres_skill_resume(scripted, tmp_path):
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-    from app.engine.infra import postgres_client
-
-    thread = f"cli:{uuid4()}"
-    config = {"configurable": {"thread_id": thread}}
-    model = scripted(_load(), _deck(), AIMessage(content="完成"))
-
-    async def run():
-        await postgres_client.open_pools()
-        try:
-            saver = AsyncPostgresSaver(postgres_client.get_assistant_pool())
-            await saver.setup()
-            paused = await graph.build_graph(saver).ainvoke(_input(), config)
-            assert paused["__interrupt__"]
-            await postgres_client.close_pools()
-            await postgres_client.open_pools()
-            saver = AsyncPostgresSaver(postgres_client.get_assistant_pool())
-            await graph.build_graph(saver).ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), config)
-        finally:
-            try:
-                await saver.adelete_thread(thread)
-            finally:
-                await postgres_client.close_pools()
-
-    asyncio.run(run())
-    assert "deck_create" in model.seen[-1]
-    assert (tmp_path / "test/demo/deck.pptx").is_file()
+    assert not {"save_memory", "knowledge_list", "attachment_read"} & select.denials(state).keys()
+    assert "save_memory" in ToolPolicy(has_store=False).denials(state)
 
 
 def test_catalog_and_web_configuration(monkeypatch):
-    select = ToolPolicy(registry.skill_bindings(), has_store=False)
-    monkeypatch.setattr(policy.llm_config, "api_key", "test-only")
-    monkeypatch.setattr(policy.web_search_config, "mcp_url", "https://example.invalid")
+    select = ToolPolicy(has_store=False)
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "test-only")
+    monkeypatch.setattr(policy.web_search_config, "enabled", True)
     monkeypatch.setattr(policy.milvus_config, "uri", "http://localhost:19530")
     monkeypatch.setattr(policy.embedding_config, "api_key", "")
     state = dict(_input(), kb_catalog=None)
@@ -219,28 +103,6 @@ def test_catalog_and_web_configuration(monkeypatch):
     assert "web_search" not in denied
 
 
-def test_concurrent_turns_keep_independent_tools(scripted):
-    from langchain.agents.middleware.types import ModelRequest
-
-    selection = graph.ToolSelectionMiddleware(ToolPolicy(registry.skill_bindings(), has_store=False))
-
-    async def bind(skill):
-        state = _input()
-        state["messages"].append(ToolMessage(content=skill, name="load_skill", tool_call_id="a", artifact={"type": "skill", "name": skill}))
-        req = ModelRequest(model=scripted(), state=state, messages=state["messages"], tools=list(registry.ASSISTANT_TOOLS))
-
-        async def capture(request):
-            await asyncio.sleep(0)
-            return [t.name for t in request.tools if registry.TOOL_REGISTRY[t.name].skill_only]
-
-        return await selection.awrap_model_call(req, capture)
-
-    async def run():
-        return await asyncio.gather(*(bind(name) for name in ["presentation", "spreadsheet", "literature-review", "course-study", "report-writing"]))
-
-    assert asyncio.run(run()) == [["deck_create"], ["workbook_create"], ["document_create"], [], ["document_create"]]
-
-
 def test_no_workspace_no_approval_or_file(scripted, tmp_path):
     write = AIMessage(content="", tool_calls=[_call("write_file", {"filename": "test.txt", "content": "test"})])
     scripted(write, AIMessage(content="没有工作区"))
@@ -250,42 +112,10 @@ def test_no_workspace_no_approval_or_file(scripted, tmp_path):
     assert not list(tmp_path.rglob("*.txt"))
 
 
-def test_word_edit_requires_skill_and_approval_and_detects_stale_version(scripted, tmp_path):
-    from app.engine.assistant.tools.exporters import Document, document_create
-
-    doc = Document.model_validate({"title": "活动", "sections": [{"heading": "计划", "level": 1}]})
-    edit = AIMessage(content="", tool_calls=[_call("artifact_edit", {
-        "filename": "report.docx", "edits": [{"old_string": "计划", "new_string": "日程"}],
-    }, "patch")])
-    model = scripted(edit, _load("word-edit"), edit.model_copy(update={"id":"retry"}), AIMessage(content="停止"))
-
-    async def run():
-        _, raw = await document_create.coroutine(document=doc, workspace="test", task_id="demo")
-        agent = graph.build_graph(InMemorySaver())
-        state = _input("把计划改成日程")
-        state["messages"][:0] = [
-            HumanMessage(content="生成活动"),
-            AIMessage(content="", tool_calls=[_call("document_create", {"document": doc.model_dump()}, "create")]),
-            ToolMessage(name="document_create", content="完成", artifact=raw, tool_call_id="create"),
-        ]
-        paused = await agent.ainvoke(state, _CONFIG)
-        assert paused["__interrupt__"][0].value["action_requests"][0]["name"] == "artifact_edit"
-        assert [("artifact_edit" in tools) for tools in model.seen] == [False, False, True]
-        assert "artifact_read" in model.seen[0] and "document_create" not in model.seen[-1]
-        path = tmp_path / "test/demo/report.docx"
-        path.write_bytes(b"external change")
-        result = await agent.ainvoke(Command(resume={"decisions":[{"type":"approve"}]}), _CONFIG)
-        assert path.read_bytes() == b"external change"
-        errors = [m for m in result["messages"] if m.name=="artifact_edit"]
-        assert errors[0].status=="error" and "不一致" in errors[1].content
-
-    asyncio.run(run())
-
-
 @pytest.mark.parametrize("decision", ["approve", "reject", "deny_execution"])
 def test_python_review(scripted, tmp_path, monkeypatch, decision):
     from app.engine.assistant.sandbox import candidates, runner, runtime
-    from app.engine.assistant.turn_artifacts import collect_artifacts
+    from app.engine.assistant.turns.results import collect_artifacts
 
     monkeypatch.setattr(runtime, "enabled", lambda: True)
     monkeypatch.setattr(candidates, "_base", lambda: tmp_path)
@@ -437,7 +267,7 @@ def test_append_exception_after_write_does_not_duplicate(scripted, tmp_path, mon
 @pytest.mark.parametrize("conflict", [1, 2])
 def test_publish_conflict_reports_only_actual_files(scripted, tmp_path, monkeypatch, conflict):
     from app.engine.assistant.sandbox import candidates, runner, runtime
-    from app.engine.assistant.turn_artifacts import collect_artifacts
+    from app.engine.assistant.turns.results import collect_artifacts
 
     monkeypatch.setattr(runtime, "enabled", lambda: True)
     monkeypatch.setattr(candidates, "_base", lambda: tmp_path)
@@ -473,7 +303,7 @@ def test_completion_corrects_once_across_approval_and_resets_next_turn(scripted)
         completion.StopDecision(allow=False, reason="只加载了技能，尚未创建演示文稿"),
         completion.StopDecision(allow=True, reason=""),
     ]
-    model = scripted(_load(), AIMessage("虚假交付"), _deck(), AIMessage("已交付"), _load(), AIMessage("技能已加载"), AIMessage("4"))
+    model = scripted(_load(), AIMessage("虚假交付"), _outline(), AIMessage("已交付"), _load(), AIMessage("技能已加载"), AIMessage("4"))
 
     async def run():
         agent = graph.build_graph(InMemorySaver())
@@ -582,9 +412,12 @@ def test_rejected_target_is_blocked_only_for_this_turn(scripted, tmp_path):
         return AIMessage("", tool_calls=[_file("write_file", path, content, i)])
 
     scripted(
-        write("a.txt", "a", "1"), write("./a.txt", "changed", "2"),
+        write("a.txt", "a", "1"),
+        write("./a.txt", "changed", "2"),
         AIMessage("", tool_calls=[_file("append_file", "a.txt", "again", "3"), _file("write_file", "b.txt", "ok", "4")]),
-        AIMessage("完成"), write("a.txt", "new", "5"), AIMessage("完成"),
+        AIMessage("完成"),
+        write("a.txt", "new", "5"),
+        AIMessage("完成"),
     )
 
     async def run():
@@ -632,25 +465,6 @@ def test_append_once_per_version_and_batch(scripted, tmp_path, path):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize(("name", "args", "filename"), [
-    ("deck_create", {}, "deck.pptx"),
-    ("document_create", {"output_name": "artifacts/report"}, "artifacts/report.docx"),
-    ("workbook_create", {}, "workbook.xlsx"),
-    ("template_fill", {"attachment_id": "a", "output_name": "x.md"}, "x.docx"),
-    ("template_fill", {"attachment_id": "a"}, "filled_notes.docx"),
-    ("artifact_export", {"source": "scratch/a.md", "format": "PDF"}, "a_export.pdf"),
-])
-def test_rejection_follows_actual_output_path(name, args, filename):
-    state = _input()
-    state["attachments"] = [{"attachment_id": "a", "source_path": "notes.docx"}]
-    state["messages"].extend([
-        AIMessage("", tool_calls=[_call(name, args)]),
-        ToolMessage(f"User rejected the tool call for `{name}` with id one.", name=name, tool_call_id="one", status="error"),
-    ])
-    calls = [_file("write_file", filename, "x", "two"), _call("read_file", {"filename": filename})]
-    assert set(_batch_denials(state, calls, {})) == {"two"}
-
-
 def test_failed_append_can_retry_after_creation_and_on_next_turn(scripted, tmp_path):
     def action(name):
         return AIMessage("", tool_calls=[_file(name, "scratch/retry.txt", "B", "same-id")])
@@ -694,10 +508,16 @@ def test_duplicate_stays_blocked_while_other_approval_is_pending(scripted, tmp_p
 def test_cancel_keeps_completed_parallel_receipt(scripted, monkeypatch, tmp_path):
     from app.web.services.assistant import chat
 
-    scripted(AIMessage("", tool_calls=[
-        _file("write_file", "scratch/done.txt", "ok", "done"),
-        _call("ask_clarification", {"questions": [{"id": "q", "question": "格式？"}]}, "pending"),
-    ]), AIMessage("新回答"))
+    scripted(
+        AIMessage(
+            "",
+            tool_calls=[
+                _file("write_file", "scratch/done.txt", "ok", "done"),
+                _call("ask_clarification", {"questions": [{"id": "q", "question": "格式？"}]}, "pending"),
+            ],
+        ),
+        AIMessage("新回答"),
+    )
 
     async def run():
         agent = graph.build_graph(InMemorySaver())
@@ -748,27 +568,6 @@ def test_receipt_outcomes_in_stream_history_and_completion(scripted, kind):
                 assert tool_outcome(completion.check_completion.await_args.args[1][0]) == kind
         finally:
             end_request()
-
-    asyncio.run(run())
-
-
-def test_correct_answer_from_workbook_without_rewriting(scripted, tmp_path):
-    sheet = {"name": "数据", "columns": [{"header": "件数"}], "rows": [[12], [30]], "footer_rows": [[42]]}
-    create = AIMessage("", tool_calls=[_call("workbook_create", {"workbook": {"sheets": [sheet]}}, "create")])
-    scripted(_load("spreadsheet"), create, AIMessage("合计 24 件"), AIMessage("合计 42 件"))
-    completion.check_completion.return_value = completion.StopDecision(allow=False, reason="数据!A4 为 42，只更正回答")
-
-    async def run():
-        agent = graph.build_graph(InMemorySaver())
-        paused = await agent.ainvoke(_input("生成表格并报告总数"), _CONFIG)
-        assert paused["__interrupt__"]
-        result = await agent.ainvoke(Command(resume={"decisions": [{"type": "approve"}]}), _CONFIG)
-        assert result["messages"][-1].text == "合计 42 件"
-        assert len(list(tmp_path.rglob("*.xlsx"))) == 1
-        completion.check_completion.assert_awaited_once()
-        _, tools, answer = completion.check_completion.await_args.args
-        assert answer == "合计 24 件"
-        assert "数据!A4 件数 [@] 42" in tools[-1].artifact["verification"]["summary"]
 
     asyncio.run(run())
 
@@ -846,11 +645,17 @@ def test_stale_interrupt_cannot_resume_or_cancel_new_task(scripted, tmp_path, mo
 
 
 def test_partial_review_rejects_same_target_without_blocking_other_files(scripted, tmp_path):
-    scripted(AIMessage("", tool_calls=[
-        _file("write_file", "a.txt", "A", "1"),
-        _file("write_file", "./a.txt", "B", "2"),
-        _file("write_file", "b.txt", "C", "3"),
-    ]), AIMessage("完成"))
+    scripted(
+        AIMessage(
+            "",
+            tool_calls=[
+                _file("write_file", "a.txt", "A", "1"),
+                _file("write_file", "./a.txt", "B", "2"),
+                _file("write_file", "b.txt", "C", "3"),
+            ],
+        ),
+        AIMessage("完成"),
+    )
 
     async def run():
         agent = graph.build_graph(InMemorySaver())
@@ -889,3 +694,202 @@ def test_append_rechecks_version_after_approval(scripted, tmp_path):
         assert "未重复写入" in result["messages"][-2].text
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_edit_uses_version_from_before_approval(scripted, tmp_path, changed):
+    path = tmp_path / "test/demo/a.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("A")
+    scripted(
+        AIMessage("", tool_calls=[_call("read_file", {"filename": "a.txt"}, "read")]),
+        AIMessage("", tool_calls=[_call("edit_file", {"filename": "a.txt", "old_string": "A", "new_string": "B"}, "edit")]),
+        AIMessage("完成"),
+    )
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        paused = await agent.ainvoke(_input("将 A 改为 B"), _CONFIG)
+        assert paused["__interrupt__"][0].value["action_requests"][0]["name"] == "edit_file"
+        if changed:
+            path.write_text("A 已外部修改")
+        result = await agent.ainvoke(_decision(), _CONFIG)
+        assert path.read_text() == ("A 已外部修改" if changed else "B")
+        assert result["messages"][-2].status == ("error" if changed else "success")
+
+    asyncio.run(run())
+
+
+def test_last_model_call_reserved_for_answer(scripted, monkeypatch):
+    monkeypatch.setattr(graph.agent_config, "model_calls", 2)
+    model = scripted(AIMessage("", tool_calls=[_call("list_files", {})]), AIMessage("完成"))
+    result = asyncio.run(graph.build_graph(InMemorySaver()).ainvoke(_input(), _CONFIG))
+    assert result["messages"][-1].text == "完成"
+    assert any("最后一次调用" in m.text for m in model.history[-1])
+    completion.check_completion.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "查官网公告和网址",
+        "请联网搜索公开的政策",
+        "查甲库并核对官网",
+        "不要联网查官网",
+        "解释“联网搜索”的含义",
+    ],
+)
+def test_user_wording_does_not_filter_sources(monkeypatch, query):
+    monkeypatch.setattr(policy.web_search_config, "enabled", True)
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "fixture")
+    monkeypatch.setattr(policy.embedding_config, "api_key", "mock")
+    monkeypatch.setattr(policy.milvus_config, "uri", "mock")
+    state = dict(_input(query), kb_catalog=[dict(kb_id="a", name="甲库", collection_name="c", document_count=1)])
+    denied = ToolPolicy(has_store=False).denials(state)
+    assert not {"knowledge_search", "knowledge_list", "web_search", "web_fetch"}.intersection(denied)
+
+
+def test_long_run_reaches_answer_past_previous_limit(scripted, tmp_path, monkeypatch):
+    monkeypatch.setattr(graph.agent_config, "model_calls", 80)
+    path = tmp_path / "test/demo/notes.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("记录\n" * 41)
+    calls = [AIMessage("", tool_calls=[_call("read_file", {"filename": "notes.txt", "offset": i, "limit": 1}, str(i))]) for i in range(1, 42)]
+    scripted(*calls, AIMessage("共 41 行"))
+    result = asyncio.run(graph.build_graph().ainvoke(_input("逐行检查")))
+    assert result["messages"][-1].text == "共 41 行"
+    assert sum(m.type == "tool" and m.status == "success" for m in result["messages"]) == 41
+
+
+def test_web_limit_only_removes_exhausted_tool(scripted, monkeypatch):
+    from app.engine.assistant.tools.implementations import web
+
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "fixture")
+    monkeypatch.setattr(policy.web_search_config, "enabled", True)
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(web, "_search_web", search)
+    calls = [_call("web_search", {"query": f"q{i}"}, str(i)) for i in range(8)]
+    model = scripted(AIMessage("", tool_calls=calls), AIMessage("结束"))
+    asyncio.run(graph.build_graph().ainvoke(_input("联网查资料")))
+    assert search.await_count == 8
+    assert "web_search" not in model.seen[-1] and "web_fetch" in model.seen[-1]
+
+
+def test_web_search_requires_deepseek_key_and_switch(monkeypatch):
+    select = ToolPolicy(has_store=False)
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "")
+    monkeypatch.setattr(policy.web_search_config, "enabled", True)
+    assert "web_search" in select.denials(_input())
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "mock")
+    assert "web_search" not in select.denials(_input())
+    monkeypatch.setattr(policy.web_search_config, "enabled", False)
+    denied = select.denials(_input())
+    assert "web_search" in denied and "web_fetch" not in denied
+
+
+def test_web_switch_survives_approval_and_can_reopen_next_turn(scripted, monkeypatch):
+    from app.engine.assistant.tools.implementations import web
+
+    monkeypatch.setattr(policy.deepseek_config, "api_key", "fixture")
+    monkeypatch.setattr(policy.web_search_config, "enabled", True)
+    monkeypatch.setattr(policy.embedding_config, "api_key", "fixture")
+    monkeypatch.setattr(policy.milvus_config, "uri", "fixture")
+    search, fetch = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(web, "_search_web", search)
+    monkeypatch.setattr(web, "_fetch_html", fetch)
+    model = scripted(
+        _load(),
+        _outline(),
+        AIMessage(
+            "",
+            tool_calls=[
+                _call("web_search", {"query": "官网"}, "search"),
+                _call("web_fetch", {"url": "https://example.org"}, "fetch"),
+            ],
+        ),
+        AIMessage("本轮无法联网核实"),
+        AIMessage("已开启"),
+    )
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        state = dict(
+            _input("制作演示文稿并查官网"), web_search_enabled=False, kb_catalog=[dict(kb_id="a", name="甲库", collection_name="c", document_count=1)]
+        )
+        paused = await agent.ainvoke(state, _CONFIG)
+        assert paused["__interrupt__"]
+        result = await agent.ainvoke(_decision(), _CONFIG)
+        errors = [m for m in result["messages"] if isinstance(m, ToolMessage) and m.status == "error"]
+        assert {m.name for m in errors} == {"web_search", "web_fetch"}
+        await agent.ainvoke(dict(_input("联网查询"), web_search_enabled=True), _CONFIG)
+
+    asyncio.run(run())
+    search.assert_not_awaited()
+    fetch.assert_not_awaited()
+    for names in model.seen[:-1]:
+        assert "knowledge_search" in names
+        assert not {"web_search", "web_fetch"}.intersection(names)
+    assert {"web_search", "web_fetch"}.issubset(model.seen[-1])
+
+
+def test_legacy_exhausted_checkpoint_allows_clarification_and_completion(scripted, monkeypatch):
+    class LegacyState(graph.AssistantState):
+        budget_exhausted: bool
+        session_cost: float
+
+    model = scripted(AIMessage("旧回答"), _load(), AIMessage("已加载"))
+
+    async def run():
+        saver = InMemorySaver()
+        with monkeypatch.context() as patch:
+            patch.setattr(graph, "AssistantState", LegacyState)
+            old = graph.build_graph(saver)
+            await old.ainvoke(dict(_input("旧问题"), budget_exhausted=True, session_cost=1e7), _CONFIG)
+            assert (await old.aget_state(_CONFIG)).values["budget_exhausted"]
+        agent = graph.build_graph(saver)
+        state = await agent.ainvoke(_input("加载技能"), _CONFIG)
+        assert any(m.text == "旧回答" for m in state["messages"])
+        assert "ask_clarification" in model.seen[1]
+        completion.check_completion.assert_awaited_once()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("original,new", [(None, "外部创建"), ("旧版", "外部修改"), ("旧版", None)])
+def test_write_requires_new_approval_when_target_changes(scripted, tmp_path, original, new):
+    path = tmp_path / "test/demo/report.txt"
+    path.parent.mkdir(parents=True)
+    if original:
+        path.write_text(original)
+
+    def write(key):
+        return AIMessage("", tool_calls=[_file("write_file", "report.txt", "批准内容", key)])
+
+    scripted(write("first"), write("second"), AIMessage("完成"))
+
+    async def run():
+        agent = graph.build_graph(InMemorySaver())
+        paused = await agent.ainvoke(_input(), _CONFIG)
+        description = paused["__interrupt__"][0].value["action_requests"][0]["description"]
+        assert ("新建文件" if not original else "已有文件") in description
+        if new is None:
+            path.unlink()
+        else:
+            path.write_text(new)
+        paused = await agent.ainvoke(_decision(), _CONFIG)
+        assert (path.read_text() if path.exists() else None) == new
+        assert "审批期间" in paused["messages"][-2].text
+        assert paused["__interrupt__"]
+        await agent.ainvoke(_decision(), _CONFIG)
+        assert path.read_text() == "批准内容"
+
+    asyncio.run(run())
+
+
+def test_script_waits_for_dependent_write_in_same_batch():
+    calls = [
+        _file("write_file", "a.md", "新内容", "w"),
+        _call("run_python", {"inputs": ["a.md"]}, "dependent"),
+        _call("run_python", {"inputs": ["other.md"]}, "independent"),
+    ]
+    assert set(_batch_denials(_input(), calls, {})) == {"dependent"}

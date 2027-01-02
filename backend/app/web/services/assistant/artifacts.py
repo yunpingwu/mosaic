@@ -28,7 +28,7 @@ from app.engine.core.paths import MATERIAL_ROOT, is_word_source
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 
 # 内部工作目录不作为用户产物展示：scratch 是模型中间稿，tool_results 是大结果外溢缓存，
-# assets 是 image_import 导入后被产物引用的中间图片
+# assets 存放脚本使用的中间图片
 _INTERNAL_DIRS = {"scratch", "tool_results", "assets"}
 _PREVIEW_DIR = ".previews"
 _TEXT_LIMIT = 512_000
@@ -75,7 +75,7 @@ def _root(task_id: str, user_id: int) -> Path:
 
 
 def _resolve(root: Path, path: str) -> Path:
-    """路径防线：拒绝绝对路径 / `..` 逃逸 / symlink 逃逸（与 tools/files.py 同一策略）。"""
+    """路径防线：拒绝绝对路径 / `..` 逃逸 / symlink 逃逸（与 workspace/paths.py 同一策略）。"""
     if not path or "\x00" in path or Path(path).is_absolute():
         raise ValueError(f"文件名非法（须为非空相对路径）: {path!r}")
     target = root

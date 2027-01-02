@@ -4,7 +4,7 @@ import json
 
 from langchain_core.messages import ToolMessage
 
-from app.engine.assistant.turn_artifacts import artifact_refs_from_tool
+from app.engine.assistant.turns.results import artifact_refs_from_tool
 from app.engine.core.tool_outcome import tool_outcome
 
 
@@ -15,7 +15,7 @@ def _evidence(artifact: dict) -> dict:
     return {k: data[k] for k in ("checks", "issues", "summary", "python_output", "truncated") if k in data}
 
 
-def _project(tool: ToolMessage, latest: dict) -> dict:
+def _project(tool: ToolMessage, latest: dict, answer: str) -> dict:
     artifact = tool.artifact if isinstance(tool.artifact, dict) else {}
     files = [ref["rel_path"] for ref in artifact_refs_from_tool(tool)]
     batch = artifact.get("type") == "artifacts"
@@ -42,6 +42,15 @@ def _project(tool: ToolMessage, latest: dict) -> dict:
         "result": tool.text[:500],
         "truncated": len(tool.text) > 500 or bool(artifact.get("truncated") or artifact.get("offloaded")),
     }
+    # 片段正文常被截断，仍需保留该次实际返回的引用 ID 以核对出处。
+    if tool.name == "knowledge_search":
+        ids = [c["id"] for c in artifact.get("citations") or [] if isinstance(c, dict) and c.get("id")]
+        if ids:
+            entry["citation_ids"] = ids
+            evidence = {ref["id"]: str(ref["snippet"])[:200] for ref in artifact["citations"]
+                        if isinstance(ref, dict) and ref.get("id") and ref.get("snippet") and f"[{ref['id']}]" in answer}
+            if evidence:
+                entry["cited_excerpts"] = evidence
     if stale:
         # 原始正文和 Python 日志属于整次执行，不能归因给未变化的文件。
         entry["superseded_files"] = [path for path in files if path in stale]
@@ -54,17 +63,22 @@ def _project(tool: ToolMessage, latest: dict) -> dict:
     return entry
 
 
-def build_completion_receipts(tools: list[ToolMessage], max_chars: int) -> list[dict]:
+def build_completion_receipts(tools: list[ToolMessage], max_chars: int, *, answer: str = "") -> list[dict]:
     """max_chars 是除 JSON 外层和空列表外的可用字符数。优先保留问题和核对证据。"""
     if max_chars <= 0:
         return []
     latest = {}
-    entries = [_project(tool, latest) for tool in reversed(tools)]
+    entries = [_project(tool, latest, answer) for tool in reversed(tools)]
 
     def priority(index):
         entry = entries[index]
         evidence = [entry.get("verification", {}), *entry.get("file_verification", {}).values()]
-        return any(v.get("issues") for v in evidence), any(evidence)
+        return (
+            any(v.get("issues") for v in evidence),
+            entry["outcome"] in {"partial", "unknown", "rejected", "cancelled"},
+            bool(entry.get("cited_excerpts")) or any(evidence),
+            bool(entry["files"]),
+        )
 
     selected = []
     for index in sorted(range(len(entries)), key=priority, reverse=True):

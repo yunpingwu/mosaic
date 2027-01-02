@@ -2,13 +2,10 @@ import asyncio
 import json
 from unittest.mock import AsyncMock, Mock
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 
 from app.engine.assistant.context.completion_receipts import build_completion_receipts
 from app.engine.assistant.middleware import completion
-from app.engine.assistant.middleware.budget import SessionBudgetMiddleware
-from app.engine.config import budget_config
-from app.engine.trace import end_request, start_request
 
 
 def test_completion_uses_bounded_receipts_and_structured_client(monkeypatch):
@@ -30,24 +27,6 @@ def test_completion_uses_bounded_receipts_and_structured_client(monkeypatch):
         {"tool": "run_python", "status": "success", "outcome": "partial", "files": ["artifacts/a.txt"], "result": "输出" * 250, "truncated": True}
     ]
     assert "trace_role:completion" in call.kwargs["config"]["tags"]
-
-
-def test_check_cost_is_folded_and_cannot_trigger_correction_over_budget(monkeypatch):
-    monkeypatch.setattr(budget_config, "limit", 10)
-    check = AsyncMock(return_value=completion.StopDecision(allow=False, reason="缺少文件"))
-    monkeypatch.setattr(completion, "check_completion", check)
-    middleware = completion.TaskCompletionMiddleware(SessionBudgetMiddleware(cost_fn=lambda: 11))
-    state = {"messages": [ToolMessage("成功", tool_call_id="one"), AIMessage("完成", id="a")], "requirement": "生成文件"}
-    metrics = start_request("test", "生成文件")
-    try:
-        updates = asyncio.run(middleware.aafter_model(state, None))
-        assert updates["session_cost"] == 11 and "jump_to" not in updates
-        assert metrics.context["completion"] == "budget"
-        assert middleware.budget.fold_cost({**state, **updates}) is None
-        assert asyncio.run(middleware.aafter_model({**state, **updates}, None)) is None
-        check.assert_awaited_once()
-    finally:
-        end_request()
 
 
 def test_completion_prioritizes_current_evidence_over_long_history(monkeypatch):
@@ -143,3 +122,20 @@ def test_word_revision_and_unchanged_receipts_invalidate_obsolete_evidence():
         previous, _ = build_completion_receipts([old, latest], 24000)
         assert previous["files"] == [] and previous["superseded_files"] == ["a.docx"]
         assert "旧问题" not in str(previous)
+
+
+def test_truncated_knowledge_receipt_preserves_citation_ids():
+    tool = ToolMessage("正文" * 500, name="knowledge_search", tool_call_id="kb",
+                       artifact={"citations": [{"id": "ch_1"}, {"id": "ch_2", "snippet": "大段原文"}]})
+    entry, = build_completion_receipts([tool], 2000)
+    assert entry["truncated"] and entry["citation_ids"] == ["ch_1", "ch_2"]
+    assert "大段原文" not in str(entry)
+    assert not build_completion_receipts([tool], 20)
+
+
+def test_checker_receives_only_cited_excerpts():
+    tool = ToolMessage("检索", name="knowledge_search", tool_call_id="q", artifact={"citations":[
+        {"id":"ch_1","snippet":"未采用"}, {"id":"ch_2","snippet":"实际依据"}]})
+    entry, = build_completion_receipts([tool], 24000, answer="结论 [ch_2]")
+    assert entry["cited_excerpts"] == {"ch_2":"实际依据"}
+    assert entry["citation_ids"] == ["ch_1","ch_2"]

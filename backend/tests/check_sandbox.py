@@ -12,7 +12,8 @@ from threading import Event
 import openpyxl
 
 from app.engine.assistant.sandbox.runner import LOG_LIMIT, SandboxBusy, run_python
-from app.engine.assistant.workspace.changes import publish_new, task_root
+from app.engine.assistant.workspace.changes import publish_new
+from app.engine.assistant.workspace.paths import task_root
 
 PURCHASE = """
 import csv
@@ -104,6 +105,25 @@ def check(root: Path):
             ("合计", "=SUM(B2:B3)"),
         ]
     print(json.dumps(publish_new(root, "summary.xlsx", data), ensure_ascii=False), flush=True)
+    run("invalid-office", "open('fake.docx','w').write('invalid')", 126, outputs=("fake.docx",))
+    run(
+        "office",
+        """
+import subprocess
+from docx import Document
+from pptx import Presentation
+from pypdf import PdfReader
+doc = Document()
+doc.add_paragraph('采购合计 75000')
+doc.save('brief.docx')
+slides = Presentation()
+slides.slides.add_slide(slides.slide_layouts[0]).shapes.title.text = '采购合计 75000'
+slides.save('brief.pptx')
+subprocess.run(['soffice','--headless','--convert-to','pdf','--outdir','/output','brief.docx'], check=True)
+assert '75000' in PdfReader('brief.pdf').pages[0].extract_text()
+""",
+        outputs=("brief.docx", "brief.pptx", "brief.pdf"),
+    )
     run("two-files", "open('a.txt','w').write('ok'); open('b.txt','w').write('two')", outputs=("a.txt", "b.txt"))
     run("symlink", "import os; os.symlink('/input/main.py','link.txt')", 126, outputs=("link.txt",))
     run("undeclared", "open('extra.txt','w').write('x')", 126)
@@ -142,6 +162,6 @@ def check(root: Path):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        workspace = task_root(Path(tmp), "test", "fixed")
+        workspace = task_root("test", "fixed", base=Path(tmp))
         workspace.mkdir(parents=True)
         check(workspace)

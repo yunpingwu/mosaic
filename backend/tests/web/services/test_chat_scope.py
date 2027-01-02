@@ -97,7 +97,7 @@ def test_existing_session_keeps_default_without_request(monkeypatch) -> None:
     assert state["kb_document_count"] == 2, "目录是本轮事实源，文档数应刷新"
 
 
-def test_legacy_thread_with_collection_gets_catalog_entry(monkeypatch) -> None:
+def test_legacy_thread_cannot_restore_removed_collection(monkeypatch) -> None:
     """升级前的线程只有 collection_name：补成目录项，避免历史会话突然检索不到。"""
     values = {
         "messages": [HumanMessage(content="上一轮")],
@@ -109,13 +109,6 @@ def test_legacy_thread_with_collection_gets_catalog_entry(monkeypatch) -> None:
     }
 
     state, _, _ = _prepare(monkeypatch, values, None, [])
-
-    assert state["default_kb_id"] == "kb_old"
-    assert state["kb_catalog"] == [
-        {
-            "kb_id": "kb_old",
-            "name": "旧库",
-            "collection_name": "old_coll",
-            "document_count": 4,
-        }
-    ]
+    assert state["default_kb_id"] is None
+    assert state["kb_catalog"] == []
+    assert state["kb_name"] is None

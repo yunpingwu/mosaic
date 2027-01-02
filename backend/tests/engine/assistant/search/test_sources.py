@@ -2,10 +2,10 @@ import asyncio
 
 import pytest
 
+from app.engine.assistant.search import rendering, retrieval
 from app.engine.assistant.search.rerank import rerank_texts
 from app.engine.assistant.search.sources import document_lookup, lookup_sources, order_sources
 from app.engine.assistant.search.store import query_heading_codes
-from app.engine.assistant.tools import knowledge
 
 
 def hit(doc, kb="kb", body="body"):
@@ -60,9 +60,9 @@ def test_code_is_bound_to_document_at_lookup_and_render(monkeypatch):
     def codes(collection, heading, doc_id, limit):
         return [{"id": "code-" + d, "heading_path": "SQL", "doc_id": d, "text": "code " + d} for d in ["b", "a", "wrong"]]
 
-    monkeypatch.setattr(knowledge, "query_heading_codes", codes)
-    enriched = knowledge._enrich_hits_with_section_codes("kb", [hit("a", body="A"), hit("b", body="B")])
+    monkeypatch.setattr(retrieval, "query_heading_codes", codes)
+    enriched = retrieval._enrich_hits_with_section_codes("kb", [hit("a", body="A"), hit("b", body="B")])
     assert [h["id"] for h in enriched] == ["a", "b", "code-a", "code-b"]
-    content = knowledge._format_hits(enriched)
+    content = rendering.format_hits(enriched)
     assert "A\n\ncode a" in content and "B\n\ncode b" in content
     assert query_heading_codes("kb", "SQL", "") == []

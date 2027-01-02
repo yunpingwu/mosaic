@@ -21,5 +21,5 @@ WORD_SOURCES = ".artifacts"
 
 
 def is_word_source(path: PurePath) -> bool:
-    """任务内源文件仅允许结构化文档工具访问，兼容大小写不敏感文件系统。"""
+    """保留旧版内部源文件的访问限制，兼容大小写不敏感文件系统。"""
     return any(part.casefold() == WORD_SOURCES for part in path.parts)

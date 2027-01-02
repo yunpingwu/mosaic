@@ -68,6 +68,7 @@ def test_fork_cuts_at_target_answer_and_copies_context(monkeypatch, tmp_path) ->
         "kb_document_count": 1,
         "workspace": "u7",
         "memory_enabled": False,
+        "web_search_enabled": False,
         "requirement": "第三问",
         "compacted_upto": "u1",
     }
@@ -87,6 +88,7 @@ def test_fork_cuts_at_target_answer_and_copies_context(monkeypatch, tmp_path) ->
     assert state["user_id"] == "7"
     assert state["kb_id"] == "kb_1" and state["kb_name"] == "库"
     assert state["memory_enabled"] is False
+    assert state["web_search_enabled"] is False
     assert state["workspace"] == "u7"
     assert state["attachments"] == []
     ids = [m.id for m in state["messages"]]

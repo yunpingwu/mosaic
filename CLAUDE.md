@@ -52,11 +52,11 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 
 两条 LangGraph 流水线 + 一套存储（Milvus / PostgreSQL / MinIO / 本地盘），架构图与检索链路见 README。需要读多处代码才能拼出来的部分：
 
-- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `middleware/` / `tools/` / `templates/` / `exporters/` / `prompts/` / `search/` / `state.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 状态归档/真删 → 本轮指令 → 历史回收 → 计划重述 → 静态壳 → 轮内清理 → 重复调用/大结果外溢 → 步数/工具限流/重试/HITL（scratch 自动、交付物确认）/成本预算护栏）。线程归档在 `backend/data/thread_archives/`（运行数据、不入库），`/history` 与会话列表合并归档与当前 state。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。知识库范围由 Web 每轮注入 `kb_catalog`（含 collection 名，但不进模型可见参数），请求 `kb_id` 只更新默认库；agent 可 `knowledge_list` 发现、`knowledge_search` 指定 `kb_id` 或 `"all"` 跨库，工具只认逻辑 kb_id。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
-- **教材摄入**（`backend/app/engine/ingestion/`）：`prepare → Send(文件) → 并行 parser（md/txt/pdf/docx/pptx/xlsx/html/unknown）→ finalize → chunk → index`。IR 落盘、state 只传路径；索引只认 `kb_id` 决定的 collection，不写业务表。没有 TOC/页码偏移人工中断。聊天附件复用同一套 parser（`parse_attachment_file`，只解析不索引）。
+- **问答助手**（`backend/app/engine/assistant/`：`graph.py` / `turns/` / `workspace/` / `middleware/` / `tools/` / `templates/` / `exporters/` / `prompts/` / `search/` / `state.py` / `events.py`）：`create_agent` 单层 ReAct，动态提示词与上下文治理全部走 middleware（`graph.py` 的列表就是装配全景图：会话压缩 → 状态归档/真删 → 本轮指令 → 历史回收 → 计划重述 → 静态壳 → 轮内清理 → 重复调用/大结果外溢 → 步数/工具限流/重试/HITL（scratch 自动、交付物确认））。线程归档在 `backend/data/thread_archives/`（运行数据、不入库），`/history` 与会话列表合并归档与当前 state。意图识别已下线，行为选择交给模型在 ReAct 循环里按工具说明自行编排；`assistant` 只依赖共享底座，不被底座反向依赖。知识库范围由 Web 每轮注入 `kb_catalog`（含 collection 名，但不进模型可见参数），请求 `kb_id` 只更新默认库；agent 可 `knowledge_list` 发现、`knowledge_search` 指定 `kb_id` 或 `"all"` 跨库，工具只认逻辑 kb_id。`search/` 是知识库检索实现（混合召回 / HyDE / RRF / 精排 / Milvus 访问），只认 `collection_name`。
+- **教材摄入**（`backend/app/engine/ingestion/`）：`prepare → Send(文件) → 并行 parser（md/txt/pdf/docx/pptx/xlsx/html/unknown）→ finalize → chunk → index`。IR 落盘、state 只传路径；索引只认 `kb_id` 决定的 collection，不写业务表。没有 TOC/页码偏移人工中断。聊天附件由 `engine/attachments/` 在首次读取时复用解析器或处理图片、CSV，缓存 IR，不建索引。
 - **观测**（`backend/app/engine/trace/`）：横切两条流水线，回调自动采集每次 LLM 调用与工具执行。
 - **基础设施**（`backend/app/engine/infra/`）：`rag/` 负责嵌入、精排、分词与额度管理。其余模块管理连接与客户端生命周期（Milvus/MinIO 客户端、checkpoint 的 psycopg 池、LLM 供应商门面）；知识库 collection schema、图片/表格资产、MinerU 适配分别在 `ingestion/utils/`，业务表 SQLAlchemy 引擎在 `web/db/postgres.py`。单例通过 `get_client()` 公共访问器使用，`_client` 是实现细节。
-- **检索子包**（`backend/app/engine/assistant/search/`）由 `tools/knowledge.py` 调用，按 `collection_name` 访问知识库，模型调用通过 `infra/rag/` 完成。
+- **检索子包**（`backend/app/engine/assistant/search/`）由 `tools/implementations/knowledge.py` 调用，按 `collection_name` 访问知识库，模型调用通过 `infra/rag/` 完成。
 - **开发探针**（`backend/scripts/`）：`chat_probe`、`parse_graph_dump`、`kb_reconcile` 等临时脚本不进入服务进程导入路径，也不入库。
 - **Web**（`backend/app/web/`）：按层 + 按业务域组织——`api/`、`services/`、`repo/`、`models/`、`exceptions/` 下统一 `{auth,assistant,ingest}/`；`schemas/requests|responses/{auth,assistant,ingest}/` 是第三层；`core/`（安全原语 / FastAPI 依赖 / 生命周期）、`db/`、`utils/` 为共享设施。新增业务实体在对应域包落位：`models/` 共享同一个 `Base`、`repo/` 只做查询/写入、`services/` 管事务与业务规则。应用实例、lifespan 与 uvicorn 启动同在 `app/main.py`（进程唯一入口，`cd backend && uv run python -m app.main`，不要直接执行文件）；`web/api/router.py` 只汇总 auth / assistant / ingest 三个域路由。
 - **Web 与助手边界**：进程组合根是 `app/main.py`，`web` 是 Web 组合层（api → services → repo / `app.engine`）；`app/engine/assistant/events.py` 只产出领域事件，`web/utils/sse.py` 只拼 SSE 帧；`web/api` 不得直接 import 任何 `app.engine` 模块（`tests/test_layering.py` 路径级钉住）。
@@ -73,10 +73,9 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 提示词与消息的排布都是为「从第一条 token 起完全相同」的缓存命中服务的，改动前先想缓存：
 
 - `dynamic_prompt` 的 system prompt **只装全局静态壳**；知识库名 / 任务目标一律由 `record_turn_instruction`（`assistant/middleware/prompt.py`）作为**尾部 SystemMessage 每轮追加一次**（`lc_source="turn_instruction"` 标记，同内容不重复追加）。别把这些塞回 system prompt，也别每次模型调用重贴。
-- **会话压缩分两步：先摘要，再归档后真删**（`middleware/compaction.py` + `middleware/thread_archive.py`，自研件，不用官方 `SummarizationMiddleware`）：超「窗口 × 50%」（窗口默认 50w → 触发线 25w）时 `before_agent` 生成回顾追加进消息流 + 推进水位线 `compacted_upto`；紧随其后的 `StateArchiveMiddleware` 把水位线之前的消息写 `backend/data/thread_archives/`，再 `RemoveMessage` 真删。归档失败就返回 None、保留 state——宁可全量，也不能删了历史却回显不出来。`awrap_model_call` 仍按水位线裁请求视图（兼容旧线程）；轮内 `ContextEditingMiddleware` 只清理旧工具结果、不改 state。三条纪律：①压缩必须排在 `record_turn_instruction` **之前**（否则本轮指令会被折进回顾）；②摘要调用失败/产出为空就返回 None、state 一条不动（官方件会把报错写成回顾再删历史）；③触发读数取 provider 上报的 `usage_metadata.total_tokens`，字符估算（1.3 字符/token + 8k 固定开销）只作兜底且生效时告警——中文内容下 chars/4 会低估约 3 倍。
+- **会话压缩分两步：先摘要，再归档后真删**（`middleware/compaction.py` + `middleware/thread_archive.py`，自研件，不用官方 `SummarizationMiddleware`）：超「窗口 × 90%」（窗口默认 50w → 触发线 45w）时 `before_agent` 生成回顾追加进消息流 + 推进水位线 `compacted_upto`；紧随其后的 `StateArchiveMiddleware` 把水位线之前的消息写 `backend/data/thread_archives/`，再 `RemoveMessage` 真删。归档失败就返回 None、保留 state——宁可全量，也不能删了历史却回显不出来。`awrap_model_call` 仍按水位线裁请求视图（兼容旧线程）；轮内 `ContextBuilderMiddleware` 只清理旧工具结果、不改 state。三条纪律：①压缩必须排在 `record_turn_instruction` **之前**（否则本轮指令会被折进回顾）；②摘要调用失败/产出为空就返回 None、state 一条不动（官方件会把报错写成回顾再删历史）；③触发读数取 provider 上报的 `usage_metadata.total_tokens`，字符估算（1.3 字符/token + 8k 固定开销）只作兜底且生效时告警——中文内容下 chars/4 会低估约 3 倍。
 - 压缩注入的整篇回顾（`lc_source="summarization"`）**不是用户消息**：回显与会话计数一律用 `message_sources.is_summary_message` 排除（标记词表见 `app/engine/core/message_sources.py`，别再抄字面量）。
-- 预算降级的收尾说明是**转瞬即逝**的（不进 checkpoint、不动静态壳）。
-- `safety.wrap_untrusted` 的边界随机串每次包裹新生成并**冻结进文本**；往轮检索原文回收（`assistant/middleware/tool_history.py`）是**一次性、永不回改**的。大工具结果由 `ToolResultOffloadMiddleware` 外溢到任务目录 `tool_results/`，state 只留预览 + `artifact.full_path`；回显优先读 `full_path`，模型侧预览仍重新包边界。
+- `safety.wrap_untrusted` 的边界随机串每次包裹新生成并**冻结进文本**；往轮检索原文回收（`assistant/context/tool_history.py`）只影响模型视图。大工具结果由 `ToolResultOffloadMiddleware` 外溢到任务目录 `tool_results/`，state 只留预览 + `artifact.full_path`；回显优先读 `full_path`，模型侧预览仍重新包边界。
 - 判断缓存是否被打断看 `logs/<日期>/metrics.log` 里每次调用的 `cached` 与 `input_digest`（相邻调用 digest 相同即前缀未变）。
 
 ### 2. 观测单一来源：`app/engine/trace`
@@ -92,11 +91,11 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 
 - **模型能自愈的**（文件不存在、没先读过、old_string 不匹配）→ 返回一句括号指引，不抛异常（不白耗一次重试）。
 - **真故障**（路径越界、检索链路挂）→ 抛异常，交给图上的官方 `ToolRetryMiddleware` 兜成说明文本。
-- 限流/重试等护栏只装在图侧（`assistant/graph.py`），工具文件里不写；**工具清单唯一来源**是 `assistant/tools/__init__.py` 的 `ASSISTANT_TOOLS`。
+- 限流/重试等护栏只装在图侧（`assistant/graph.py`），具体工具放在 `tools/implementations/`，工作区路径与锁统一从 `workspace/` 导入。**工具清单唯一来源**是 `assistant/tools/registry.py` 的 `_SPECS`。
 
 ### 4. 配置与 LLM 供应商
 
-- `app/engine/config/settings.py` 是唯一配置源：pydantic-settings，环境变量名写在 `validation_alias`；各域对象经 `app.engine.config` 扁平导出（`llm_config` / `budget_config` / `trace_config`…），新增变量要同步补 `.env.example`。settings 在 import 时实例化一次，**运行时改值只能 monkeypatch 域对象属性**（测试即此法）。
+- `app/engine/config/settings.py` 是唯一配置源：pydantic-settings，环境变量名写在 `validation_alias`；各域对象经 `app.engine.config` 扁平导出（`llm_config` / `agent_config` / `trace_config`…），新增变量要同步补 `.env.example`。settings 在 import 时实例化一次，**运行时改值只能 monkeypatch 域对象属性**（测试即此法）。
 - `app/engine/infra/llm/llm.py` 是供应商门面：`get_llm_client(provider=...)`、`bind_structured_output(...)`（后者当前仅测试使用，为后续结构化输出预留）。供应商差异（思考开关写法、结构化输出方式）各自关在 `llm_<供应商>.py`，契约是 `NAME / API_KEY_ENV / STRUCTURED_OUTPUT_METHOD / client_kwargs`。
 - 助手主体 `enable_thinking=False`。
 
@@ -106,14 +105,14 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 - 对话图用独立 `assistant` schema（表由 `AsyncPostgresSaver.setup()` 在 lifespan 里创建，连接通过 `search_path` 隔离）；摄入图不挂 checkpointer（产物在 work_dir），启动时不再为它创建连接池/schema，KB 的 `document_count` 由 Web 上传流程维护。
 - 业务表（`auth` / `knowledge`）走 `app/web/db/postgres.py` 的 SQLAlchemy AsyncEngine；表结构由仓库根目录 `sql/init.sql` 管理，应用启动只调用 `init_engine()`，不再在 lifespan 里建表。与 checkpoint 的 `psycopg_pool` 分开（`AsyncPostgresSaver` 只接受 psycopg 池）。
 - `AsyncPostgresSaver` 构造时要求当前线程有运行中的事件循环，所以图和 checkpointer 都在 `app/main.py` 的 lifespan 里 `init_graph`，不能在 import 阶段建。
-- HITL 写盘确认按 `scratch/` / 交付物分级（`middleware/human_review.py`）：只给官方 `HumanInTheLoopMiddleware` 提供 per-tool `when` / `description`，不另写中断协议。`scratch/` 中间稿自动放行；其余写文件、`template_fill`、`artifact_export` 一律确认，说明里带路径、增量与预览。一轮内所有待确认调用打包进**同一个** interrupt，resume 的 decisions 数必须等于挂起调用数（`app/web/services/assistant/chat.py` 的 `_hanging_write_count` 数 `action_requests`）；数错会抛 "Number of human decisions … does not match" 并卡死线程。
+- 文本工具写入 scratch/ 自动放行，其余写入需审批。run_python 每次执行前审批，生成候选后由 publish_python 单独请求发布确认。按当前中断的 action_requests 顺序逐项恢复。
 - 引用卡片：`knowledge_search` 的 artifact 带 `citations`（短 id `ch_`+sha1 前 8 位、完整 chunk_id、kb/位置/页码/摘要），模型在回答句末标 `[ch_xxxxxxxx]`；`done` 从 checkpoint 的**本轮**消息回溯收集（HITL 续跑不重放确认前的工具消息），`/history` 同样从 artifact 回显。别在流里临时累加、也别另建引用登记表。
 - SSE 事件协议（前端契约）：`tool`/`thought`/`token`/`ask_confirm`/`ask_clarify`/`done`/`error`；摄入走任务轮询，没有 SSE。
 
 ### 6. 提示词（`app/engine/assistant/prompts/` 与 `app/engine/assistant/search/prompts/`）
 
 - 提示词是 `.prompt` 文件，经 `load_prompt(name, prompts_dir=...)` 读取，**带 lru_cache**——开发期不会热更新，改完要重启进程。`prompts_dir` 必须显式给出，没有全局默认目录。
-- 助手主体提示词在 `app/engine/assistant/prompts/`（`system` 静态壳 / `turn` 本轮指令 / `summary` 会话回顾 / `budget_exhausted`），统一经 `load_assistant_prompt(name)` 读取；HyDE 提示词随检索能力放在 `assistant/search/prompts/`。`app/engine/prompts/` 已删除。
+- 助手主体提示词在 `app/engine/assistant/prompts/`（`system` 静态壳 / `turn` 本轮指令 / `summary` 会话回顾 / `completion` 完成检查），统一经 `load_assistant_prompt(name)` 读取；HyDE 提示词随检索能力放在 `assistant/search/prompts/`。`app/engine/prompts/` 已删除。
 - 意图行为块已下线：单一静态壳覆盖问答、归纳、计划、出题与资料生成，具体走哪条路由由模型在 ReAct 循环里按工具说明自行决定。
 
 ### 7. 外部内容边界与 artifact 分工（`app/engine/core/safety.py`）
@@ -132,7 +131,7 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 
 ### 9. 文件工具沙箱
 
-`MATERIAL_ROOT = <backend>/assistant`（定义在 `app/engine/core/paths.py`，web 与 engine 共用），目标路径固定为 `assistant/u{user_id}/{task_id}/`；拒绝对路径、`..`、symlink 逃逸；`edit_file` 要求本进程先 `read_file` 过（`_known_files`）。改落盘根只改 `app/engine/core/paths.py` 的常量。
+`MATERIAL_ROOT = <backend>/assistant`（定义在 `app/engine/core/paths.py`，web 与 engine 共用），目标路径固定为 `assistant/u{user_id}/{task_id}/`；拒绝对路径、`..`、symlink 逃逸；`edit_file` 要求会话中有成功读写回执，执行前检查磁盘摘要与回执一致。改落盘根只改 `app/engine/core/paths.py` 的常量。
 
 ### 10. 业务数据归属 Web
 
@@ -148,13 +147,11 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 - 断言写「机制」而非精确耗时（用比较/比例），失败信息用中文说明断的是什么。
 - 需要真实外部环境的一律 `@pytest.mark.integration` 并在缺前置条件时 `pytest.skip`；`tests/web`、`tests/engine` **必须**能无外部服务跑过（`tests/eval` 已随旧评测删除；`backend/scripts/` 是临时探针，不为它保留测试）。
 
-## 文档现状（部分陈旧，别照抄）
+## 文档入口
 
-- `docs/image-caption-design.md`：承诺的「缺 `full_captioned.md` 时回退 `full.md`」**未实现**（缺富化副本的章节直接跳过）。
-- `docs/image-chunk-offset-mismatch.md`：图片偏移部分**已修**（Plan A），「非首个子块的代码块丢失」仍是未修项。
-- `docs/java-gateway-design.md` 是**设计中**（未实现）的方案；其中 JWT 只属于未来网关内部令牌，当前 Python 只有浏览器 session。
-- `docs/general-knowledge-base-design.md` 是通用知识库设计稿；PG 用户/服务端 session、KB 元数据（`knowledge` schema + `/knowledge-bases`）与助手单库检索（`kb_id → collection`）**已落地**，IR / 策略路由 / 父子块部分未实现。
-- `docs/ragas-retrieval-eval-design.md` 和 `docs/eval-dataset-schema.md` 保留了历史评测设计。旧评测包已删除，题集待重建。
+- [Agent 审计与优化计划](docs/agent-phase-2.md)涵盖端到端场景、审批恢复和长对话回归。
+- [知识库评测集](backend/app/engine/eval/README.md)包含 594 道检索题，评测时给定库范围，不覆盖 Agent 选库和答案生成。
+- [沙箱验证](docs/workspace-sandbox.md)和 [Agent CLI](backend/app/agent/README.md)记录本机复现方式。
 
 ## 仓库边界
 
@@ -162,6 +159,6 @@ npm run build                                  # vue-tsc 类型检查 + Vite 构
 
 以下本地运行数据**不入库**（见 `.gitignore`），改它们不会进 commit：`backend/data/`（评测集与结果）、`backend/textbooks/`、`backend/assistant/`（助手产物）、`backend/uploads/`（知识库上传暂存与摄入产物）、`backend/logs/`、`backend/scripts/`（一次性评测集构建工具）、`docker/data/`（容器数据；实际部署在仓库外 `/home/ypw/docker/mosaic/data/`）。
 
-`backend/mcp/milvus.py` 是给开发期用的只读 Milvus MCP 服务器（查集合元数据与数据），不参与运行时。
+联网搜索使用 DeepSeek 独立 Search API，与对话供应商分开。Web 和 CLI 共用工具注册表与搜索开关。
 
 可选容器化：`backend/Dockerfile`（CPU 镜像，模型目录运行时挂载）+ `docker/` compose 的 `app` profile；默认 `docker compose up -d` 仍只起中间件。

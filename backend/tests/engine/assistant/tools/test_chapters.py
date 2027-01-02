@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app.engine.assistant.tools import knowledge
+from app.engine.assistant.tools.implementations import knowledge
 
 _KB = {"kb_id": "kb_c", "name": "C语言程序设计", "collection_name": "tb_c", "document_count": 3}
 

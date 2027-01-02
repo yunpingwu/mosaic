@@ -19,7 +19,7 @@ memory_config = settings.memory
 rate_limit_config = settings.rate_limit
 web_search_config = settings.web_search
 rerank_config = settings.rerank
-budget_config = settings.budget
+agent_config = settings.agent
 trace_config = settings.trace
 
 
@@ -49,7 +49,7 @@ __all__ = [
     "rate_limit_config",
     "web_search_config",
     "rerank_config",
-    "budget_config",
+    "agent_config",
     "trace_config",
     "current_context_window",
 ]

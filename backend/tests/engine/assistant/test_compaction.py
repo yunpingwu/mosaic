@@ -21,7 +21,7 @@ from app.engine.assistant.middleware.compaction import (
 )
 from app.engine.core.message_sources import SUMMARY_SOURCE
 
-# 测试用的窗口与内容规模：触发线 = 40_000 × 0.5 = 20_000，而字符估算含 8000 的固定开销
+# 测试用的窗口与内容规模：触发线 = 22_223 × 0.9 = 20_000，而字符估算含 8000 的固定开销
 # （静态壳 + 工具 schema，实测口径），所以「过线」必须靠实打实的长回答，不能靠小消息堆轮数
 _THRESHOLD = 20_000
 _LONG_ANSWER_CHARS = 9_000
@@ -55,7 +55,7 @@ def _turn(index: int, answer_chars: int = _LONG_ANSWER_CHARS) -> list:
 def _middleware(**kwargs) -> HistoryCompactionMiddleware:
     """压缩中间件（假摘要器 + 低窗口）：只换被注入的模型与窗口，逻辑全走生产代码。"""
     kwargs.setdefault("llm", _ScriptedSummarizer())
-    kwargs.setdefault("context_window", _THRESHOLD * 2)  # trigger_ratio 默认 0.5 → 阈值 = _THRESHOLD
+    kwargs.setdefault("context_window", 22_223)  # 90% 对应 20,000
     return HistoryCompactionMiddleware(**kwargs)
 
 
@@ -358,3 +358,52 @@ def test_archive_removes_bookmark_but_latest_summary_stays_first() -> None:
     remaining = [*_turn(3), old, messages[-1], summary]
     assert view_messages(remaining, update["compacted_upto"]) == [summary, *_turn(3), messages[-1]]
     assert view_messages(remaining, "unrelated") == remaining
+
+
+def test_long_summary_alone_never_gets_resummarized():
+    summary = HumanMessage(id="s", content="回顾" * 10000, additional_kwargs={"lc_source": SUMMARY_SOURCE})
+    messages = [summary, *_turn(1), HumanMessage(id="h2", content="新问题")]
+    assert asyncio.run(_middleware().abefore_agent({"messages": messages}, None)) is None
+
+
+def test_summary_excludes_expired_turn_context():
+    from app.engine.core.message_sources import TURN_INSTRUCTION_SOURCE
+
+    class Recorder:
+        async def ainvoke(self, prompt):
+            assert "用户原话" in prompt and "过期画像" not in prompt
+            return AIMessage("已概括")
+
+    history = [HumanMessage("用户原话"), SystemMessage("过期画像", additional_kwargs={"lc_source": TURN_INSTRUCTION_SOURCE})]
+    assert asyncio.run(_middleware(llm=Recorder())._summarize(history, "范围")) == "已概括"
+
+
+def test_window_threshold_is_per_turn_and_capped_by_server():
+    mw = _middleware(context_window=100000)
+    assert mw._trigger([AIMessage("短")]) is None
+    assert mw._window({"context_window": 200000}) == 100000
+    assert mw._window({"context_window": 32000}) == 32000
+    for total in (89999, 90000):
+        message = AIMessage("回答", usage_metadata={"input_tokens": total - 1, "output_tokens": 1, "total_tokens": total})
+        assert bool(mw._trigger([message])) == (total == 90000)
+
+
+def test_segment_failure_keeps_all_original_messages():
+    class Recorder:
+        count = 0
+
+        async def ainvoke(self, prompt):
+            self.count += 1
+            assert len(prompt) < 20000
+            if self.count == 2:
+                raise RuntimeError("分段失败")
+            return AIMessage("一部分")
+
+    model = Recorder()
+    messages = [*_turn(1, 40000), *_turn(2), *_turn(3)]
+    before = [m.model_dump() for m in messages]
+    mw = _middleware(llm=model, context_window=100000)
+    assert asyncio.run(mw.abefore_agent({"messages": messages}, None)) is None
+    assert model.count == 0
+    assert asyncio.run(mw.abefore_agent({"messages": messages,"context_window":20000}, None)) is None
+    assert model.count == 2 and [m.model_dump() for m in messages] == before

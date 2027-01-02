@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.engine.assistant.turn_artifacts import artifact_refs_from_tool
+from app.engine.assistant.turns.results import collect_artifacts, collect_citations
 from app.engine.core import thread_archive
 from app.engine.core.message_sources import is_summary_message
 from app.engine.core.safety import strip_boundary
@@ -73,11 +73,7 @@ def build_history(messages: list) -> list[dict]:
     """
     items: list[dict] = []
     pending_steps: list[dict] = []
-    pending_citations: list[dict] = []
-    seen_citations: set[str] = set()
-    pending_artifacts: list[dict] = []
-    seen_artifacts: set[str] = set()
-    tool_calls: dict[str, dict] = {}
+    turn = []
     for m in messages:
         if is_summary_message(m):
             continue
@@ -85,11 +81,7 @@ def build_history(messages: list) -> list[dict]:
             items.append({"role": "user", "content": str(m.content)})
             # 新一轮开始：上一轮若停在中断（没有最终回答），其步骤/引用/产物不能串到本轮回答上
             pending_steps = []
-            pending_citations = []
-            seen_citations = set()
-            pending_artifacts = []
-            seen_artifacts = set()
-            tool_calls = {}
+            turn = []
         elif m.type == "ai":
             reasoning = getattr(m, "reasoning_content", None)
             if not reasoning:
@@ -97,28 +89,22 @@ def build_history(messages: list) -> list[dict]:
             # 带 tool_calls 的中间回合：推理也进时间线（穿插在工具结果之前）
             if reasoning:
                 pending_steps.append({"type": "thought", "content": str(reasoning)})
-            calls = getattr(m, "tool_calls", None)
-            for call in calls or []:
-                if isinstance(call, dict) and call.get("id"):
-                    tool_calls[str(call["id"])] = call
-            if calls:
+            if getattr(m, "tool_calls", None):
+                turn.append(m)
                 continue  # 中间的工具调用回合，不单独展示
             items.append(
                 {
                     "role": "assistant",
                     "content": str(m.content),
                     "steps": pending_steps[:],
-                    "citations": pending_citations[:],
-                    "artifacts": pending_artifacts[:],
+                    "citations": collect_citations(turn),
+                    "artifacts": collect_artifacts(turn),
                 }
             )
             pending_steps = []
-            pending_citations = []
-            seen_citations = set()
-            pending_artifacts = []
-            seen_artifacts = set()
-            tool_calls = {}
+            turn = []
         elif m.type == "tool":
+            turn.append(m)
             tm_name = getattr(m, "name", None)
             if tm_name:
                 artifact = getattr(m, "artifact", None) or {}
@@ -131,18 +117,6 @@ def build_history(messages: list) -> list[dict]:
                     except OSError:
                         pass
                 pending_steps.append({"type": "tool", "name": tm_name, "content": str(content), "outcome": tool_outcome(m)})
-                for citation in artifact.get("citations") or ():
-                    if not isinstance(citation, dict):
-                        continue
-                    cid = str(citation.get("id") or "")
-                    if not cid or cid in seen_citations:
-                        continue
-                    seen_citations.add(cid)
-                    pending_citations.append(citation)
-                for ref in artifact_refs_from_tool(m, tool_calls.get(str(getattr(m, "tool_call_id", "") or ""))):
-                    if ref["rel_path"] not in seen_artifacts:
-                        seen_artifacts.add(ref["rel_path"])
-                        pending_artifacts.append(ref)
     return items
 
 
@@ -154,6 +128,7 @@ async def history(session_id: str, user_id: int) -> dict:
         "messages": build_history(_merged_messages(user_id, session_id, values)),
         "kb_id": values.get("kb_id"),
         "kb_name": values.get("kb_name"),
+        "web_search_enabled": values.get("web_search_enabled", True) is not False,
         "memory_enabled": values.get("memory_enabled", True) is not False,
     }
 

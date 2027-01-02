@@ -1,4 +1,4 @@
-"""LLM 与工具调用的自动采集：回调处理器、工具观测上下文与成本折算。
+"""LLM 与工具调用的自动采集：回调处理器与工具观测上下文。
 
 回调以 ``run_inline=True`` 执行（ContextVar 要传进工具体），只能做轻活、不能塞 I/O。
 """
@@ -13,7 +13,6 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import ToolMessage
 from langchain_core.tracers.context import register_configure_hook
 
-from app.engine.config import budget_config
 from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace.composition import measure
 from app.engine.trace.entities import LLMStep, ToolStep
@@ -293,29 +292,3 @@ def detach_handler() -> None:
 def get_handler() -> LLMMetricsCallbackHandler | None:
     """返回当前上下文的计数器；未挂载时返回 None。"""
     return _cb_var.get()
-
-
-# ── 成本口径（预算护栏与落盘共用同一折算，单一来源）────────────────
-
-
-def weighted_cost(input_tokens: int, cached_tokens: int, output_tokens: int) -> float:
-    """把一次/一段调用折算成加权 token 成本：未命中输入×1 + 命中输入×折扣 + 输出×权重。
-
-    ``cached_tokens`` 是 ``input_tokens`` 的子集（命中部分仍计费、只是打折），
-    折扣与输出权重取自 ``budget_config``（BUDGET_CACHE_WEIGHT / BUDGET_OUTPUT_WEIGHT）。
-    与服务端 total_tokens 的口径不同：后者不含缓存折扣，直接拿它估成本会偏高。
-    """
-    uncached = max(input_tokens - cached_tokens, 0)
-    return (
-        uncached
-        + cached_tokens * budget_config.cache_weight
-        + output_tokens * budget_config.output_weight
-    )
-
-
-def current_weighted_cost() -> float:
-    """当前请求已发生的加权成本（读上下文计数器的累计聚合）；未挂观测时返回 0.0。"""
-    handler = get_handler()
-    if handler is None:
-        return 0.0
-    return weighted_cost(handler.input_tokens, handler.cached_tokens, handler.output_tokens)

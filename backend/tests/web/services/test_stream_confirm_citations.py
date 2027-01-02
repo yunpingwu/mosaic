@@ -132,3 +132,18 @@ def test_ask_confirm_carries_action_cards_without_full_content(monkeypatch) -> N
     assert confirm["actions"][0]["args"] == {"filename": "artifacts/报告.md"}
     assert "整篇正文" not in str(confirm), "确认事件泄漏了完整文件正文"
     assert "artifacts/报告.md" in confirm["actions"][0]["description"]
+
+
+def test_citations_keep_order_and_latest_metadata_after_refresh(monkeypatch):
+    from app.web.services.assistant.read_models import build_history
+
+    messages = [
+        HumanMessage("比较"),
+        ToolMessage("1", name="knowledge_search", tool_call_id="1", artifact={"citations": [_citation("a"), _citation("b")]}),
+        ToolMessage("2", name="knowledge_search", tool_call_id="2", artifact={"citations": [dict(_citation("a"), snippet="更新")]}),
+        AIMessage("完成"),
+    ]
+    expected = [dict(_citation("a"), snippet="更新"), _citation("b")]
+    assert build_history(messages)[-1]["citations"] == expected
+    events = _run(monkeypatch, SimpleNamespace(values={"messages": messages}, next=None))
+    assert events[-1]["citations"] == expected

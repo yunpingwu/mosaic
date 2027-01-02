@@ -72,17 +72,19 @@ def test_load_cases_checks_gold(tmp_path, monkeypatch):
 
 
 def test_cross_kb_ranking(monkeypatch):
+    from app.engine.assistant.search import retrieval
+
     calls = []
 
-    async def search(collection, vec, query, limit):
+    async def search(collection, vec, query, limit, **kwargs):
         calls.append((collection, query, limit))
         return [{"id": collection + str(i), "entity": {"text": str(i)}} for i in range(2)]
 
     async def rank(query, hits, k):
         return hits[::-1][:k]
 
-    monkeypatch.setattr(run, "search_hybrid_in_collection", search)
-    monkeypatch.setattr(run, "_enrich_hits_with_section_codes", lambda _, hits: hits)
+    monkeypatch.setattr(retrieval, "search_hybrid_in_collection", search)
+    monkeypatch.setattr(retrieval, "_enrich_hits_with_section_codes", lambda _, hits: hits)
     monkeypatch.setattr(run, "arerank_hits", rank)
     manifest = {key: dict(kb_id=key, kb_name=key, collection_name=key) for key in ("a", "b")}
     q = dict(question="query", kb_keys=list(manifest), gold_chunk_ids=["a0", "b1"])

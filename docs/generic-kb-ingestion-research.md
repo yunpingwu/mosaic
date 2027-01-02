@@ -1,7 +1,6 @@
 # 通用知识库摄入与切分策略调研
 
 > 状态：调研稿 + 第一阶段落地记录（2026-11-22）
-> 关联：`docs/general-knowledge-base-design.md`（IR / StrategyRouter / CompositeChunker / KB 的详细设计）
 > 范围：不限教材的通用文档摄入；重点回答「目录、标题、固定、语义等切分策略如何选、如何路由、如何评测」。
 > 证据口径：标注【实证】【厂商】【社区】【工程】；厂商自评与学术评测分开看，社区小样本结论只当信号。
 
@@ -186,8 +185,6 @@ Milvus schema 14 个字段与 `index.py` 的 `_row()` 一一对应，dense 1024 
 - 没有 KB 状态机（active/indexing/failed）与删除对账的自动定时任务；对账靠
   `tools.kb_reconcile` 手动执行。
 - `document_count` 每次任务结束后分批 query Milvus 的 doc_id 去重；KB 很大时要换增量计数或专用计数表。
-- 文档 `docs/general-knowledge-base-design.md` 的 KB/version/IR 部分仍可作目标设计，但节点名与流程
-  以本节为准；旧 `docs/image-caption-design.md`、`docs/image-chunk-offset-mismatch.md` 的说明未复核。
 - 前端只保留新 KB 逻辑：没有旧教材映射、localStorage 或匿名回退；旧 `/list` 后端路由仍在，
   但新前端不再调用，检索切换后删除。
 
@@ -253,7 +250,7 @@ load_textbook → split_contents（切前 30 页找目录）
 - **摄入侧**：PDF / 印刷目录 / `##` / 字符数。
 - **检索侧**：`textbook_name` / `chapter` / `section` / 单教材 collection。
 
-只改摄入，新文档进得来但查不了；只改检索，没有可检索的通用 chunk。`docs/general-knowledge-base-design.md` 的 IR + Parser/Chunker 节点契约 + KB 模型正是解这两个绑定。
+只改摄入，新文档进得来但查不了；只改检索，没有可检索的通用 chunk。摄入与检索需要共用文档结构、切分结果和知识库标识。
 
 ---
 

@@ -152,7 +152,7 @@ async function consumeSSE(resp: Response, handlers: StreamHandlers): Promise<voi
  * @param handlers 事件回调：token 增量 / done(含 session_id) / error
  * @param resume 回应当前中断的审批或澄清
  * @param model 可选：自定义模型配置；缺省走服务端默认模型
- * @param temporary 可选：临时会话，不读也不写长期记忆；首轮后由 thread 锁定
+ * @param options 本轮的临时会话与联网搜索设置
  * @param signal 可选：切换会话/卸载时中止当前 SSE 流
  */
 export async function streamChat(
@@ -160,9 +160,9 @@ export async function streamChat(
   query: string,
   sessionId: string | undefined,
   handlers: StreamHandlers,
-  resume?: { interrupt_id: string } & ({ decision: 'approve' | 'reject' } | { clarify_answers: ClarifyAnswer[] }),
+  resume?: { interrupt_id: string } & ({ decisions: ('approve' | 'reject')[] } | { clarify_answers: ClarifyAnswer[] }),
   model?: ModelConfig,
-  temporary?: boolean,
+  options: { temporary: boolean; web_search_enabled: boolean } = { temporary: false, web_search_enabled: true },
   signal?: AbortSignal,
 ): Promise<void> {
   const resp = await fetchWithSession(`${API_BASE_URL}/assistant/chat`, {
@@ -174,8 +174,8 @@ export async function streamChat(
       query,
       session_id: sessionId,
       ...resume,
-      ...(temporary ? { temporary: true } : {}),
-      ...(model ? { model: model.model, base_url: model.base_url, api_key: model.api_key } : {}),
+      ...options,
+      ...(model ? { model: model.model, context_window: model.context_window, base_url: model.base_url, api_key: model.api_key } : {}),
     }),
   })
   if (!resp.ok || !resp.body) {
@@ -358,18 +358,16 @@ export interface AttachmentInfo {
   session_id: string
   filename: string
   kind: string
-  status: 'parsing' | 'ready' | 'failed'
+  status: 'uploaded' | 'parsing' | 'ready' | 'failed'
   pages: number | null
-  ir_path: string | null
-  source_path: string
   error: string | null
   size: number
   created_at: string
 }
 
 /**
- * 上传会话附件并启动后台解析（POST /assistant/attachments）。
- * 返回最终使用的 session_id 与附件状态；解析完成与否由列表轮询确认。
+ * 上传会话附件（POST /assistant/attachments）。
+ * 返回最终使用的 session_id 与附件状态。
  */
 export async function uploadAttachment(
   sessionId: string,

@@ -57,12 +57,7 @@ def test_hitl_auto_approves_scratch_and_confirms_deliverables(monkeypatch) -> No
     assert write_config["when"](scratch) is False, "scratch 中间稿仍会打断用户"
     assert write_config["when"](deliverable) is True, "交付物写盘没有进入人工确认"
 
-    for name in ("template_fill", "artifact_export", "deck_create", "document_create", "workbook_create"):
-        assert name in hitl.interrupt_on, f"{name} 缺少人工确认"
-        eligible = hitl.interrupt_on[name]["when"]
-        assert not eligible(SimpleNamespace(state={}, tool_call={"name": name}))
-        assert eligible(SimpleNamespace(state=state, tool_call={"name": name})) == (name == "artifact_export")
-    assert "image_import" not in hitl.interrupt_on, "图片导入只写中间资产 assets/，不应每次打断用户"
+    assert set(hitl.interrupt_on) == {"write_file", "edit_file", "append_file", "run_python"}
 
 
 def test_intent_node_is_gone(monkeypatch) -> None:
@@ -172,7 +167,8 @@ def test_turn_instruction_recorded_into_state_once() -> None:
     added = update["messages"]
     assert len(added) == 1 and isinstance(added[0], SystemMessage), added
     content = added[0].content
-    assert "## 任务目标" in content and "本轮问题" in content
+    assert "## 任务目标" in content and "本轮问题" not in content
+    assert sum("本轮问题" in msg.content for msg in [*state["messages"], *added]) == 1
     assert "当前知识库：《T》" in content
     assert added[0].additional_kwargs.get("lc_source") == "turn_instruction", "需可识别，供过滤与去重"
 
@@ -208,3 +204,34 @@ def test_retired_tools_are_not_registered(monkeypatch) -> None:
     names = [getattr(t, "name", None) for t in captured["tools"]]
     assert {"read_chunk", "write_todos"}.isdisjoint(names)
     assert "knowledge_search" in names and "knowledge_list" in names and "knowledge_outline" in names
+
+
+def test_scope_with_catalog_and_no_default_provides_exact_ids():
+    catalog = [dict(name="甲库", kb_id="kb_a", collection_name="private_collection")]
+    text = prompt_middleware._render_turn_instruction({"kb_catalog": catalog})
+    assert "甲库" in text and "kb_a" in text
+    assert "不检索本地资料" not in text and "private_collection" not in text
+    text = prompt_middleware._render_turn_instruction({"kb_catalog": catalog * 6})
+    assert "knowledge_list" in text and "private_collection" not in text
+
+
+def test_catalog_is_independent_of_user_wording():
+    catalog = [dict(name=k, kb_id=str(i)) for i, k in enumerate(("甲库", "乙库", "丙库"))]
+    instructions = set()
+    for query in ("查官网公告", "跨库查询", "按甲库和乙库分别给出依据", "不要查官网"):
+        state = dict(kb_catalog=catalog, requirement=query, messages=[HumanMessage(query)])
+        text = prompt_middleware._render_turn_instruction(state)
+        assert all(item["name"] in text for item in catalog)
+        instructions.add(tuple(line for line in text.splitlines() if not line.startswith("当前时间：")))
+    assert len(instructions) == 1
+
+
+def test_multi_attachment_manifest_excludes_local_paths_and_body():
+    refs = [
+        dict(attachment_id="att_a", filename="报表.xlsx", status="ready", kind="xlsx",
+             source_path="/private/report.xlsx", ir_path="/private/ir.json"),
+        dict(attachment_id="att_b", filename="说明.pdf", status="failed", kind="pdf", error="/private/error"),
+    ]
+    text = prompt_middleware._render_turn_instruction({"attachments":refs})
+    assert all(item in text for item in ("报表.xlsx","att_a","说明.pdf","att_b","failed"))
+    assert "/private" not in text

@@ -118,6 +118,7 @@ export interface HistoryResponse {
   kb_name: string | null
   /** 临时会话：历史回显时同步锁定记忆开关 */
   memory_enabled?: boolean
+  web_search_enabled?: boolean
 }
 
 /** 公开分享页中的一轮问答（一问一答为最小快照单元） */
@@ -182,6 +183,7 @@ export interface HistoryMessage {
 
 /** 对话模型配置（用户本地偏好）：切换/新增模型用，随 /assistant/chat 请求传给后端 */
 export interface ModelConfig {
+  context_window?: number
   /** 本地唯一 id（uuid） */
   id: string
   /** 展示名（用户起名，如「DeepSeek 主力」） */

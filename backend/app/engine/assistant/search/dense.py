@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from app.engine.assistant.search.store import escape_expr_value, hybrid_search
 from app.engine.infra.rag import agenerate_embeddings
 from app.engine.trace import stage
@@ -32,7 +34,8 @@ async def search_hybrid_in_collection(
     实际存在的字段（KB 与旧评测数据的字段集不同）。
     """
     with stage("milvus_search_ms"):
-        return hybrid_search(
+        return await asyncio.to_thread(
+            hybrid_search,
             dense_vec,
             query_text,
             collection_name,

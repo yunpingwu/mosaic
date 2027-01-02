@@ -14,9 +14,9 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 import app.engine.assistant.graph as graph_mod
-import app.engine.assistant.tools.knowledge as knowledge_mod
+import app.engine.assistant.search.retrieval as knowledge_mod
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.tools import knowledge_search
+from app.engine.assistant.tools.implementations.knowledge import knowledge_search
 
 
 class _FakeLLM:
@@ -93,22 +93,13 @@ def test_tool_rails_are_wired(tool_rails) -> None:
     """装配：两个检索工具各有按轮上限；失败兜底走官方重试（先重试一次，耗尽回说明）。"""
     limits = {m.tool_name: m.run_limit for m in tool_rails if isinstance(m, ToolCallLimitMiddleware)}
     assert limits == {
-        "knowledge_search": 6,
-        "load_skill": 3,
+        "knowledge_search": 16,
+        "load_skill": 6,
         "save_memory": 5,
-        "recall_memory": 5,
-        "web_search": 2,
-        "web_fetch": 2,
-        "attachment_read": 8,
-        "template_inspect": 5,
-        "template_fill": 3,
-        "artifact_export": 5,
-        "deck_create": 3,
-        "artifact_read": 8,
-        "artifact_edit": 3,
-        "document_create": 3,
-        "workbook_create": 3,
-        "image_import": 12,
+        "recall_memory": 10,
+        "web_search": 8,
+        "web_fetch": 12,
+        "attachment_read": 20,
     }
 
     retry = next(m for m in tool_rails if isinstance(m, ToolRetryMiddleware))
@@ -143,10 +134,10 @@ def test_tool_call_limit_blocks_excess_calls(tool_rails, monkeypatch) -> None:
     monkeypatch.setattr(knowledge_mod, "search_by_query_in_collection", _hits)
     monkeypatch.setattr(knowledge_mod, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
-    results = _run_tools(tool_rails, _calls(*["knowledge_search"] * 7))
+    results = _run_tools(tool_rails, _calls(*["knowledge_search"] * 17))
 
-    assert len(results) == 7
-    assert calls["n"] == 6, f"上限之外的调用不该执行: {calls['n']}"
+    assert len(results) == 17
+    assert calls["n"] == 16, f"上限之外的调用不该执行: {calls['n']}"
     blocked = [m for m in results if "Tool call limit exceeded" in m.content]
     assert len(blocked) == 1 and "knowledge_search" in blocked[0].content
 

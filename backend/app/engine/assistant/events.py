@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -15,10 +14,9 @@ from typing import Any
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command, Interrupt
 
-from app.engine.assistant.tools.policy import write_target
-from app.engine.assistant.turn_artifacts import artifact_refs_from_tool, collect_artifacts, current_turn_messages
-from app.engine.core import logger
-from app.engine.core.message_sources import is_summary_message
+from app.engine.assistant.tools.human_review import write_target
+from app.engine.assistant.turns.messages import current_turn_messages
+from app.engine.assistant.turns.results import artifact_refs_from_tool, collect_artifacts, collect_citations
 from app.engine.core.safety import strip_boundary
 from app.engine.core.tool_outcome import tool_outcome
 from app.engine.trace import get_metrics, mark_stage
@@ -112,11 +110,6 @@ async def stream_assistant(
 
     # 检测是否停留在中断（HumanInTheLoop 写盘确认 / 澄清反问），按类型分发事件
     snapshot = await graph.aget_state(config)
-    # 调试：多轮交互消息的全量结构仅输出到控制台（不推送前端、不落盘）
-    logger.info(
-        f"消息结构(session {session_id}): "
-        f"{json.dumps(_dump_messages((snapshot.values or {}).get('messages', [])), ensure_ascii=False)}"
-    )
     # 停在中断（next 非空且 tasks 带 interrupts）→ 等确认/作答；否则正常收尾
     if intr := pending_interrupt(snapshot):
         interrupt_value = intr.value
@@ -156,7 +149,7 @@ async def stream_assistant(
             done_event["answer_content"] = turn[-1].text
             if metrics is not None:
                 metrics.answer_content = turn[-1].text
-        done_event["citations"] = _turn_citations(messages)
+        done_event["citations"] = collect_citations(turn)
         done_event["artifacts"] = collect_artifacts(turn)
         for message in turn:
             if getattr(message, "name", None) == "run_python":
@@ -182,9 +175,6 @@ _REVIEW_ARG_KEYS: dict[str, tuple[str, ...]] = {
     "write_file": ("filename",),
     "append_file": ("filename",),
     "edit_file": ("filename", "replace_all"),
-    "artifact_edit": ("filename",),
-    "template_fill": ("attachment_id", "output_name"),
-    "artifact_export": ("source", "format", "output_name"),
 }
 
 
@@ -199,7 +189,7 @@ def _public_review_actions(interrupt_value: dict | None, state: dict) -> list[di
         keys = _REVIEW_ARG_KEYS.get(name, ())
         brief = {key: args.get(key) for key in keys if args.get(key) not in (None, "")}
         if name and (target := write_target(request, state)):
-            brief["filename" if "filename" in keys else "output_name"] = target.as_posix()
+            brief["filename"] = target.as_posix()
         actions.append(
             {
                 "name": name,
@@ -208,54 +198,3 @@ def _public_review_actions(interrupt_value: dict | None, state: dict) -> list[di
             }
         )
     return actions
-
-
-def _turn_citations(messages: list) -> list[dict]:
-    """取本轮（最后一条用户消息之后）工具 artifact 里的引用来源，按首次出现排序。
-
-    从末尾回溯到本轮用户消息为止；压缩注入的摘要回顾不算轮边界。同一片段多次检索
-    只保留一条（以最后一次命中的元数据为准），避免确认前后重复检索把卡片刷屏。
-    """
-    citations: list[dict] = []
-    seen: set[str] = set()
-    for message in reversed(messages):
-        if message.type == "human" and not is_summary_message(message):
-            break
-        if message.type != "tool":
-            continue
-        artifact = getattr(message, "artifact", None) or {}
-        for citation in artifact.get("citations") or ():
-            if not isinstance(citation, dict):
-                continue
-            cid = str(citation.get("id") or "")
-            if not cid or cid in seen:
-                continue
-            seen.add(cid)
-            citations.append(citation)
-    citations.reverse()
-    return citations
-
-
-def _dump_messages(messages: list) -> list[dict]:
-    """把线程消息抽成可读结构（type/content/tool_calls 等），供调试查看。"""
-    out: list[dict] = []
-    for m in messages:
-        item: dict = {"type": m.type, "content": str(m.content)}
-        reasoning = getattr(m, "reasoning_content", None)
-        if not reasoning:
-            reasoning = (getattr(m, "additional_kwargs", {}) or {}).get("reasoning_content")
-        if reasoning:
-            item["reasoning_content"] = str(reasoning)
-        tool_calls = getattr(m, "tool_calls", None)
-        if tool_calls:
-            item["tool_calls"] = [
-                {"name": tc.get("name"), "args": tc.get("args"), "id": tc.get("id")} for tc in tool_calls
-            ]
-        tool_call_id = getattr(m, "tool_call_id", None)
-        if tool_call_id:
-            item["tool_call_id"] = tool_call_id
-        name = getattr(m, "name", None)
-        if name:
-            item["name"] = name
-        out.append(item)
-    return out

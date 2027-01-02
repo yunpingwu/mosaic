@@ -7,13 +7,15 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from app.engine.assistant.sandbox import runner
-from app.engine.assistant.tools import files
-from app.engine.assistant.turn_artifacts import collect_artifacts
-from app.engine.assistant.workspace.changes import publish_new, resolve, task_root
+from app.engine.assistant.tools.implementations import files
+from app.engine.assistant.turns.results import collect_artifacts
+from app.engine.assistant.workspace import paths
+from app.engine.assistant.workspace.changes import publish_new
+from app.engine.assistant.workspace.paths import resolve, task_root
 
 
 def test_text_writes(tmp_path, monkeypatch):
-    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
 
     def invoke(tool, **args):
         return asyncio.run(
@@ -27,9 +29,11 @@ def test_text_writes(tmp_path, monkeypatch):
     assert first.artifact["sha256"] == hashlib.sha256(b"first").hexdigest()
     again = invoke(files.write_file, content="first")
     assert again.artifact["change"] == "unchanged" and not collect_artifacts([again])
-    for updated in [invoke(files.append_file, content="!"), invoke(files.edit_file, old_string="!", new_string="?")]:
+    appended = invoke(files.append_file, content="!")
+    edited = invoke(files.edit_file, old_string="!", new_string="?", messages=[appended])
+    for updated in [appended, edited]:
         assert updated.artifact["change"] == "modified" and updated.artifact["size"] == 6
-    assert not collect_artifacts([invoke(files.edit_file, old_string="missing", new_string="?")])
+    assert not collect_artifacts([invoke(files.edit_file, old_string="missing", new_string="?", messages=[edited])])
 
 
 def test_batch_and_legacy_rejections(tmp_path):
@@ -50,13 +54,13 @@ def test_batch_and_legacy_rejections(tmp_path):
 
 @pytest.mark.parametrize("name", ["../other/secrets", "/a", ".artifacts/test.json", "a/../../b", "link/file"])
 def test_paths(tmp_path, name):
-    root = task_root(tmp_path, "test", "a")
+    root = task_root("test", "a", base=tmp_path)
     root.mkdir(parents=True)
     (root / "link").symlink_to(tmp_path)
     with pytest.raises(ValueError):
         resolve(root, name)
     with pytest.raises(ValueError):
-        task_root(tmp_path, "test", "../a")
+        task_root("test", "../a", base=tmp_path)
 
 
 @pytest.mark.parametrize("name", ["scratch/x", "tool_results/x", "assets/image", "a.tmp", ".ARTIFACTS/y"])
@@ -69,15 +73,24 @@ def test_stage_is_bounded(tmp_path):
     stage = tmp_path / "stage"
     stage.mkdir()
     with (tmp_path / "huge").open("wb") as stream:
-        stream.truncate(10 * runner.MIB + 1)
-    with pytest.raises(ValueError, match="10 MiB"):
+        stream.truncate(64 * runner.MIB + 1)
+    with pytest.raises(ValueError, match="64 MiB"):
         runner._stage(tmp_path, stage, "", {"data": "huge"})
     for outputs in [("a", "a"), ("../x",), ("a", "b", "c", "d", "e", "f"), ("--help",)]:
         with pytest.raises(ValueError):
             runner.run_python(tmp_path, "", outputs=outputs)
 
 
-@pytest.mark.parametrize("bad", [b"{}", b'{"code":0,"sizes":[50]}\nx', b'{"code":1,"sizes":[1]}\na', b'{"code":0,"sizes":[-1]}\n'])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"{}",
+        b'{"code":0,"sizes":[1]}\nx',
+        b'{"protocol":2,"code":0,"sizes":[50]}\nx',
+        b'{"protocol":2,"code":1,"sizes":[1]}\na',
+        b'{"protocol":2,"code":0,"sizes":[-1]}\n',
+    ],
+)
 def test_invalid_result(bad):
     with pytest.raises(ValueError):
         runner._unpack(bad, ("a",))
@@ -104,7 +117,7 @@ def test_recovery_only_removes_owned_job(tmp_path, monkeypatch):
 def test_empty_receipt_is_a_failed_tool_not_a_successful_write(tmp_path, monkeypatch):
     from app.engine.trace.llm_usage import LLMMetricsCallbackHandler
 
-    monkeypatch.setattr(files, "MATERIAL_ROOT", tmp_path)
+    monkeypatch.setattr(paths, "MATERIAL_ROOT", tmp_path)
     trace = LLMMetricsCallbackHandler()
 
     def call(tool, filename, **args):

@@ -6,8 +6,6 @@ import pytest
 from openpyxl import Workbook as ExcelWorkbook
 
 from app.engine.assistant.exporters.errors import ExportError
-from app.engine.assistant.exporters.models import Workbook
-from app.engine.assistant.exporters.workbook import render_workbook
 from app.web.exceptions.assistant import ArtifactPreviewUnavailable
 from app.web.services.assistant import artifacts
 
@@ -73,20 +71,11 @@ def test_preview_xlsx_sheets(tmp_path, monkeypatch) -> None:
 
 def test_preview_generated_xlsx_shows_formula_without_cache(tmp_path, monkeypatch) -> None:
     root = _task_root(tmp_path, monkeypatch)
-    workbook = Workbook.model_validate(
-        {
-            "sheets": [
-                {
-                    "name": "数据",
-                    "columns": [{"header": "名称"}, {"header": "数量", "type": "integer"}],
-                    "rows": [["苹果", 3], ["香蕉", 5]],
-                    "footer_rows": [["合计", "=SUM(B2:B3)"]],
-                }
-            ]
-        }
-    )
-    render_workbook(workbook, root / "a.xlsx")
-
+    workbook = ExcelWorkbook()
+    workbook.active.title = "数据"
+    for row in [["名称", "数量"], ["苹果", 3], ["香蕉", 5], ["合计", "=SUM(B2:B3)"]]:
+        workbook.active.append(row)
+    workbook.save(root / "a.xlsx")
     descriptor = asyncio.run(artifacts.preview_file("t1", 1, "a.xlsx"))
 
     assert descriptor["sheets"][0]["rows"][-1] == ["合计", "=SUM(B2:B3)"]

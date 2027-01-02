@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from app.engine.assistant.skills import SkillError, list_skills, load_skill_body, skill_index_text
-from app.engine.assistant.tools.skills import load_skill
+from app.engine.assistant.tools.implementations.skills import load_skill
 
 _EXPECTED = {"course-study", "literature-review", "report-writing", "presentation", "spreadsheet"}
 

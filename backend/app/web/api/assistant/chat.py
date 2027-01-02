@@ -1,6 +1,6 @@
 """助手对话路由：HTTP 参数/依赖与 SSE 封装，业务逻辑见 ``services/assistant/``。"""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from starlette.responses import StreamingResponse
 
 from app.web.core.dependencies import get_current_user_id, get_knowledge_service, get_memory_service
@@ -33,11 +33,6 @@ async def chat(
     # 每轮注入用户全部 KB 目录：agent 可发现/切换/跨库检索，默认库只是本轮起点。
     kb = await knowledge.get_scope(user_id, req.kb_id) if req.kb_id else None
     kb_catalog = await knowledge.list_scopes(user_id)
-    memory_snapshot = await memory.context_or_empty(
-        user_id,
-        req.query,
-        enabled=not req.temporary,
-    )
     # 会话附件是独立生命周期：每轮取最新快照注入 state，工具按 attachment_id 读取 IR。
     attachments: list[dict] = []
     if req.session_id:
@@ -45,23 +40,26 @@ async def chat(
             attachments = list_attachments(user_id, req.session_id)
         except AttachmentError:
             attachments = []
-    if any(item.get("status") == "parsing" for item in attachments):
-        raise HTTPException(status_code=409, detail="附件还在解析，请稍候再发送；也可先移除正在解析的附件。")
     assistant_input, config, session_id = await assistant_service.prepare_chat(
         user_id=user_id,
         session_id=req.session_id,
         kb=kb,
         kb_catalog=kb_catalog,
         attachments=attachments,
-        user_profile=memory_snapshot["profile"],
         memory_enabled=not req.temporary,
+        web_search_enabled=req.web_search_enabled,
         query=req.query,
         interrupt_id=req.interrupt_id,
         decision=req.decision,
+        decisions=req.decisions,
+        context_window=req.context_window,
         clarify_answers=(
             [a.model_dump() for a in req.clarify_answers] if req.clarify_answers is not None else None
         ),
     )
+    # 只有新问题使用记忆。先合并线程的临时会话标志，避免给恢复请求和临时会话做语义检索。
+    if isinstance(assistant_input, dict) and assistant_input["memory_enabled"]:
+        assistant_input["user_profile"] = (await memory.context_or_empty(user_id, req.query))["profile"]
     return StreamingResponse(
         assistant_service.chat_events(assistant_input, config, session_id, req.query, owner_id=user_id),
         media_type="text/event-stream",

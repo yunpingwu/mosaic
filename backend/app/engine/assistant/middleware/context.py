@@ -7,11 +7,10 @@ from collections.abc import Awaitable, Callable
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 
 from app.engine.assistant.context.builder import ContextBuilder
-from app.engine.assistant.middleware.compaction import estimate_tokens
+from app.engine.assistant.middleware.compaction import TRIGGER_RATIO, estimate_tokens
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.turn_artifacts import current_turn_messages
+from app.engine.assistant.turns.messages import current_turn_messages
 from app.engine.config import current_context_window
-from app.engine.core.message_sources import TURN_INSTRUCTION_SOURCE
 from app.engine.trace import get_metrics
 
 _PLACEHOLDER = "（较早工具结果已清理；如需依据请重新取用）"
@@ -33,7 +32,7 @@ class ContextBuilderMiddleware(AgentMiddleware[AssistantState]):
     ) -> None:
         super().__init__()
         self.builder = ContextBuilder()
-        self.trigger_tokens = trigger_tokens or int(current_context_window() * 0.7)
+        self.trigger_tokens = trigger_tokens
         self.keep_recent_tools = max(keep_recent_tools, 0)
         self.min_chars = min_chars
 
@@ -43,20 +42,11 @@ class ContextBuilderMiddleware(AgentMiddleware[AssistantState]):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         messages = self.builder.build(request.messages)
-        # 只对本任务有可读 Word 的请求补充写入条件。原始指令、审批状态均不变。
-        if any(getattr(tool, "name", "") == "artifact_read" for tool in request.tools):
-            for i in range(len(messages) - 1, -1, -1):
-                msg = messages[i]
-                if msg.type == "system" and msg.additional_kwargs.get("lc_source") == TURN_INSTRUCTION_SOURCE:
-                    rule = (
-                        "\n修改已有 Word 时，即使只要求回复文件名，也必须本轮先加载 word-edit，再调用 artifact_edit，"
-                        "收到成功回执才能回复已完成或返回文件名。追加或已知原词直接编辑，工具自动核验。仅原文不确定时按需读取。"
-                    )
-                    messages[i] = msg.model_copy(update={"content": msg.text + rule})
-                    break
         if messages is not request.messages:
             request = request.override(messages=messages)
-        if not messages or estimate_tokens(messages) < self.trigger_tokens:
+        window = request.state.get("context_window") or current_context_window()
+        trigger = self.trigger_tokens or int(min(window, current_context_window()) * TRIGGER_RATIO)
+        if not messages or estimate_tokens(messages) < trigger:
             return await handler(request)
 
         edited = list(messages)

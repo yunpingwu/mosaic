@@ -1,4 +1,4 @@
-"""会话附件路由：上传、列表、删除；解析在后台进行，聊天不必等大文件。"""
+"""会话附件路由：上传、列表、删除；原件在首次使用时解析。"""
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
@@ -14,7 +14,11 @@ from app.web.services.attachments import (
 router = APIRouter(tags=["assistant"])
 
 
-@router.post("/assistant/attachments", summary="上传会话附件（后台解析为 IR）")
+def _public_meta(meta: dict) -> dict:
+    return {k: v for k, v in meta.items() if k not in {"source_path", "ir_path"}}
+
+
+@router.post("/assistant/attachments", summary="上传会话附件（首次读取时解析）")
 @limiter.limit(MUTATION_LIMIT)
 async def upload_attachment(
     request: Request,
@@ -23,12 +27,12 @@ async def upload_attachment(
     user_id: int = Depends(get_current_user_id),
     _: None = Depends(verify_csrf),
 ) -> dict:
-    """保存文件并启动后台解析；返回附件状态（parsing/ready/failed）。"""
+    """保存原件并返回附件清单项。"""
     try:
         session_id, meta = await create_attachment(user_id, session_id, file)
     except AttachmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"session_id": session_id, "attachment": meta}
+    return {"session_id": session_id, "attachment": _public_meta(meta)}
 
 
 @router.get("/assistant/attachments", summary="列出会话附件与解析状态")
@@ -37,7 +41,7 @@ async def list_session_attachments(
     user_id: int = Depends(get_current_user_id),
 ) -> dict:
     try:
-        return {"items": list_attachments(user_id, session_id)}
+        return {"items": [_public_meta(item) for item in list_attachments(user_id, session_id)]}
     except AttachmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

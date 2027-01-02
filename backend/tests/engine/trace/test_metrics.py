@@ -9,13 +9,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import tool
 
 import app.engine.trace.metrics as metrics_mod
 from app.engine.trace import end_request, llm_usage, mark_tool, start_request
-from app.engine.trace.llm_usage import weighted_cost
 
 _USAGE: dict[str, Any] = {
     "input_tokens": 1000,
@@ -42,7 +42,7 @@ def _read_single_record(tmp_path: Path) -> dict[str, Any]:
 
 
 def test_flush_writes_steps_timeline(monkeypatch, tmp_path: Path) -> None:
-    """一条记录 = 一条 steps 时间线：旧明细字段消失，证据与成本字段各就各位。"""
+    """一条记录 = 一条 steps 时间线：旧明细字段消失，证据与用量字段各就各位。"""
     monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
 
     @tool
@@ -77,7 +77,8 @@ def test_flush_writes_steps_timeline(monkeypatch, tmp_path: Path) -> None:
     assert tool_step["parent_id"] == llm_step["call_id"], "工具步要挂回发起它的 LLM 步"
     assert tool_step["meta"]["recall"] == 7
     assert record["retrieved_chunk_ids"] == ["c9", "c1"], "证据由工具步 meta 派生、去重保序"
-    assert record["turn_cost"] == round(weighted_cost(1000, 800, 50), 1)
+    assert record["llm_calls"] == record["tool_calls"] == 1
+    assert record["completion_tokens"] == 50
     assert record["prompt_tokens"] == 1000 and record["cached_tokens"] == 800
 
 
@@ -98,6 +99,7 @@ def test_flush_marks_unexecuted_tool_calls_unresolved(monkeypatch, tmp_path: Pat
 
     record = _read_single_record(tmp_path)
     assert [step["kind"] for step in record["steps"]] == ["llm"]
+    assert record["tool_calls"] == 0
     assert record["steps"][0]["output"]["tool_calls"][0]["resolved"] is False
     assert record["retrieved_chunk_ids"] == []
 
@@ -120,3 +122,23 @@ def test_resolved_only_marks_assistant_tool_calls(monkeypatch, tmp_path: Path) -
     record = _read_single_record(tmp_path)
     call = record["steps"][0]["output"]["tool_calls"][0]
     assert "resolved" not in call
+
+
+def test_tool_internal_model_usage_is_counted(monkeypatch, tmp_path):
+    monkeypatch.setattr(metrics_mod, "LOGS_DIR", tmp_path)
+    inner = GenericFakeChatModel(messages=iter([AIMessage("结果", usage_metadata=_USAGE)]))
+
+    @tool
+    async def nested(query: str) -> str:
+        """工具内调用模型。"""
+        return (await inner.ainvoke(query)).text
+
+    start_request("nested", "问题")
+    try:
+        asyncio.run(nested.ainvoke({"query": "问题"}))
+        metrics_mod.flush_metrics()
+    finally:
+        end_request()
+    record = _read_single_record(tmp_path)
+    assert record["tool_calls"] == record["llm_calls"] == 1
+    assert (record["prompt_tokens"], record["cached_tokens"], record["completion_tokens"]) == (1000, 800, 50)

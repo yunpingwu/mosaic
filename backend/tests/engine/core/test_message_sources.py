@@ -16,7 +16,7 @@ from app.engine.core.message_sources import SUMMARY_SOURCE, TURN_INSTRUCTION_SOU
 def test_compaction_output_is_recognized_as_summary() -> None:
     """压缩产出的那条消息要能被认出来，且必须是 HumanMessage（回显侧正是靠这两点挡它）。"""
     fake = GenericFakeChatModel(messages=iter([AIMessage(content="## 会话目标\n复习 Cache")] * 4))
-    middleware = HistoryCompactionMiddleware(llm=fake, context_window=40_000)  # 触发线 2w
+    middleware = HistoryCompactionMiddleware(llm=fake, context_window=22_223)  # 90% 触发线约 2w
     messages = [
         HumanMessage(id="h1", content="问题一"),
         AIMessage(id="a1", content="细" * 20_000),

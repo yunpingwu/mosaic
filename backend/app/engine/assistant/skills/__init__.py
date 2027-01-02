@@ -58,7 +58,7 @@ def skill_index_text() -> str:
         return ""
     lines = [
         "# 可用技能",
-        "使用专业工具前必须在本轮先单独调用 `load_skill` 加载对应技能，等待工具返回后再调用。简单问题直接回答。",
+        "制作或修改文件时先 load_skill 获取对应做法。技能不授予额外权限。简单问题直接回答。",
     ]
     lines.extend(f"- {item['name']}：{item['description']}" for item in skills)
     return "\n".join(lines)

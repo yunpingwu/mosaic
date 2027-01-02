@@ -1,10 +1,10 @@
-"""search_web 工具格式化测试：桩掉 MCP 联网，只验证输出渲染与失败抛点。"""
+"""search_web 工具格式化测试：桩掉 DeepSeek Search 联网，只验证输出渲染与失败抛点。"""
 
 import asyncio
 
 import pytest
 
-from app.engine.assistant.tools import web
+from app.engine.assistant.tools.implementations import web
 
 
 def test_search_web_formatting(monkeypatch) -> None:
@@ -49,10 +49,10 @@ def test_search_web_upstream_failure_raises(monkeypatch) -> None:
     """联网链路故障与"搜到了但没内容"必须可区分：前者抛异常，由图上官方中间件给说明文本。"""
 
     async def _fake_search(query: str, count: int | None = None) -> list[dict]:
-        raise RuntimeError("MCP 连接失败")
+        raise RuntimeError("DeepSeek Search 连接失败")
 
     monkeypatch.setattr(web, "_search_web", _fake_search)
-    with pytest.raises(RuntimeError, match="MCP 连接失败"):
+    with pytest.raises(RuntimeError, match="DeepSeek Search 连接失败"):
         asyncio.run(web.web_search.ainvoke({"query": "二叉树遍历"}))
 
     # 空结果仍是正常结果（上面 test_search_web_empty 覆盖），两者不能混为一谈
@@ -125,3 +125,40 @@ def test_web_fetch_upstream_failure_raises(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="网页抓取失败"):
         asyncio.run(web.web_fetch.ainvoke({"url": "https://example.com/a"}))
+
+
+def test_search_uses_deepseek_key_and_minimal_query(monkeypatch):
+    import httpx
+
+    async def post(self, url, *, headers, json):
+        assert url == "https://api.deepseek.com/v1/tools/search"
+        assert headers == {"Authorization": "Bearer example"}
+        assert json == {"query": "公告", "count": 2}
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"results": [
+            {"title": "甲", "url": "https://example.org/a", "snippet": "短摘要", "summary": "长摘要"},
+            {"title": "乙", "url": "https://example.org/b", "summary": "备选摘要"},
+        ]})
+
+    monkeypatch.setattr(web.deepseek_config, "api_key", "example")
+    monkeypatch.setattr(web.web_search_config, "enabled", True)
+    monkeypatch.setattr(web.web_search_config, "search_count", 2)
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    text, data = asyncio.run(web.web_search.coroutine(" 公告 "))
+    assert data["count"] == 2 and "短摘要" in text and "长摘要" not in text and "备选摘要" in text
+
+
+@pytest.mark.parametrize("status,payload", [(401, {}), (429, {}), (200, {"results": []}), (200, {"error": "invalid"})])
+def test_deepseek_response_semantics(monkeypatch, status, payload):
+    import httpx
+
+    async def post(self, url, **kwargs):
+        return httpx.Response(status, request=httpx.Request("POST", url), json=payload)
+
+    monkeypatch.setattr(web.deepseek_config, "api_key", "example")
+    monkeypatch.setattr(web.web_search_config, "enabled", True)
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    if status == 429 or "error" in payload:
+        with pytest.raises(httpx.HTTPStatusError if status == 429 else RuntimeError):
+            asyncio.run(web._search_web("q"))
+    else:
+        assert asyncio.run(web._search_web("q")) == (None if status == 401 else [])

@@ -7,7 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.engine.assistant.tools import knowledge as search
+from app.engine.assistant.search import rendering
+from app.engine.assistant.search import retrieval as search
+from app.engine.assistant.tools.implementations.knowledge import knowledge_search
 from app.engine.trace import llm_usage
 
 _HYBRID_HITS = [
@@ -54,7 +56,7 @@ def test_knowledge_search_fast_path(monkeypatch) -> None:
     """统一链路：混合召回后验证图片回绑与代码块拼回。"""
     monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
 
-    fast, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    fast, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
     assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in fast and "[片段2" in fast, fast
     assert "![指针示意图](https://x/y.png)" in fast, "url 未回绑成可引用的 Markdown 图片"
     assert "int main()" in fast, "代码块未拼回所属小节正文"
@@ -86,7 +88,7 @@ def test_knowledge_search_recalls_40_then_reranks_to_top5(monkeypatch) -> None:
     monkeypatch.setattr(search, "search_by_query_in_collection", _search)
     monkeypatch.setattr(search, "arerank_hits", _rerank)
 
-    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    content, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
 
     assert seen == {"search_limit": 40, "candidates": 2, "top_k": 5}
     assert content.index("[片段1｜C语言程序设计｜b｜第1章 > 1.2]") < content.index(
@@ -104,7 +106,7 @@ def test_knowledge_search_falls_back_to_hybrid_order_when_rerank_fails(monkeypat
 
     monkeypatch.setattr(search, "arerank_hits", _boom)
 
-    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    content, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
 
     assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in content
     assert [chunk["id"] for chunk in artifact["chunks"]] == ["c1", "c3_code", "c2", "c4_code"]
@@ -125,7 +127,7 @@ def test_long_chunk_ids_are_shortened_for_answer_markers(monkeypatch) -> None:
 
     monkeypatch.setattr(search, "search_by_query_in_collection", _fake)
 
-    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    content, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
 
     assert "[片段1｜C语言程序设计｜ch_01234567｜第1章 > 1.1]" in content
     assert artifact["chunks"][0]["id"] == long_id, "artifact 里必须保留完整 id"
@@ -151,7 +153,7 @@ def test_collect_hit_images_falls_back_to_object_key() -> None:
         }
     }
 
-    assert search._collect_hit_images(hit) == {
+    assert rendering._collect_hit_images(hit) == {
         "指针示意图": "/kb-images/kb_c/doc1/abc.jpg"
     }
 
@@ -160,7 +162,7 @@ def test_knowledge_search_content_is_bounded_and_artifact_stays_clean(monkeypatc
     """模型侧 content 包外部资料边界；artifact 存干净原文（/history 回显读它，不得漏出标记）。"""
     monkeypatch.setattr(search, "search_by_query_in_collection", _fake_hybrid)
 
-    content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    content, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
 
     head, tail = content.splitlines()[0], content.splitlines()[-1]
     assert head.startswith("〔外部资料·知识库 ") and tail.startswith("〔/外部资料·知识库 ")
@@ -181,7 +183,7 @@ def test_knowledge_search_injection_payload_cannot_forge_boundary(monkeypatch) -
 
     monkeypatch.setattr(search, "search_by_query_in_collection", _poisoned)
     content, _ = asyncio.run(
-        search.knowledge_search.coroutine(**_state(kb={"kb_id": "kb_t", "name": "T", "collection_name": "tb_t", "document_count": 1}))
+        knowledge_search.coroutine(**_state(kb={"kb_id": "kb_t", "name": "T", "collection_name": "tb_t", "document_count": 1}))
     )
 
     assert content.count("〔/外部资料·知识库") == 1, "正文里的伪造闭合必须被中和"
@@ -200,7 +202,7 @@ def test_knowledge_search_prefers_assistant_query(monkeypatch) -> None:
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
     llm_usage.attach_handler()
-    asyncio.run(search.knowledge_search.ainvoke(
+    asyncio.run(knowledge_search.ainvoke(
         {**_state(), "query": "C 语言指针常量的用途", "requirement": "那它呢?"}
     ))
     assert used == ["C 语言指针常量的用途"], f"未优先采用模型自组的检索问句: {used}"
@@ -222,10 +224,10 @@ def test_knowledge_search_keeps_every_retrieval(monkeypatch) -> None:
     monkeypatch.setattr(search, "search_by_query_in_collection", _fast_or_boom)
 
     llm_usage.attach_handler()
-    asyncio.run(search.knowledge_search.ainvoke({**_state(), "query": "指针的用途"}))
+    asyncio.run(knowledge_search.ainvoke({**_state(), "query": "指针的用途"}))
     # 检索失败：抛 RuntimeError，由图上的官方 ToolRetryMiddleware 出说明文本（此处只验证抛点与留痕）
     with pytest.raises(RuntimeError, match="知识库检索失败"):
-        asyncio.run(search.knowledge_search.ainvoke({**_state(), "query": "越界的问句"}))
+        asyncio.run(knowledge_search.ainvoke({**_state(), "query": "越界的问句"}))
 
     ok_step, failed_step = _tool_steps()
     assert (ok_step.meta["recall"], ok_step.meta["kept"]) == (4, 4)
@@ -258,7 +260,7 @@ def test_knowledge_search_falls_back_to_requirement(monkeypatch) -> None:
     monkeypatch.setattr(search, "search_by_query_in_collection", _capture)
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
-    asyncio.run(search.knowledge_search.coroutine(**_state(requirement="什么是数组?")))
+    asyncio.run(knowledge_search.coroutine(**_state(requirement="什么是数组?")))
     assert used == ["什么是数组?"]
 
 
@@ -285,7 +287,7 @@ def test_knowledge_search_uses_kb_heading_path_and_output_fields(monkeypatch) ->
 
     kb = {"kb_id": "kb_c", "name": "数据库系统概论", "collection_name": "kb_c", "document_count": 1}
     content, artifact = asyncio.run(
-        search.knowledge_search.coroutine(
+        knowledge_search.coroutine(
             **_state(kb=kb, requirement="大数据管理系统是什么？", chapter="第3章")
         )
     )
@@ -300,12 +302,12 @@ def test_knowledge_search_uses_kb_heading_path_and_output_fields(monkeypatch) ->
 
 def test_knowledge_search_hides_injected_state_args() -> None:
     """注入给工具的 state 字段（目录、默认库、检索问句回退值）不得出现在模型可见 schema。"""
-    assert set(search.knowledge_search.tool_call_schema.model_fields) == {"query", "kb_id", "chapter"}
+    assert set(knowledge_search.tool_call_schema.model_fields) == {"query", "kb_id", "chapter"}
 
 
 def test_knowledge_search_without_kb_returns_hint() -> None:
     """没有知识库：不检索、不抛异常，返回一句可自愈的括号提示。"""
-    content, artifact = asyncio.run(search.knowledge_search.coroutine(requirement="指针有什么用途?"))
+    content, artifact = asyncio.run(knowledge_search.coroutine(requirement="指针有什么用途?"))
     assert "还没有知识库" in content
     assert artifact == {}
 
@@ -314,7 +316,7 @@ def test_knowledge_search_empty_kb_returns_upload_hint() -> None:
     """空知识库：不去打 Milvus，直接提示先上传资料。"""
     kb = {"kb_id": "kb_c", "name": "C语言程序设计", "collection_name": "tb_c", "document_count": 0}
     content, artifact = asyncio.run(
-        search.knowledge_search.coroutine(**_state(kb=kb, requirement="指针有什么用途?"))
+        knowledge_search.coroutine(**_state(kb=kb, requirement="指针有什么用途?"))
     )
     assert "还没有已入库文档" in content
     assert artifact == {}
@@ -322,7 +324,7 @@ def test_knowledge_search_empty_kb_returns_upload_hint() -> None:
 
 def test_knowledge_search_has_no_deep_flag() -> None:
     """深度档已下线：工具签名不再有 deep 注入参数，检索统一走混合召回 + 精排。"""
-    hints = get_type_hints(search.knowledge_search.coroutine, include_extras=True)
+    hints = get_type_hints(knowledge_search.coroutine, include_extras=True)
     assert "deep" not in hints
     assert "arerank_hits" in search.__dict__
 
@@ -333,7 +335,7 @@ def test_knowledge_search_returns_content_and_artifact(monkeypatch) -> None:
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
     content, artifact = asyncio.run(
-        search.knowledge_search.coroutine(**_state(requirement="指针有什么用途?"))
+        knowledge_search.coroutine(**_state(requirement="指针有什么用途?"))
     )
 
     assert "[片段1｜C语言程序设计｜c1｜第3章 > 3.1]" in content, content
@@ -353,7 +355,7 @@ def test_knowledge_search_failure_raises(monkeypatch) -> None:
     monkeypatch.setattr(search, "search_by_query_in_collection", _boom)
 
     with pytest.raises(RuntimeError, match="milvus 连接超时"):
-        asyncio.run(search.knowledge_search.coroutine(**_state()))
+        asyncio.run(knowledge_search.coroutine(**_state()))
 
 
 def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
@@ -375,7 +377,7 @@ def test_knowledge_search_cross_kb_all(monkeypatch) -> None:
     monkeypatch.setattr(search, "_enrich_hits_with_section_codes", lambda _tb, hits: hits)
 
     content, artifact = asyncio.run(
-        search.knowledge_search.coroutine(
+        knowledge_search.coroutine(
             kb_catalog=[_KB_C, _KB_T], default_kb_id="kb_c", kb_id="all", requirement="对比两库"
         )
     )
@@ -410,7 +412,7 @@ def test_cross_kb_candidates_capped_to_pool_before_rerank(monkeypatch) -> None:
     monkeypatch.setattr(search, "arerank_hits", _rerank)
 
     _, artifact = asyncio.run(
-        search.knowledge_search.coroutine(
+        knowledge_search.coroutine(
             kb_catalog=[_KB_C, _KB_T], default_kb_id="kb_c", kb_id="all", requirement="对比两库"
         )
     )
@@ -434,7 +436,7 @@ def test_source_matching_keeps_names_out_of_model_content(monkeypatch):
     monkeypatch.setattr(search, "search_by_query_in_collection", hybrid)
     monkeypatch.setattr(search.rerank_config, "source_mode", "source")
     try:
-        content, artifact = asyncio.run(search.knowledge_search.coroutine(**_state(requirement="按2024版查找")))
+        content, artifact = asyncio.run(knowledge_search.coroutine(**_state(requirement="按2024版查找")))
     finally:
         document_lookup.reset(token)
     lookup.assert_awaited_once_with({("kb_c", "old"), ("kb_c", "new")})
@@ -455,7 +457,19 @@ def test_single_kb_caps_rerank_and_fallback(monkeypatch):
     monkeypatch.setattr(search, "mark_tool", seen.update)
     monkeypatch.setattr(search, "search_by_query_in_collection", recall)
     monkeypatch.setattr(search, "arerank_hits", rank)
-    _, artifact = asyncio.run(search.knowledge_search.coroutine(**_state()))
+    _, artifact = asyncio.run(knowledge_search.coroutine(**_state()))
     assert (seen["recall"], seen["rerank_candidates"]) == (40, 20)
     assert seen["ids"] == list(map(str, range(20)))
     assert [chunk["id"] for chunk in artifact["chunks"]] == list(map(str, range(5)))
+
+
+def test_all_discloses_partial_scope_on_empty_result(monkeypatch):
+    from app.engine.assistant.tools.implementations import knowledge
+
+    catalog = [dict(_KB_C, kb_id=f"k{i}") for i in range(6)]
+    retrieve = AsyncMock(return_value=[])
+    monkeypatch.setattr(knowledge, "retrieve", retrieve)
+    text, artifact = asyncio.run(knowledge_search.coroutine(kb_id="all", kb_catalog=catalog, query="范围"))
+    assert artifact["empty"] and artifact["kb_ids"] == [f"k{i}" for i in range(5)]
+    assert "未覆盖" in text and "k4" in text and "k5" not in text
+    assert retrieve.await_args.args[0] == catalog[:5]

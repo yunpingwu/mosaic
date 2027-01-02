@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openai import ChatOpenAI
 
 from app.engine.assistant.skills import skill_index_text
-from app.engine.assistant.tools.python import run_python
+from app.engine.assistant.tools.implementations.python import run_python
 from app.engine.core.message_sources import SUMMARY_SOURCE, TURN_INSTRUCTION_SOURCE
 from app.engine.trace.composition import measure
 from app.engine.trace.llm_usage import LLMMetricsCallbackHandler

@@ -78,7 +78,7 @@ def _extract_pptx(path: Path, builder: DocumentBuilder, asset_dir: Path) -> None
             if title:
                 builder.heading(title, 1, page_idx=slide_index)
 
-        shapes = [shape for shape in slide.shapes if shape is not title_shape]
+        shapes = [shape for shape in slide.shapes if title_shape is None or shape.shape_id != title_shape.shape_id]
         for shape in sorted(shapes, key=_order_key):
             _handle_shape(shape, builder, asset_dir, slide_index)
 
@@ -105,7 +105,21 @@ def _handle_shape(shape, builder: DocumentBuilder, asset_dir: Path, slide_index:
         return
 
     if getattr(shape, "has_chart", False):
-        builder.warnings.append(f"slide_{slide_index}_chart_skipped")
+        try:
+            chart = shape.chart
+            title = chart.chart_title.text_frame.text if chart.has_title else "图表"
+            for plot in chart.plots:
+                labels = [category.label for category in plot.categories]
+                series = list(plot.series)
+                values = [item.values for item in series]
+                if not labels or not values or any(len(col) != len(labels) for col in values):
+                    raise ValueError("无法匹配图表分类")
+                rows = [[title, *(item.name or f"系列{i}" for i, item in enumerate(series, 1))]]
+                rows.extend([str(label), *(str(col[i]) if col[i] is not None else "" for col in values)]
+                            for i, label in enumerate(labels))
+                builder.table(rows_to_markdown(rows), page_idx=slide_index)
+        except (AttributeError, IndexError, ValueError, TypeError, NotImplementedError, KeyError):
+            builder.warnings.append(f"slide_{slide_index}_chart_unreadable")
         return
 
     if shape.has_text_frame:

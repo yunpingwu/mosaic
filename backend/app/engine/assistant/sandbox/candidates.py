@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from app.engine.assistant.verification import verify_content
-from app.engine.assistant.workspace.changes import publish_new, resolve
+from app.engine.assistant.workspace.changes import publish_new, verify_content
+from app.engine.assistant.workspace.paths import resolve
 
 TTL = 900
 

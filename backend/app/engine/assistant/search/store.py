@@ -6,6 +6,8 @@ Web 层解析出的 collection 名，不再维护教材名注册表。
 
 from __future__ import annotations
 
+from threading import Lock
+
 from cachetools import TTLCache
 from pymilvus import AnnSearchRequest, WeightedRanker
 from pymilvus.exceptions import (
@@ -38,6 +40,7 @@ RETRY_SEARCH = dict(attempts=3, base_delay=0.4, max_delay=3.0, exceptions=RETRYA
 # 章节结构缓存：全表扫描结果（知识库入库后不变），进程级 10 分钟 TTL，
 # 超过进程寿命即失效重扫——TTL 内存缓存放热数据足够，不需要磁盘层。
 _CHAPTERS_CACHE_TTL = 600.0
+_cache_lock = Lock()
 _chapters_cache = TTLCache(maxsize=64, ttl=_CHAPTERS_CACHE_TTL)
 
 
@@ -53,12 +56,14 @@ def escape_expr_value(value: str) -> str:
 
 def list_chapters(collection_name: str) -> list[dict]:
     """列出指定 collection 的章节结构（按首次出现顺序去重），进程内 10 分钟 TTL。"""
-    cached = _chapters_cache.get(collection_name)
+    with _cache_lock:
+        cached = _chapters_cache.get(collection_name)
     if cached is not None:
         return cached
 
     chapters = _scan_chapters(collection_name)
-    _chapters_cache[collection_name] = chapters
+    with _cache_lock:
+        _chapters_cache[collection_name] = chapters
     return chapters
 
 

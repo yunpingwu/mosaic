@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.store.memory import InMemoryStore
 
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.tools.memory import recall_memory, save_memory
+from app.engine.assistant.tools.implementations.memory import recall_memory, save_memory
 
 
 def _runtime(store, user_id: str | None = "7") -> ToolRuntime:

@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app.engine.assistant.tools.clarify import MAX_CLARIFY_QUESTIONS, ask_clarification
+from app.engine.assistant.tools.implementations.clarify import MAX_CLARIFY_QUESTIONS, ask_clarification
 
 
 def test_too_many_questions_raises() -> None:

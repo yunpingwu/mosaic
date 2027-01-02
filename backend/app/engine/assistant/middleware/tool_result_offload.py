@@ -8,6 +8,8 @@ checkpoint 里最占体积的是检索原文（``artifact.content``）。外溢�
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
@@ -16,7 +18,7 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
 from app.engine.assistant.state import AssistantState
-from app.engine.assistant.tools import files as file_tools
+from app.engine.assistant.workspace.paths import resolve, task_root
 from app.engine.core import logger
 from app.engine.core.safety import wrap_untrusted
 from app.engine.trace import get_metrics
@@ -50,19 +52,25 @@ class ToolResultOffloadMiddleware(AgentMiddleware[AssistantState]):
             return result
         state = getattr(request, "state", None) or {}
         try:
-            root = file_tools._sandbox_root(state.get("workspace"), state.get("task_id"))
+            root = task_root(state.get("workspace"), state.get("task_id"))
         except ValueError:
             logger.warning("工具结果外溢跳过：任务沙箱未初始化")
             return result
 
-        target_dir = root / "tool_results"
-        target_dir.mkdir(parents=True, exist_ok=True)
         tool_call_id = str(request.tool_call.get("id") or "result")
         safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in tool_call_id)[:80]
-        path = target_dir / f"{safe_name}.md"
         try:
-            path.write_text(content, encoding="utf-8")
-        except OSError as exc:
+            path = resolve(root, f"tool_results/{safe_name}.md")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # 不同轮次可能复用工具调用 ID，历史全文不能被新结果覆盖。
+            try:
+                with path.open("x", encoding="utf-8") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                with NamedTemporaryFile("w", dir=path.parent, suffix=".md", delete=False, encoding="utf-8") as stream:
+                    stream.write(content)
+                    path = Path(stream.name)
+        except (OSError, ValueError) as exc:
             logger.warning(f"工具结果外溢失败，保留原结果: {exc}")
             return result
 

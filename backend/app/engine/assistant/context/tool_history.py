@@ -3,6 +3,7 @@
 from langchain_core.messages import AnyMessage, ToolMessage
 
 from app.engine.assistant.tools.registry import TOOL_REGISTRY, HistoryPolicy
+from app.engine.core.safety import wrap_untrusted
 from app.engine.core.tool_outcome import tool_outcome
 
 # 回收的体量门槛（字符）：低于它的结果留在上下文里更划算——重取一次的工具往返，
@@ -33,17 +34,36 @@ def has_verification_issues(message: ToolMessage) -> bool:
     return isinstance(evidence, dict) and bool(evidence.get("issues"))
 
 
-def compact_reply(message: ToolMessage) -> ToolMessage:
+def compact_reply(message: ToolMessage, cited: set[str] | None = None) -> ToolMessage:
     spec = TOOL_REGISTRY.get(message.name)
     if not spec or spec.history != HistoryPolicy.RECOVERABLE:
         return message
     if tool_outcome(message) != "success" or has_verification_issues(message):
         return message
-    if message.additional_kwargs.get(_DEMOTED_KEY) or len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
+    if message.additional_kwargs.get(_DEMOTED_KEY):
         return message
+    # 附件和外置结果可通过工作区重新读取，回执未必带原文副本。
+    artifact = message.artifact if isinstance(message.artifact, dict) else {}
+    if message.name == "attachment_read" and artifact.get("attachment_id"):
+        location = f"附件 {artifact['attachment_id']}，块 {artifact.get('start_block', 0)} 至 {artifact.get('end_block', '')}"
+        return message.model_copy(update={"content": _DEMOTED_CONTENT + location})
+    if len(recoverable_text(message)) < _MIN_DEMOTE_CHARS:
+        return message
+    content = _DEMOTED_CONTENT
+    if cited and message.name == "knowledge_search":
+        excerpts = []
+        for ref in message.artifact.get("citations") or []:
+            if not isinstance(ref, dict) or ref.get("id") not in cited:
+                continue
+            source = " · ".join(str(ref[k])[:60] for k in ("kb_name", "filename", "location") if ref.get(k))
+            excerpts.append(f"[{ref['id']}] {source} {str(ref.get('snippet') or '')[:180]}")
+            if len(excerpts) == 4:
+                break
+        if excerpts:
+            content += "\n" + wrap_untrusted("\n".join(excerpts), "已引用的知识库摘录")
     return message.model_copy(
         update={
-            "content": _DEMOTED_CONTENT,
+            "content": content,
             "additional_kwargs": {**message.additional_kwargs, _DEMOTED_KEY: True},
         }
     )

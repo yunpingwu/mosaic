@@ -5,7 +5,7 @@
  * - 会话首轮发送后锁定知识库；换库请新开对话
  * - 答案支持 markdown 图片引用（![]() → <img>）与换行；后端只返回最近 50 轮
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import {
@@ -81,6 +81,7 @@ const isPending = ref(false)
 const draft = ref('')
 /** 临时会话：不读/不写长期记忆；首轮后与知识库一样锁定 */
 const temporarySession = ref(false)
+const webSearchEnabled = ref(true)
 /** 写盘确认（助手要写文件生成资料时弹出） */
 interface ConfirmInfo {
   interruptId: string
@@ -88,6 +89,7 @@ interface ConfirmInfo {
   message: string
   actions: ConfirmAction[]
 }
+const selectedActions = ref<boolean[]>([])
 const confirmRequest = ref<ConfirmInfo | null>(null)
 const isConfirming = ref(false)
 /** 澄清反问（任务描述不明确时 助手追问用户；作答后经 clarify_answers 续跑） */
@@ -103,11 +105,12 @@ const clarifyAnswers = reactive<Record<string, string>>({})
 const isClarifying = ref(false)
 /** 当前进行中的一轮对话（供续跑阶段复用其 pending 消息与事件回调） */
 interface ActiveTurn {
+  options: { temporary: boolean; web_search_enabled: boolean }
   pending: ChatMsg
   handlers: import('../api/chat').StreamHandlers
   controller: AbortController
 }
-const activeTurn = ref<ActiveTurn | null>(null)
+const activeTurn = shallowRef<ActiveTurn | null>(null)
 /** 流式渲染节流定时器：每 ~60ms 重渲染一次 markdown，避免逐 token 全量解析 */
 let renderTimer: number | undefined
 
@@ -184,33 +187,29 @@ const fallbackDownload = computed(() => {
 const downloadHref = computed(() => downloadSrc.value || fallbackDownload.value)
 const activeSheet = computed(() => previewData.value?.sheets?.[previewSheet.value] ?? null)
 
-/** 会话附件：上传后由后端后台解析，parsing 期间禁止发送 */
+/** 会话附件：首次读取时解析 */
 const attachments = ref<AttachmentInfo[]>([])
 const attachmentError = ref('')
 const isUploading = ref(false)
 const uploadProgress = ref(0)
 const attachmentInput = ref<HTMLInputElement | null>(null)
-let attachmentPollingTimer: number | undefined
 
-const ATTACHMENT_ACCEPT = '.pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.text,.html,.htm'
+const ATTACHMENT_ACCEPT = '.pdf,.docx,.pptx,.xlsx,.md,.markdown,.txt,.text,.html,.htm,.csv,.png,.jpg,.jpeg,.webp'
 const ATTACHMENT_SUFFIXES = new Set(ATTACHMENT_ACCEPT.split(','))
 const ATTACHMENT_MAX_MB = 50
 const ATTACHMENT_MAX_FILES = 10
 
-const hasParsingAttachments = computed(() => attachments.value.some((a) => a.status === 'parsing'))
-const attachmentsBusy = computed(() => isUploading.value || hasParsingAttachments.value)
-/** 附件解析/上传中不允许发送，避免模型只看到「还在解析」 */
+/** 原件上传完成即可发送 */
 const canSend = computed(
   () =>
     !!draft.value.trim() &&
-    !attachmentsBusy.value &&
+    !isUploading.value &&
     !(isPending.value && !clarifyPanel.value) &&
     !isHistoryLoading.value,
 )
 const sendLabel = computed(() => {
   if (isPending.value && !clarifyPanel.value) return '思考中'
   if (isUploading.value) return '上传中'
-  if (hasParsingAttachments.value) return '解析中'
   return '发送'
 })
 
@@ -221,6 +220,7 @@ const newLabel = ref('')
 const newModelName = ref('')
 const newBaseUrl = ref('')
 const newApiKey = ref('')
+const newContextWindow = ref<number | ''>('')
 const modelError = ref('')
 
 /** 当前模型展示名（无自定义模型显示「默认模型」） */
@@ -557,27 +557,10 @@ function newSessionId(): string {
 
 /** 附件状态文案：解析中 / 失败 / 就绪（就绪时带页数）。 */
 function attachmentStatusText(item: AttachmentInfo): string {
+  if (item.status === 'uploaded') return '已上传'
   if (item.status === 'parsing') return '解析中'
   if (item.status === 'failed') return '解析失败'
   return item.pages ? `已就绪 · ${item.pages} 页` : '已就绪'
-}
-
-function stopAttachmentPolling(): void {
-  if (attachmentPollingTimer !== undefined) {
-    window.clearInterval(attachmentPollingTimer)
-    attachmentPollingTimer = undefined
-  }
-}
-
-/** 有 parsing 附件时才轮询；全部就绪/失败后自动停。 */
-function syncAttachmentPolling(): void {
-  if (!hasParsingAttachments.value) {
-    stopAttachmentPolling()
-    return
-  }
-  if (attachmentPollingTimer === undefined) {
-    attachmentPollingTimer = window.setInterval(() => void refreshAttachments(), 1500)
-  }
 }
 
 /** 切会话/新建会话时清空附件状态，不取消已在途的上传（响应会按 session 丢弃）。 */
@@ -586,22 +569,6 @@ function resetAttachments(): void {
   attachmentError.value = ''
   isUploading.value = false
   uploadProgress.value = 0
-  stopAttachmentPolling()
-}
-
-async function refreshAttachments(): Promise<void> {
-  const sessionId = currentSessionId.value
-  if (!sessionId) return
-  try {
-    const items = await listAttachments(sessionId)
-    if (sessionId !== currentSessionId.value) return
-    attachments.value = items
-    attachmentError.value = ''
-    syncAttachmentPolling()
-  } catch (err) {
-    attachmentError.value = (err as Error).message
-    stopAttachmentPolling()
-  }
 }
 
 /** 打开历史会话时加载已上传附件（会话级，不随轮次清空）。 */
@@ -615,7 +582,6 @@ async function loadSessionAttachments(sessionId: string): Promise<void> {
     if (sessionId !== currentSessionId.value) return
     attachments.value = items
     attachmentError.value = ''
-    syncAttachmentPolling()
   } catch (err) {
     attachmentError.value = (err as Error).message
   }
@@ -678,7 +644,6 @@ async function uploadOne(file: File): Promise<void> {
     )
     if (existing >= 0) attachments.value[existing] = result.attachment
     else attachments.value.push(result.attachment)
-    syncAttachmentPolling()
   } catch (err) {
     if (sessionId === currentSessionId.value) {
       attachmentError.value = (err as Error).message
@@ -700,7 +665,6 @@ async function removeAttachment(item: AttachmentInfo): Promise<void> {
     if (sessionId !== currentSessionId.value) return
     attachments.value = attachments.value.filter((entry) => entry.attachment_id !== item.attachment_id)
     attachmentError.value = ''
-    syncAttachmentPolling()
   } catch (err) {
     attachmentError.value = (err as Error).message
     message.error((err as Error).message)
@@ -839,6 +803,8 @@ function startNewSession(preselect: KnowledgeBase | null = null): void {
   scopeMenuOpen.value = false
   scopeQuery.value = ''
   temporarySession.value = false
+  webSearchEnabled.value = true
+  isHistoryLoading.value = false
   void scrollToBottom()
   inputEl.value?.focus()
 }
@@ -872,6 +838,8 @@ async function openSession(sessionId: string, force = false): Promise<void> {
   isHistoryLoading.value = true
   try {
     const history = await fetchHistory(sessionId)
+    if (currentSessionId.value !== sessionId) return
+    webSearchEnabled.value = history.web_search_enabled !== false
     selectedKb.value = fallbackKb(history.kb_id, history.kb_name)
     temporarySession.value = history.memory_enabled === false
     // 后端已限制 50 轮，前端再切片兜底；历史无欢迎语；assistant 消息预渲染 markdown
@@ -893,11 +861,15 @@ async function openSession(sessionId: string, force = false): Promise<void> {
       messages.value.push({ role: 'assistant', content: WELCOME, html: renderMarkdown(WELCOME), welcome: true })
     }
   } catch (err) {
+    if (currentSessionId.value !== sessionId) return
+    webSearchEnabled.value = false
     messages.value = [{ role: 'assistant', content: (err as Error).message, error: true }]
   } finally {
-    isHistoryLoading.value = false
-    await scrollToBottom()
-    inputEl.value?.focus()
+    if (currentSessionId.value === sessionId) {
+      isHistoryLoading.value = false
+      await scrollToBottom()
+      inputEl.value?.focus()
+    }
   }
 }
 
@@ -974,6 +946,7 @@ function handleImgError(e: Event): void {
 
 /** 结束当前轮：收尾渲染、复位状态、允许聚焦输入 */
 async function finishTurn(): Promise<void> {
+  if (currentSessionId.value && attachments.value.length) void loadSessionAttachments(currentSessionId.value)
   const turn = activeTurn.value
   if (turn) flushRender(turn.pending) // 取消节流定时器并做最后一次完整渲染
   isPending.value = false
@@ -1021,6 +994,7 @@ function buildHandlers(pending: ChatMsg) {
     },
     onNeedConfirm: (info: ConfirmInfo) => {
       // 停在写盘确认：保持 isPending，弹出确认卡片（含每条操作的路径与预览），等待用户允许/拒绝后
+      selectedActions.value = info.actions.map(() => true)
       confirmRequest.value = info
       isConfirming.value = false
     },
@@ -1057,8 +1031,8 @@ function buildHandlers(pending: ChatMsg) {
 async function send(): Promise<void> {
   const query = draft.value.trim()
   if (!query) return
-  if (attachmentsBusy.value) {
-    message.warning(hasParsingAttachments.value ? '附件还在解析，请稍候' : '附件正在上传，请稍候')
+  if (isUploading.value) {
+    message.warning('附件正在上传，请稍候')
     return
   }
   // 正常执行中禁止打断；停在澄清反问时允许直接输入新问题（后端自动取消本轮澄清再跑新问题）
@@ -1084,7 +1058,10 @@ async function send(): Promise<void> {
   const pending = reactive<ChatMsg>({ role: 'assistant', content: '', html: '' })
   messages.value.push(pending)
   const handlers = buildHandlers(pending)
-  const turn: ActiveTurn = { pending, handlers, controller: new AbortController() }
+  const turn: ActiveTurn = {
+    pending, handlers, controller: new AbortController(),
+    options: { temporary: temporarySession.value, web_search_enabled: webSearchEnabled.value },
+  }
   activeTurn.value = turn
   isPending.value = true
   confirmRequest.value = null
@@ -1099,7 +1076,7 @@ async function send(): Promise<void> {
       handlers,
       undefined,
       currentModel(),
-      temporarySession.value,
+      turn.options,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -1134,7 +1111,7 @@ async function submitClarify(): Promise<void> {
       turn.handlers,
       { interrupt_id: panel.interruptId, clarify_answers: answers },
       currentModel(),
-      temporarySession.value,
+      turn.options,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -1162,9 +1139,9 @@ async function resumeTurn(approved: boolean): Promise<void> {
       '',
       request.sessionId,
       turn.handlers,
-      { interrupt_id: request.interruptId, decision: approved ? 'approve' : 'reject' },
+      { interrupt_id: request.interruptId, decisions: selectedActions.value.map(selected => approved && selected ? 'approve' : 'reject') },
       currentModel(),
-      temporarySession.value,
+      turn.options,
       turn.controller.signal,
     )
     if (activeTurn.value !== turn) return
@@ -1217,7 +1194,13 @@ function submitNewModel(): void {
     modelError.value = '请至少填写名称与模型名'
     return
   }
+  const windowSize = newContextWindow.value
+  if (windowSize !== '' && (!Number.isSafeInteger(windowSize) || windowSize < 1024)) {
+    modelError.value = '上下文长度须为至少 1024 的整数'
+    return
+  }
   modelsStore.add({
+    context_window: windowSize || undefined,
     label,
     model,
     base_url: newBaseUrl.value.trim(),
@@ -1227,6 +1210,7 @@ function submitNewModel(): void {
   newModelName.value = ''
   newBaseUrl.value = ''
   newApiKey.value = ''
+  newContextWindow.value = ''
   modelError.value = ''
   modelMenuOpen.value = false
 }
@@ -1270,7 +1254,6 @@ onBeforeUnmount(() => {
     window.clearTimeout(renderTimer)
     renderTimer = undefined
   }
-  stopAttachmentPolling()
   document.removeEventListener('click', onDocClick)
 })
 </script>
@@ -1486,13 +1469,19 @@ onBeforeUnmount(() => {
           <div class="confirm-head">
             <span class="confirm-msg">{{ confirmRequest.message }}</span>
             <div class="confirm-actions">
-              <button class="confirm-btn reject" :disabled="isConfirming" @click="resumeTurn(false)">拒绝</button>
-              <button class="confirm-btn approve" :disabled="isConfirming" @click="resumeTurn(true)">允许</button>
+              <button class="confirm-btn reject" :disabled="isConfirming" @click="resumeTurn(false)">{{ confirmRequest.actions.length > 1 ? '全部拒绝' : '拒绝' }}</button>
+              <button class="confirm-btn approve" :disabled="isConfirming || !selectedActions.some(Boolean)" @click="resumeTurn(true)">
+                {{ confirmRequest.actions.length > 1 ? '允许所选 ' + selectedActions.filter(Boolean).length + ' 项' : '允许' }}
+              </button>
             </div>
           </div>
           <div v-if="confirmRequest.actions.length" class="confirm-list">
+            <small v-if="confirmRequest.actions.length > 1">取消勾选的操作将被拒绝。</small>
             <div v-for="(action, ai) in confirmRequest.actions" :key="ai" class="confirm-action">
-              <code class="tool-name">{{ action.name }}</code>
+              <label>
+                <input v-if="confirmRequest.actions.length > 1" v-model="selectedActions[ai]" type="checkbox" :disabled="isConfirming" />
+                <code class="tool-name">{{ action.name }}</code>
+              </label>
               <pre v-if="action.description" class="confirm-desc">{{ action.description }}</pre>
             </div>
           </div>
@@ -1540,7 +1529,7 @@ onBeforeUnmount(() => {
               class="attach-btn"
               type="button"
               :disabled="isPending || isHistoryLoading || isUploading"
-              title="上传附件（PDF/DOCX/PPTX/XLSX/MD/TXT/HTML）"
+              title="上传附件（PDF/DOCX/PPTX/XLSX/CSV/MD/TXT/HTML/PNG/JPEG/WebP，图片识别会发送至硅基流动）"
               aria-label="上传附件"
               @click="pickAttachments"
             >
@@ -1595,7 +1584,8 @@ onBeforeUnmount(() => {
               <button
                 class="model-btn"
                 type="button"
-                :class="{ 'is-open': modelMenuOpen }"
+                :disabled="isPending"
+              :class="{ 'is-open': modelMenuOpen }"
                 :title="`当前模型：${activeModelLabel}`"
                 @click.stop="modelMenuOpen = !modelMenuOpen; scopeMenuOpen = false"
               >
@@ -1626,7 +1616,7 @@ onBeforeUnmount(() => {
                 >
                   <span class="model-option-main">
                     <span class="model-option-label">{{ m.label }}</span>
-                    <span class="model-option-sub">{{ m.model }}</span>
+                    <span class="model-option-sub">{{ m.model }}{{ m.context_window ? ' · ' + m.context_window + ' tokens' : '' }}</span>
                   </span>
                   <span class="model-option-del" title="删除此模型" @click.stop="removeModelLocal(m.id)">✕</span>
                 </button>
@@ -1643,6 +1633,10 @@ onBeforeUnmount(() => {
                     <input v-model="newModelName" type="text" placeholder="如：deepseek-v4-flash" />
                   </label>
                   <label class="model-field">
+                    <span>上下文长度（Token）</span>
+                    <input v-model.number="newContextWindow" type="number" min="1024" step="1" placeholder="留空使用服务端窗口，最大为服务端上限" />
+                  </label>
+                  <label class="model-field">
                     <span>兼容地址</span>
                     <input v-model="newBaseUrl" type="text" placeholder="https://…/v1（可选）" />
                   </label>
@@ -1655,6 +1649,19 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+
+            <button
+              class="deep-toggle"
+              type="button"
+              :class="{ 'is-on': webSearchEnabled }"
+              :aria-pressed="webSearchEnabled"
+              :disabled="isPending || isHistoryLoading"
+              :title="webSearchEnabled ? '已开启，按需搜索和读取网页' : '已关闭，禁止搜索和读取网页'"
+              @click="webSearchEnabled = !webSearchEnabled"
+            >
+              <span class="deep-dot" aria-hidden="true" />
+              <span>联网搜索</span>
+            </button>
 
             <!-- 临时会话：不读也不写长期记忆；首轮后锁定 -->
             <button
@@ -3338,6 +3345,7 @@ onBeforeUnmount(() => {
 
 .confirm-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
@@ -3356,6 +3364,8 @@ onBeforeUnmount(() => {
 }
 
 .confirm-list {
+  max-height: 35vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3704,6 +3714,7 @@ onBeforeUnmount(() => {
 /* 输入容器底部工具行：左模型选择 + 深度检索开关，右侧发送靠边 */
 .composer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 10px;
 }

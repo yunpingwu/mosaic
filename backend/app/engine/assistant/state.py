@@ -56,22 +56,15 @@ class AssistantState(TypedDict):
     user_profile: NotRequired[str]
     # 临时会话：False 时记忆工具不写入、轮首不注入（Web 按请求设置并随 checkpoint 锁定）
     memory_enabled: NotRequired[bool]
+    web_search_enabled: NotRequired[bool]
+    context_window: NotRequired[int]
     # 多轮对话（create_agent 依赖；add_messages 每轮追加而非覆盖）
     messages: Annotated[list[AnyMessage], add_messages]
 
     # None 尚未纠错，非空仅供下次调用，空串表示本轮已纠错。
     completion_feedback: NotRequired[Annotated[str | None, PrivateStateAttr]]
 
-    # —— 会话成本预算（per-session；由 SessionBudgetMiddleware 读写，口径见 app/engine/trace/llm_usage.weighted_cost）——
-    # 已折叠的会话累计加权成本（PrivateStateAttr：不许 API 输入侧写入，只随 checkpoint 持久化）
-    session_cost: NotRequired[Annotated[float, PrivateStateAttr]]
-    # 上次折叠时当轮 trace 读数 / 所属请求 id（trace 计数器请求级，跨请求按 request_id 重新基线）
-    cost_fold_mark: NotRequired[Annotated[float, PrivateStateAttr]]
-    cost_fold_req: NotRequired[Annotated[str, PrivateStateAttr]]
-    # 已触发成本降级（停追问 / 收尾说明），会话内持续生效
-    budget_exhausted: NotRequired[bool]
-
     # —— 会话压缩（视图层，见 assistant/middleware/compaction.py）——
-    # 水位线：该 id（含）之前的消息已被一份回顾取代，不再进模型视图。**state 原文一条不删**，
-    # 回显/审计照旧读得到；只裁发给模型的请求视图（与往轮检索回收同一条设计线）
+    # 水位线：该 id（含）之前的消息已被一份回顾取代，不再进模型视图。归档成功后从 checkpoint 移除。
+    # 回显时合并归档与当前状态，归档失败则保留原文。
     compacted_upto: NotRequired[Annotated[str, PrivateStateAttr]]

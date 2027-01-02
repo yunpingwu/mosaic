@@ -86,3 +86,16 @@ def test_broken_docx_fails(upload_dir, work_dir, parser_state) -> None:
     path.write_bytes(b"not a docx")
     out = parse_docx(parser_state(upload_dir, work_dir, [path]))
     assert out["results"][0]["status"] == "failed"
+
+
+def test_table_images_and_nested_values(upload_dir, work_dir, parser_state):
+    document = Document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.paragraphs[0].add_run().add_picture(BytesIO(_PNG))
+    cell.add_table(rows=1, cols=1).cell(0, 0).text = "子表金额"
+    path = upload_dir / "table.docx"
+    document.save(path)
+    out = parse_docx(parser_state(upload_dir, work_dir, [path]))
+    parsed = load_ir(Path(out["ir_paths"][0]))
+    assert "子表金额" in parsed.blocks[0].text
+    assert parsed.blocks[1].asset_refs

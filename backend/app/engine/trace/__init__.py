@@ -5,7 +5,7 @@
 
 from app.engine.trace.context import astage, end_request, get_metrics, mark_stage, stage, start_request
 from app.engine.trace.entities import LLMStep, MessageView, RequestMetrics, ToolStep
-from app.engine.trace.llm_usage import current_weighted_cost, mark_tool, weighted_cost
+from app.engine.trace.llm_usage import mark_tool
 from app.engine.trace.metrics import flush_metrics
 
 __all__ = [
@@ -21,6 +21,4 @@ __all__ = [
     "astage",
     "mark_tool",
     "flush_metrics",
-    "weighted_cost",
-    "current_weighted_cost",
 ]

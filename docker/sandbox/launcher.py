@@ -23,14 +23,49 @@ def cpu_us():
 
 def check_limits():
     quota, period = (CG / "cpu.max").read_text().split()
-    if (
-        int(quota) > int(period)
-        or counter("memory.max") > 512 << 20
-        or counter("pids.max") > 64
-    ):
+    if int(quota) > int(period) or counter("memory.max") > 512 << 20 or counter("pids.max") > 64:
         raise RuntimeError("资源限制未生效")
     if counter("memory.swap.max") != 0 or os.getuid() == 0:
         raise RuntimeError("用户或交换空间配置不符")
+
+
+def validate(path):
+    """在隔离环境内回读 Office/PDF/图片，不在宿主解析候选文件。"""
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        from docx import Document
+
+        doc = Document(path)
+        if not (doc.paragraphs or doc.tables):
+            raise ValueError("空文档")
+    elif suffix == ".xlsx":
+        from openpyxl import load_workbook
+
+        book = load_workbook(path, read_only=True)
+        try:
+            if not book.sheetnames:
+                raise ValueError("无工作表")
+            for sheet in book.worksheets:
+                next(sheet.iter_rows(), None)
+        finally:
+            book.close()
+    elif suffix == ".pptx":
+        from pptx import Presentation
+
+        if not len(Presentation(path).slides):
+            raise ValueError("无页面")
+    elif suffix == ".pdf":
+        from pypdf import PdfReader
+
+        if not len(PdfReader(path).pages):
+            raise ValueError("无页面")
+    elif suffix in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}:
+        from PIL import Image
+
+        with Image.open(path) as image:
+            if image.format.lower() != {".jpg": "jpeg", ".tif": "tiff"}.get(suffix, suffix[1:]):
+                raise ValueError("图片扩展名不匹配")
+            image.verify()
 
 
 def collect(names):
@@ -45,6 +80,12 @@ def collect(names):
         total += info.st_size
         if total > LIMIT:
             raise ValueError("输出超限")
+        try:
+            if not info.st_size:
+                raise ValueError("空文件")
+            validate(OUT / name)
+        except Exception as exc:
+            raise ValueError(f"{name} 文件回读失败 ({type(exc).__name__})") from exc
         sizes.append(info.st_size)
     return sizes
 
@@ -58,7 +99,7 @@ def main():
         stdin=subprocess.DEVNULL,
         stdout=sys.stderr,
         stderr=sys.stderr,
-        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"},
+        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8", "OPENBLAS_NUM_THREADS": "1", "MPLBACKEND": "Agg"},
     )
     try:
         code = child.wait(timeout=float(os.environ["JOB_SECONDS"]))
@@ -67,9 +108,13 @@ def main():
         child.wait()
         code = 124
     elapsed = time.monotonic() - start
-    if any(
-        p.name.isdigit() and int(p.name) != os.getpid() for p in Path("/proc").iterdir()
-    ):
+    # PID 1 回收 LibreOffice 等程序已经退出的后代，仍在运行的进程一律拒收。
+    try:
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+    except ChildProcessError:
+        pass
+    if any(p.name.isdigit() and int(p.name) != os.getpid() for p in Path("/proc").iterdir()):
         print("任务存在残留进程", file=sys.stderr)
         code = code or 125
     sizes = []
@@ -79,10 +124,9 @@ def main():
         except (OSError, ValueError) as exc:
             print(exc, file=sys.stderr)
             code = 126
-    events = dict(
-        line.split() for line in (CG / "memory.events").read_text().splitlines()
-    )
+    events = dict(line.split() for line in (CG / "memory.events").read_text().splitlines())
     metrics = {
+        "protocol": 2,
         "code": code,
         "seconds": round(elapsed, 4),
         "cpu_us": cpu_us(),

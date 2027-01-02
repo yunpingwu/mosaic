@@ -2,9 +2,99 @@
 
 本阶段先记录行为基线，再分别调整代码结构、提示词和上下文。第一阶段已经切换到硅基流动与 Milvus BM25，比较 Agent 版本时固定模型、知识库快照、检索参数、工具权限和预算。旧版 RAG 评测仅作历史参考。
 
+## 2027-01-01 实施记录
+
+| 批次 | 落地内容 | 验证入口 |
+| --- | --- | --- |
+| 2.0 基线 | 固定六个场景与审批批准、拒绝、长对话三条回归。另提供显式开启的真实模型测试。 | [离线回放](../backend/tests/engine/assistant/test_baseline.py)、[模型对照](../backend/tests/engine/assistant/test_live_baseline.py) |
+| 2.1 行为一致性 | 临时会话和审批续跑跳过记忆查询。历史默认库只在当前目录中解析。恢复时旧库或附件不可用则返回 409，提醒重新发起任务。 | [会话测试](../backend/tests/web/services/test_chat_scope.py)、[中断](../backend/tests/web/services/test_chat_interrupts.py)、[记忆](../backend/tests/web/services/test_chat_memory.py) |
+| 2.2 代码组织 | 工具注册表声明审批描述。实时与历史共用产物、引用归集，首次出现决定顺序，最新命中更新元数据。检索、渲染和模型工具入口分离。 | [注册表](../backend/app/engine/assistant/tools/registry.py)、[结果归集](../backend/app/engine/assistant/turns/results.py)、[共享召回](../backend/app/engine/assistant/search/retrieval.py) |
+| 2.3 执行效率 | 同步检索、章节扫描和代码补拉移出事件循环。跨库按目录顺序每批并发两个库。移除每轮全量消息日志。文本编辑用会话回执核对文件版本，锁随使用结束释放。 | [并发与顺序](../backend/tests/engine/assistant/search/test_retrieval.py)、[编辑与审批](../backend/tests/engine/assistant/test_tool_selection.py) |
+| 2.4 行为优化 | 小目录提供库 ID，大目录按需列库，跨库范围截断时说明。避免重复注入同一用户要求。摘要排除旧轮动态指令，跳过仅有回顾可压的情况。完成检查保留可核对的片段 ID。 | [本轮指令](../backend/app/engine/assistant/middleware/prompt.py)、[压缩](../backend/tests/engine/assistant/test_compaction.py)、[完成检查](../backend/tests/engine/assistant/test_completion.py) |
+
+### 六场景对照
+
+在 `backend/` 运行。第二条命令会向配置的 DeepSeek 发送项目提示词、工具定义和合成样本，产生模型费用。默认测试不调用外部模型。
+
+```bash
+.venv/bin/python -m pytest -q tests/engine/assistant/test_baseline.py
+MOSAIC_LIVE_BASELINE=1 .venv/bin/python -m pytest -q -s -m integration tests/engine/assistant/test_live_baseline.py
+```
+
+真实模型为 `deepseek-flash`。下表比较 2.4 调整前首次完整运行与调整后末次完整运行，各场景各取一次。两次均使用内存 checkpoint、关闭记忆、限制为八种工具。模型自行选路，检索与网页使用固定回执，附件使用合成文档，草稿写入独立临时目录。真实模型测试直接运行图，未经过 Web 登录、真实 Milvus 或网页服务。初次探针设置了过低的执行步数上限，在单库题提前结束，移除该测试设置后重新跑完整组。
+
+| 场景 | 结果 | 模型调用 | 输入 token | 输出 token | 缓存 token | 首事件秒 | 总秒 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 简答 | 两次通过 | 1 → 1 | 2361 → 2360 | 1 → 1 | 2048 → 2176 | 0.26 → 0.32 | 0.32 → 0.42 |
+| 单库 | 两次通过 | 5 → 3 | 11021 → 5658 | 205 → 125 | 9216 → 4480 | 0.52 → 0.60 | 2.76 → 1.51 |
+| 跨库 | 两次通过 | 4 → 4 | 9542 → 9104 | 510 → 409 | 7680 → 7808 | 0.46 → 0.90 | 2.93 → 4.04 |
+| 草稿写入与读回 | 两次通过 | 4 → 4 | 8288 → 8250 | 168 → 165 | 7168 → 7296 | 0.60 → 0.50 | 2.16 → 2.16 |
+| 联网 | 两次通过 | 3 → 4 | 5925 → 8806 | 225 → 301 | 4864 → 7552 | 0.70 → 0.67 | 2.18 → 2.73 |
+| 附件 | 两次通过 | 4 → 4 | 8795 → 8795 | 164 → 163 | 7168 → 7808 | 0.50 → 0.95 | 2.51 → 2.32 |
+| 合计 | 6/6 → 6/6 | 21 → 20 | 45932 → 42973 | 1273 → 1164 | 38144 → 37120 | — | 12.86 → 13.18 |
+
+首事件从运行图到第一条思考、正文或工具结果。模型调用含完成检查。两轮都通过内容与工具断言，末轮额外核对片段归属。单库从先搜、列库、再搜变成一次检索。跨库从列库后五次检索变成四次检索，后两次仍交叉补查。联网从一次本地检索加一次网页搜索变为两次本地检索加一次网页搜索。附件两轮均先列清单再读取。简答均未用工具，草稿均先写再读。
+
+中间对照只增加小目录 ID 后，单库降至一次检索，跨库仍检索六次。改工具说明后跨库一度为三次。小样本有波动，暂时不能断言总体提速或把收益归给单项改动。若重复运行确认退化，先回退对应场景的提示词和工具描述，保留权限校验与回归测试。并发问题可将 `search/retrieval.py` 的跨库批量降为 1，再复跑同一组检索。
+
+### 2027-01-01 后续调整与复测
+
+`web_search` 改用 DeepSeek 独立搜索接口，`web_fetch` 继续直接抓取已知 URL。按当日公开价格，[DeepSeek Search](https://api-docs.deepseek.com/zh-cn/guides/search/) 每千次成功且非空的请求 5 元，[百炼联网搜索 MCP](https://help.aliyun.com/zh/model-studio/mcp-introduction) 前 2,000 次免费，用完后每千次 29 元。付费阶段每千次相差 24 元，不含阅读搜索结果的模型费用。真实接口用公开检索词验证一次，返回三条带网址和摘要的结果。
+
+聊天输入区的「联网搜索」默认开启，模型按需使用。关闭后，即使问题包含“查官网”或网址，后端也会禁止 `web_search` 和 `web_fetch`，保留知识库和附件工具。审批和澄清沿用本轮设置，重新打开会话时恢复最近一轮的选择。关闭搜索不影响已配置的外部模型调用。
+
+| 单次运行 | 原上限 | 新上限 |
+| --- | ---: | ---: |
+| 主模型调用 | 40 | 80，含最后一次收尾 |
+| 知识库检索 | 6 | 16 |
+| 网页搜索 / 网页抓取 | 2 / 2 | 8 / 12 |
+| 附件读取 | 8 | 20 |
+| 技能加载 / 记忆召回 | 3 / 5 | 6 / 10 |
+
+执行限制只看本次运行。历史累计用量不再限制澄清和完成检查。请求日志保留原始用量和耗时，`tool_calls` 统计已进入执行的工具步，等待审批的调用不计入。
+
+单项工具触顶后从可见工具中移除，其他工具继续可用。相同调用循环上限仍为 3，记忆写入上限仍为 5。脚本模型逐行读取 41 次后正常回答。另以 2 次主模型上限验证最后一轮无工具收尾，避免完成检查撤回答案后没有额度纠错。
+
+模型结合上下文决定是否检索、使用哪些来源、查哪些库。后端不按提问中的关键词、网址或库名增删工具，也不预判跨库意图。同批和最近三条已配对回执中的成功等价搜索会去重，检索失败允许重试，换章节、库或问题仍可查询。
+
+移除关键词规则前，同一套合成题使用 `deepseek-flash` 复测，六项均通过。跨库场景最初仅靠参数去重仍出现 7 次不同检索，调整跨库指令后，单题复测和全组复测都只调用 1 次 `knowledge_search`。公开公告题调用 2 次 `web_search`，本地检索 0 次。单库仍检索 1 次。上述次数只代表本轮样本，外部搜索接口验证和模型选路测试分开进行。
+
+移除关键词规则后，新增引用指令和混合来源两题。首轮 6/8 通过，公开公告题额外检索了私有库，跨库题重复检索。补充通用选源提示后，`deepseek-flash` 完整复测 8/8 通过。原样输出“查官网公告”未使用工具，混合题分别调用一次网页搜索和知识库检索，公开公告题仅调用一次网页搜索。检索回执仍为合成样本。
+
+### 工作区、审批和上下文
+
+- Web 按操作顺序提交 `decisions`，旧请求的单个 `decision` 仍作用于整批。目标是否存在和内容摘要随审批保存，写入前在进程内文件锁中复查。目标变化时拒绝旧写入，工具返回原因，模型需核对后重新申请。文件锁不覆盖外部进程。
+- 每个对话的文件保存在独立工作区，往轮生成参数、文件读取结果和目录清单不自动携带。通过 `list_files` 定位，`read_file` 分页读取文本和 Office 文件的文字或表格。Office 修改由 [Python 沙箱](sandbox-agent-cli.md)读取原件并生成新副本。当前轮、检查点和历史回显分别保留所需记录。
+- 轮首按有效上下文窗口的 90% 触发摘要，结合最近用量与消息体积估算。默认保留最近两轮。摘要模型按 XML 序列化后的字符数分段，失败保留原历史。长度配置只调整窗口，模型服务仍由后端配置决定。
+- 大检索结果在会话目录保存全文，往轮最多保留每次检索中被回答引用的四条短摘录。完成检查优先核对异常、交付物及所引证据，部分拒绝时仍核对已批准项。策略参考 [LangChain 上下文编辑](https://docs.langchain.com/oss/python/langchain/middleware/built-in) 和 [Anthropic 按需获取上下文](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents)。
+### 会话附件与真实文件评测
+
+上传只在 `backend/uploads/chat/{user_id}/{session_id}/{attachment_id}/` 保存原件和清单，状态为 `uploaded`。聊天按需读取，首次解析结果写回同一附件目录并复用。同一进程内的并发首次读取共用解析任务。失败保留原件，后续读取可重试。附件沿用默认 48 小时保留期和会话删除清理规则，独立于产物目录。模型只接收清单和主动读取的内容，解析状态变化不会使旧审批失效。
+
+- PDF 继续使用 MinerU。合并表格向模型提供带 `rowspan` 与 `colspan` 的表格和表注，保留年份、币种和数值的对应关系。
+- DOCX 提取嵌套表格文字及表格内图片。PPTX 在有可匹配的分类和数据系列时输出原生图表数据，无法读取的图表记录警告。
+- XLSX 默认预览每表前 200 行、30 列。精确核对用 `attachment_read(sheet="收入", cell_range="A1:D10", ...)`，一次最多 4096 格，保留坐标、公式和已有缓存值。工具不执行公式。CSV 按 UTF-8 解析并标记录序号。
+- 独立 PNG、JPEG、WebP 首次读取时识别。文档内图片按返回的 `asset_id` 单独识别。图像会发给硅基流动，默认使用 `PaddlePaddle/PaddleOCR-VL-1.5` 和 `SILICONFLOW_API_KEY`，设置空的 `OCR_MODEL` 可关闭外部图片识别。OCR 读出的文本顺序不能保证还原图表空间关系。联网搜索开关只影响检索工具。
+
+[文件集成测试](../backend/tests/engine/assistant/test_live_files.py) 从上传服务开始，使用内存检查点，关闭联网搜索和记忆。准备一个只含公开样本的目录，放入 PostgreSQL 16.16 手册封面的 PNG 截图 `cover.png` 与华为 2024 年报中文版 PDF 第 7 页单页文件 `report.pdf`。Office 三件套在临时目录按该年报公开数值生成。运行时会调用真实外部服务。
+
+```bash
+cd backend
+LLM_PROVIDER=deepseek MOSAIC_PUBLIC_FILES=/path/to/public-samples uv run pytest -m integration -s tests/engine/assistant/test_live_files.py
+```
+
+核对封面版本和英文机构名、财务表人民币销售收入与净利润、工作簿 D260 原公式及差额。测试未覆盖登录、真实知识库、整份长报告和并发负载。旧版[合成基线](../backend/tests/engine/assistant/test_live_baseline.py)继续单独验证工具选择。
+
+### 下一轮优先验证
+
+1. 扩充公开网页、混合来源、跨轮追问和同名库样本，重点核对误查、漏查与补查新增证据。
+2. 在获准使用的真实知识库快照上，从[操作系统题集](../backend/app/engine/eval/datasets/textbook_os.json)取 `OS-002`，从[跨库题集](../backend/app/engine/eval/datasets/cross_kb.json)取 `XKB-001`。经 Web 核对选库、返回片段、回答和引用。用 [594 题检索报告](../backend/app/engine/eval/results-2026-12-30-pool.md)分离检索失败与生成失败。
+
+按计划推后负载验证。当前并发上限针对单次工具调用，文件锁只在进程内生效。已归档的编辑回执不在活动消息中时，需要重新读文件。
+
 ## 1. 建立可复现的基线
 
-从 `backend/` 开始。先按下表重建六个场景的输入、期望工具和判定条件，再准备知识库快照与附件。CLI 可用 `uv run python -m app.agent.cli` 查看逐步用量。涉及用户知识库和附件的场景走 Web，CLI 没有注入这些资源。
+从 `backend/` 开始。按下表固定六个场景的输入、期望工具和判定条件。CLI 可用 `uv run python -m app.agent.cli` 查看逐步用量。涉及用户知识库和附件的场景走 Web，CLI 没有注入这些资源。
 
 | 场景 | 需要观察的行为 |
 | --- | --- |
@@ -17,19 +107,23 @@
 
 另补三条回归用例。拒绝写入后检查磁盘无变化，审批恢复后检查操作只执行一次，长对话压缩后检查最新要求和工具调用配对。缺少资源时记录阻塞原因，避免把未执行记为通过。
 
-每次记录版本、模型、场景、输入数据版本、是否通过、工具序列、模型调用数、首响应和总耗时、输入与输出 token、缓存命中及失败原因。耗时扣除审批等待。供应商未上报用量时标记未知，缓存命中包含在输入中。用 `steps[].composition` 的估算值定位开销，避免与供应商用量相加。只保留脱敏样本和指标。
+每次记录版本、模型、场景、输入数据版本、是否通过、工具序列、模型调用数、首响应（注明测量起点和事件，缺失记未知）和总耗时、输入与输出 token、缓存命中及失败原因。耗时扣除审批等待。供应商未上报用量时标记未知，缓存命中包含在输入中。用 `steps[].composition` 的估算值定位开销，避免与供应商用量相加。只保留脱敏样本和指标。
 
 ## 2. 按调用顺序审计
 
-代码路径相对 `backend/app/engine/assistant/`。
+代码路径相对 `backend/app/engine/assistant/`。根目录的 `graph.py` 装配执行图，`state.py` 定义状态，`events.py` 输出事件。
+
+- `turns/messages.py` 确定本轮消息边界并逐批配对工具调用和回执，`turns/results.py` 为事件流和历史回显归集产物与引用，`turns/cancellation.py` 处理新问题取代挂起轮次时的未完成调用。
+- `tools/implementations/` 存放具体工具。`tools/registry.py` 统一声明工具和运行策略，`tools/receipts.py` 包装工具返回值，`tools/policy.py` 判断执行资格，`tools/human_review.py` 处理审批条件和描述。
+- `workspace/paths.py` 校验任务路径和产物可见性，`workspace/changes.py` 管理文件锁、追加记录、变更凭证和内容校验，`sandbox/candidates.py` 暂存和发布文件，容器内的 `launcher.py` 回读 Office 文件核对结构。
 
 | 入口 | 审计问题 | 交付物 |
 | --- | --- | --- |
-| `graph.py`、`state.py`、`middleware/` | 谁读写状态，哪些钩子依赖顺序，审批中断时预算是否已记账 | 调用顺序和状态读写表 |
+| `graph.py`、`state.py`、`middleware/` | 谁读写状态，哪些钩子依赖顺序，审批恢复后本轮限制是否生效 | 调用顺序和状态读写表 |
 | `tools/registry.py`、`tools/policy.py`、`middleware/tool_selection.py` | 工具可见性、执行资格和审批是否一致，重试会否重复写入 | 权限与重试测试 |
 | `prompts/`、`skills/`、工具描述 | 同一规则出现几次，是否存在冲突，哪些说明只在加载技能后需要 | 有失败样例支持的修改清单 |
 | `context/`、`memory/`、压缩和回执中间件 | 本轮指令是否重复，哪些回执占用最多输入，压缩后能否找回引用与产物 | 按场景统计的输入构成和长对话回放 |
-| `middleware/completion.py`、`verification.py` | 预算耗尽、工具失败或审批拒绝时，最终回答是否如实说明未完成项 | 异常路径回归用例 |
+| `middleware/completion.py`、`workspace/changes.py`、`sandbox/candidates.py` | 单轮调用触顶、工具失败或审批拒绝时，最终回答是否如实说明未完成项 | 异常路径回归用例 |
 
 ## 3. 分批实施与验收
 

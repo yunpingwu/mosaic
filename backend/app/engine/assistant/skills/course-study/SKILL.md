@@ -23,7 +23,7 @@ description: 用于课程学习与考试准备：诊断薄弱点、制定复习�
 ## 工具与产物
 
 - 资料：`knowledge_search`（章节过滤传 `knowledge_outline` 返回的原文）、必要时 `web_search`。
-- 笔记/错题本：`write_file` / `append_file` / `edit_file`，最后用 `artifact_export` 导出 docx/md。
+- 笔记/错题本：`write_file` / `append_file` / `edit_file`，需要 Office 文件时使用 `run_python`。
 - 用户上传的课件/试卷：`attachment_list` → `attachment_outline` → `attachment_read`。
 
 ## 不要

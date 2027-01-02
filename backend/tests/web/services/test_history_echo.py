@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from app.engine.assistant.tools import knowledge as search
+from app.engine.assistant.search import rendering as search
 from app.web.services import assistant as svc
 from app.web.services.assistant import read_models
 
@@ -26,7 +26,7 @@ _HITS = [
         },
     }
 ]
-_ORIGINAL = search._format_hits(_HITS)
+_ORIGINAL = search.format_hits(_HITS)
 _STUBBED = "（上一轮检索原文已回收：内容已用于当时的回答，需要依据时请重新检索）"
 
 
@@ -39,7 +39,7 @@ def test_history_shows_original_text_from_artifact() -> None:
             content=_STUBBED,
             tool_call_id="call_1",
             name="search_textbook",
-            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
+            artifact=search.build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
         ),
         AIMessage(content="指针用于间接访问……"),
     ]
@@ -58,7 +58,7 @@ def test_history_attaches_citations_to_assistant_message() -> None:
             content=_STUBBED,
             tool_call_id="call_1",
             name="knowledge_search",
-            artifact=search._build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
+            artifact=search.build_artifact("kb_1", "C语言程序设计", "指针的用途", _HITS, _ORIGINAL),
         ),
         AIMessage(content="指针用于间接访问……"),
     ]
